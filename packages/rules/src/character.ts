@@ -1,0 +1,147 @@
+import { z } from "zod";
+import {
+  ArmorTrainingSchema,
+  EffectSchema,
+  FeatureSchema,
+  IdSchema,
+  WeaponTrainingSchema,
+} from "./content";
+import { AbilitySchema, ConditionSchema, SizeSchema, SkillSchema } from "./types";
+
+const longText = z.string().max(50_000).default("");
+const shortText = z.string().max(500).default("");
+const counter = z.int().min(0).default(0);
+
+const score = z.int().min(1).max(30).default(10);
+export const AbilityScoresSchema = z.strictObject({
+  str: score,
+  dex: score,
+  con: score,
+  int: score,
+  wis: score,
+  cha: score,
+});
+
+/** An effect that lasts until someone removes it, such as Bless. */
+export const ActiveEffectSchema = z.strictObject({
+  id: IdSchema,
+  name: z.string().min(1).max(120),
+  effects: z.array(EffectSchema).min(1),
+});
+export type ActiveEffect = z.infer<typeof ActiveEffectSchema>;
+
+export const InventoryEntrySchema = z.strictObject({
+  id: IdSchema,
+  itemId: IdSchema,
+  quantity: z.int().min(0).default(1),
+  equipped: z.boolean().default(false),
+  attuned: z.boolean().default(false),
+  notes: shortText,
+});
+export type InventoryEntry = z.infer<typeof InventoryEntrySchema>;
+
+/** State that characters and NPCs share during play. */
+export const vitalsShape = {
+  damageTaken: counter,
+  temporaryHp: counter,
+  conditions: z.array(ConditionSchema).default([]),
+  exhaustion: z.int().min(0).max(6).default(0),
+  activeEffects: z.array(ActiveEffectSchema).default([]),
+};
+
+export const CharacterSchema = z
+  .strictObject({
+    id: IdSchema,
+    name: z.string().min(1).max(120),
+
+    species: IdSchema.optional(),
+    background: IdSchema.optional(),
+    classes: z
+      .array(
+        z.strictObject({
+          classId: IdSchema,
+          subclassId: IdSchema.optional(),
+          level: z.int().min(1).max(20),
+        }),
+      )
+      .default([]),
+    size: SizeSchema.optional(),
+    alignment: shortText,
+    age: shortText,
+    appearance: longText,
+    personality: longText,
+    ideals: longText,
+    bonds: longText,
+    flaws: longText,
+    backstory: longText,
+    notes: longText,
+    portrait: z.string().max(200).optional(),
+
+    /** Final scores, already including the background and level increases. */
+    abilities: AbilityScoresSchema.prefault({}),
+    skills: z.partialRecord(SkillSchema, z.enum(["proficient", "expertise"])).default({}),
+    /** Training beyond what the classes and the background already give. */
+    extraSaves: z.array(AbilitySchema).default([]),
+    extraArmor: z.array(ArmorTrainingSchema).default([]),
+    extraWeapons: z.array(WeaponTrainingSchema).default([]),
+    weaponMasteries: z.array(IdSchema).default([]),
+    tools: z.array(z.string().max(120)).default([]),
+    languages: z.array(z.string().max(120)).default([]),
+
+    feats: z.array(IdSchema).default([]),
+    features: z.array(FeatureSchema).default([]),
+    /** Ids of toggled features that are on right now, such as Rage. */
+    activeFeatures: z.array(IdSchema).default([]),
+    resources: z
+      .array(
+        z.strictObject({
+          id: IdSchema,
+          name: z.string().min(1).max(120),
+          max: z.int().min(0),
+          used: counter,
+          recharge: z.enum(["short-rest", "long-rest", "manual"]).default("long-rest"),
+        }),
+      )
+      .default([]),
+
+    inventory: z.array(InventoryEntrySchema).default([]),
+    currency: z
+      .strictObject({ cp: counter, sp: counter, ep: counter, gp: counter, pp: counter })
+      .prefault({}),
+
+    spells: z
+      .array(
+        z.strictObject({
+          spellId: IdSchema,
+          classId: IdSchema.optional(),
+          prepared: z.boolean().default(true),
+        }),
+      )
+      .default([]),
+    /** Spent slots by spell level, starting at level 1. */
+    spellSlotsSpent: z.array(z.int().min(0)).length(9).default([0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    pactSlotsSpent: counter,
+
+    ...vitalsShape,
+    maxHpOverride: z.int().min(1).optional(),
+    hitDiceSpent: z.record(IdSchema, z.int().min(0)).default({}),
+    deathSaves: z
+      .strictObject({
+        successes: z.int().min(0).max(3).default(0),
+        failures: z.int().min(0).max(3).default(0),
+      })
+      .prefault({}),
+    heroicInspiration: z.boolean().default(false),
+    experience: counter,
+  })
+  .refine((character) => totalLevel(character) <= 20, {
+    path: ["classes"],
+    message: "The total level cannot exceed 20",
+  });
+
+export type Character = z.infer<typeof CharacterSchema>;
+export type CharacterInput = z.input<typeof CharacterSchema>;
+
+export function totalLevel(character: { classes: { level: number }[] }): number {
+  return character.classes.reduce((sum, entry) => sum + entry.level, 0);
+}

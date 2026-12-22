@@ -1,0 +1,329 @@
+import { z } from "zod";
+import { isFormula } from "./dice";
+import {
+  AbilitySchema,
+  DamageTypeSchema,
+  SizeSchema,
+  SkillSchema,
+} from "./types";
+
+export const IdSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "Use lowercase letters, digits and hyphens");
+
+export const FormulaSchema = z
+  .string()
+  .max(100)
+  .refine(isFormula, "Expected a dice formula such as 2d6 + 3");
+
+const TOKENS = "str|dex|con|int|wis|cha|prof|halfProf|level|classLevel";
+const TOKEN = new RegExp(`@(?:${TOKENS})\\b`, "g");
+
+/** A formula that may also use @str...@cha, @prof, @halfProf, @level and @classLevel. */
+export const BonusFormulaSchema = z
+  .string()
+  .max(100)
+  .refine(
+    (text) => isFormula(text.replace(TOKEN, "1")),
+    "Expected a formula such as 1d6, 2 or 1 + @cha",
+  );
+
+/** A bonus that grows with the class level (or the total level outside a class). */
+export const ScalingBonusSchema = z.union([
+  BonusFormulaSchema,
+  z.strictObject({
+    byLevel: z
+      .array(z.strictObject({ level: z.int().min(1).max(20), bonus: BonusFormulaSchema }))
+      .min(1),
+  }),
+]);
+export type ScalingBonus = z.infer<typeof ScalingBonusSchema>;
+
+export const EFFECT_TARGETS = [
+  "ability-score",
+  "ac",
+  "attack",
+  "check",
+  "d20",
+  "damage",
+  "initiative",
+  "max-hp",
+  "off-hand-damage",
+  "save",
+  "skill",
+  "speed",
+  "spell-attack",
+  "spell-dc",
+] as const;
+
+/** Every filter that is present must match for the effect to apply. */
+export const EffectFilterSchema = z.strictObject({
+  abilities: z.array(AbilitySchema).optional(),
+  skills: z.array(SkillSchema).optional(),
+  trained: z.boolean().optional(),
+  weapon: z.enum(["melee", "ranged"]).optional(),
+  twoHanded: z.boolean().optional(),
+  finesseOrRanged: z.boolean().optional(),
+  armor: z.enum(["none", "worn", "not-heavy"]).optional(),
+  shield: z.boolean().optional(),
+});
+export type EffectFilter = z.infer<typeof EffectFilterSchema>;
+
+export const EffectSchema = z.strictObject({
+  target: z.enum(EFFECT_TARGETS),
+  when: EffectFilterSchema.optional(),
+  bonus: ScalingBonusSchema.optional(),
+  /** Lowest value the flat part of `bonus` can take. */
+  atLeastBonus: z.int().optional(),
+  advantage: z.boolean().optional(),
+  disadvantage: z.boolean().optional(),
+  /** Damage type for bonus dice; defaults to the type of the attack. */
+  damageType: DamageTypeSchema.optional(),
+  /** For `ability-score`: which score changes and the value it is raised to. */
+  ability: AbilitySchema.optional(),
+  atLeast: z.int().min(1).max(30).optional(),
+  /** For `save`: adds the proficiency bonus when it is missing. */
+  grantsProficiency: z.boolean().optional(),
+  rerollOnes: z.boolean().optional(),
+  minimumDie: z.int().min(2).max(20).optional(),
+  minimumDamageFace: z.int().min(2).max(12).optional(),
+  criticalFrom: z.int().min(2).max(20).optional(),
+});
+export type Effect = z.infer<typeof EffectSchema>;
+
+export const FeatureSchema = z.strictObject({
+  id: IdSchema,
+  name: z.string().min(1).max(120),
+  description: z.string().max(10_000).default(""),
+  level: z.int().min(1).max(20).default(1),
+  /** Toggled features only apply while active or when a roll asks for them. */
+  toggle: z.boolean().default(false),
+  effects: z.array(EffectSchema).default([]),
+  /** Alternative armor class: 10 + DEX + these abilities while wearing no armor. */
+  unarmoredDefense: z
+    .strictObject({ abilities: z.array(AbilitySchema), shield: z.boolean() })
+    .optional(),
+  /** Unarmed strikes and monk weapons use this die and may use dexterity. */
+  martialArtsDie: ScalingBonusSchema.optional(),
+});
+export type Feature = z.infer<typeof FeatureSchema>;
+
+export const WEAPON_PROPERTIES = [
+  "ammunition",
+  "finesse",
+  "heavy",
+  "light",
+  "loading",
+  "reach",
+  "thrown",
+  "two-handed",
+] as const;
+export const WEAPON_MASTERIES = [
+  "cleave",
+  "graze",
+  "nick",
+  "push",
+  "sap",
+  "slow",
+  "topple",
+  "vex",
+] as const;
+
+export const WeaponSchema = z.strictObject({
+  category: z.enum(["simple", "martial"]),
+  type: z.enum(["melee", "ranged"]),
+  damage: FormulaSchema,
+  damageType: DamageTypeSchema,
+  properties: z.array(z.enum(WEAPON_PROPERTIES)).default([]),
+  versatileDamage: FormulaSchema.optional(),
+  /** Normal and long range in feet, for ranged and thrown weapons. */
+  range: z.strictObject({ normal: z.int().positive(), long: z.int().positive() }).optional(),
+  mastery: z.enum(WEAPON_MASTERIES).optional(),
+  /** Added to attack and damage rolls. */
+  magicBonus: z.int().min(0).max(10).default(0),
+  extraDamage: z
+    .array(z.strictObject({ formula: FormulaSchema, type: DamageTypeSchema }))
+    .default([]),
+});
+export type Weapon = z.infer<typeof WeaponSchema>;
+
+export const ArmorSchema = z.strictObject({
+  category: z.enum(["light", "medium", "heavy", "shield"]),
+  /** Base armor class, or the bonus for a shield. */
+  ac: z.int().min(0).max(30),
+  strength: z.int().min(1).max(30).optional(),
+  stealthDisadvantage: z.boolean().default(false),
+  magicBonus: z.int().min(0).max(10).default(0),
+});
+export type Armor = z.infer<typeof ArmorSchema>;
+
+const definition = {
+  id: IdSchema,
+  name: z.string().min(1).max(120),
+  description: z.string().max(20_000).default(""),
+};
+
+export const ItemSchema = z.strictObject({
+  ...definition,
+  kind: z.enum(["weapon", "armor", "gear", "consumable", "tool", "treasure"]),
+  weight: z.number().min(0).default(0),
+  /** Price in gold pieces. */
+  cost: z.number().min(0).default(0),
+  rarity: z
+    .enum(["common", "uncommon", "rare", "very-rare", "legendary", "artifact"])
+    .optional(),
+  attunement: z.boolean().default(false),
+  weapon: WeaponSchema.optional(),
+  armor: ArmorSchema.optional(),
+  effects: z.array(EffectSchema).default([]),
+});
+export type Item = z.infer<typeof ItemSchema>;
+
+export const SpellSchema = z.strictObject({
+  ...definition,
+  level: z.int().min(0).max(9),
+  school: z.enum([
+    "abjuration",
+    "conjuration",
+    "divination",
+    "enchantment",
+    "evocation",
+    "illusion",
+    "necromancy",
+    "transmutation",
+  ]),
+  classes: z.array(IdSchema).default([]),
+  castingTime: z.string().max(200).default(""),
+  /** Range in feet; 0 means self and 5 means touch. */
+  range: z.int().min(0).default(0),
+  components: z.string().max(500).default(""),
+  duration: z.string().max(200).default(""),
+  concentration: z.boolean().default(false),
+  ritual: z.boolean().default(false),
+  attack: z.enum(["melee", "ranged"]).optional(),
+  save: z
+    .strictObject({ ability: AbilitySchema, onSuccess: z.enum(["half", "none"]) })
+    .optional(),
+  damage: z
+    .array(
+      z.strictObject({
+        formula: FormulaSchema,
+        type: DamageTypeSchema,
+        /** Dice added per slot level above the spell level. */
+        perSlot: FormulaSchema.optional(),
+      }),
+    )
+    .default([]),
+  healing: z
+    .strictObject({
+      formula: FormulaSchema,
+      perSlot: FormulaSchema.optional(),
+      addsAbility: z.boolean().default(true),
+    })
+    .optional(),
+  /** Separate rays, darts or beams. Each one is rolled on its own. */
+  projectiles: z
+    .strictObject({
+      count: z.int().min(1),
+      perSlot: z.int().min(0).default(0),
+      growsWithLevel: z.boolean().default(false),
+    })
+    .optional(),
+  /** A cantrip whose damage dice multiply at levels 5, 11 and 17. */
+  scalesWithLevel: z.boolean().default(false),
+});
+export type Spell = z.infer<typeof SpellSchema>;
+
+export const SpeciesSchema = z.strictObject({
+  ...definition,
+  size: z.array(SizeSchema).min(1),
+  speed: z.int().min(0).default(30),
+  darkvision: z.int().min(0).default(0),
+  features: z.array(FeatureSchema).default([]),
+});
+export type Species = z.infer<typeof SpeciesSchema>;
+
+export const ArmorTrainingSchema = z.enum(["light", "medium", "heavy", "shield"]);
+export type ArmorTraining = z.infer<typeof ArmorTrainingSchema>;
+
+/** A weapon category, a restricted martial group, or the id of a single weapon. */
+export const WeaponTrainingSchema = z.union([
+  z.enum(["simple", "martial", "martial-light", "martial-finesse-or-light"]),
+  IdSchema,
+]);
+
+export const ClassSchema = z.strictObject({
+  ...definition,
+  hitDie: z.union([z.literal(6), z.literal(8), z.literal(10), z.literal(12)]),
+  saves: z.array(AbilitySchema),
+  armor: z.array(ArmorTrainingSchema).default([]),
+  weapons: z.array(WeaponTrainingSchema).default([]),
+  multiclassArmor: z.array(ArmorTrainingSchema).default([]),
+  multiclassWeapons: z.array(WeaponTrainingSchema).default([]),
+  skillChoices: z.strictObject({ count: z.int().min(0), from: z.array(SkillSchema) }),
+  spellcasting: z
+    .strictObject({ ability: AbilitySchema, progression: z.enum(["full", "half", "pact"]) })
+    .optional(),
+  features: z.array(FeatureSchema).default([]),
+});
+export type CharacterClass = z.infer<typeof ClassSchema>;
+
+export const SubclassSchema = z.strictObject({
+  ...definition,
+  classId: IdSchema,
+  features: z.array(FeatureSchema).default([]),
+});
+export type Subclass = z.infer<typeof SubclassSchema>;
+
+export const BackgroundSchema = z.strictObject({
+  ...definition,
+  abilities: z.array(AbilitySchema).default([]),
+  skills: z.array(SkillSchema).default([]),
+  tool: z.string().max(120).default(""),
+  feat: IdSchema.optional(),
+});
+export type Background = z.infer<typeof BackgroundSchema>;
+
+export const FeatSchema = z.strictObject({
+  ...definition,
+  category: z.enum(["origin", "general", "fighting-style", "epic-boon"]),
+  effects: z.array(EffectSchema).default([]),
+});
+export type Feat = z.infer<typeof FeatSchema>;
+
+export const ContentPackSchema = z.strictObject({
+  species: z.array(SpeciesSchema).default([]),
+  classes: z.array(ClassSchema).default([]),
+  subclasses: z.array(SubclassSchema).default([]),
+  backgrounds: z.array(BackgroundSchema).default([]),
+  feats: z.array(FeatSchema).default([]),
+  items: z.array(ItemSchema).default([]),
+  spells: z.array(SpellSchema).default([]),
+});
+export type ContentPackInput = z.input<typeof ContentPackSchema>;
+export type ContentPack = z.infer<typeof ContentPackSchema>;
+
+export type Content = {
+  [Kind in keyof ContentPack]: ReadonlyMap<string, ContentPack[Kind][number]>;
+};
+
+/** Merges packs in order; a later definition replaces an earlier one with the same id. */
+export function createContent(...packs: ContentPackInput[]): Content {
+  const parsed = packs.map((pack) => ContentPackSchema.parse(pack));
+  const index = <Kind extends keyof ContentPack>(kind: Kind) =>
+    new Map(
+      parsed.flatMap((pack) =>
+        (pack[kind] as ContentPack[Kind][number][]).map((entry) => [entry.id, entry] as const),
+      ),
+    );
+  return {
+    species: index("species"),
+    classes: index("classes"),
+    subclasses: index("subclasses"),
+    backgrounds: index("backgrounds"),
+    feats: index("feats"),
+    items: index("items"),
+    spells: index("spells"),
+  };
+}
+
