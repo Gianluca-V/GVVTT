@@ -349,6 +349,39 @@ describe("play", () => {
     expect(table.view(ana).get("token:t-goblin")).toMatchObject({ health: "bloodied" });
   });
 
+  it("adds a manual bonus to damage and healing and rejects options that do not apply", () => {
+    const { table, gm, ana } = createEncounter(4);
+    const total = (options?: object) => {
+      const command = { type: "roll.damage", ...bowAttack, ...(options ? { options } : {}) };
+      const { damage } = table.execute(ana, command as Command) as {
+        damage: { total: number; components: { parts: object[] }[] };
+      };
+      return damage;
+    };
+    const base = total().total;
+    expect(total({ bonus: "1d4+1" }).total).toBe(base + 5);
+    expect(total({ bonus: "-2" }).total).toBe(base - 2);
+    expect(total({ bonus: "2" }).components[0]?.parts.at(-1)).toMatchObject({
+      source: { kind: "situation", id: "manual" },
+      value: 2,
+    });
+    expect(() => total({ advantage: true })).toThrow(TableError);
+
+    const cleric = { id: "cleric", name: "Clérigo", classes: [{ classId: "cleric", level: 1 }] };
+    const spells = [{ spellId: "cure-wounds", classId: "cleric" }];
+    gm({ type: "entity.create", kind: "character", data: { ...cleric, spells } });
+    const heal = (options?: object) => {
+      const actor = { kind: "character", id: "cleric" };
+      const command = { type: "roll.healing", actor, spellId: "cure-wounds" };
+      const { healing } = gm({ ...command, ...(options ? { options } : {}) } as Command) as {
+        healing: { total: number };
+      };
+      return healing.total;
+    };
+    expect(heal({ bonus: "3" })).toBe(heal() + 3);
+    expect(() => heal({ disadvantage: true })).toThrow(TableError);
+  });
+
   it("shows NPC rolls to players without their breakdown, and secret rolls never", () => {
     const { table, gm, ana } = createEncounter();
     const roll = (secret: boolean) =>

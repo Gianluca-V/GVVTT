@@ -62,6 +62,9 @@ const attackShape = {
   targetTokenId: IdSchema.optional(),
 };
 
+/** Damage and healing have no d20, so only a bonus makes sense. */
+const BonusOnlySchema = z.strictObject({ bonus: FormulaSchema.optional() });
+
 const NewEntitySchema = z.strictObject({ kind: EditableKindSchema, data: DataSchema });
 
 export const CommandSchema = z.discriminatedUnion("type", [
@@ -133,11 +136,13 @@ export const CommandSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("roll.damage"),
     ...attackShape,
+    options: BonusOnlySchema.optional(),
     critical: z.boolean().default(false),
   }),
   z.strictObject({
     type: z.literal("roll.healing"),
     ...rollShape,
+    options: BonusOnlySchema.optional(),
     spellId: IdSchema,
     slotLevel: z.int().min(1).max(9).optional(),
   }),

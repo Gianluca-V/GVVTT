@@ -279,7 +279,9 @@ export class Table {
       case "roll.damage": {
         if (command.targetTokenId) this.findVisibleToken(actor, command.targetTokenId);
         const { name, damage } = this.attackFor(command);
-        const roll = rollDamage(damage, { critical: command.critical }, this.rng);
+        if (damage.length === 0) throw new TableError("invalid", "That does not deal damage");
+        const options = { ...command.options, critical: command.critical };
+        const roll = rollDamage(damage, options, this.rng);
         return this.record(actor, command, { kind: "damage", name, damage: roll });
       }
       case "roll.healing": {
@@ -289,7 +291,7 @@ export class Table {
           slotOption(command.slotLevel),
         );
         if (!spell.healing) throw new TableError("invalid", "That spell does not heal");
-        const healing = rollHealing(spell.healing, this.rng);
+        const healing = rollHealing(spell.healing, command.options ?? {}, this.rng);
         return this.record(actor, command, { kind: "healing", name: spell.spell.name, healing });
       }
       case "roll.formula": {

@@ -53,8 +53,9 @@ function statOf(sheet: Sheet, test: Test): D20Stat {
   }
 }
 
+const manual: Source = { kind: "situation", id: "manual" };
+
 function applyOptions(stat: D20Stat, options: RollOptions): D20Stat {
-  const manual: Source = { kind: "situation", id: "manual" };
   const applies = (source: Source) =>
     source.kind !== "condition" || !options.ignoreConditions?.includes(source.id);
   return {
@@ -152,14 +153,17 @@ export interface DamageRoll {
 
 export function rollDamage(
   damage: readonly DamageComponent[],
-  options: { critical?: boolean | undefined },
+  options: { critical?: boolean | undefined; bonus?: string | undefined },
   rng: Rng,
 ): DamageRoll {
   const critical = options.critical ?? false;
-  const components = damage.map(({ source, type, formula, parts, minimumFace }) => {
+  const components = damage.map(({ source, type, formula, parts, minimumFace }, index) => {
+    // A manual bonus has the type of the main damage, which comes first.
+    const bonus = index === 0 ? options.bonus : undefined;
     const rolled: RollPart[] = [
       ...(formula ? [rollDicePart({ source, formula }, rng, { critical, minimumFace })] : []),
       ...parts,
+      ...(bonus ? [rollDicePart({ source: manual, formula: bonus }, rng, { critical })] : []),
     ];
     return { type, source, parts: rolled, total: Math.max(0, totalOf(rolled)) };
   });
@@ -168,11 +172,13 @@ export function rollDamage(
 
 export function rollHealing(
   healing: { formula: string; parts: FlatPart[] },
+  options: { bonus?: string | undefined },
   rng: Rng,
 ): { parts: RollPart[]; total: number } {
   const parts: RollPart[] = [
     rollDicePart({ source: { kind: "base" }, formula: healing.formula }, rng),
     ...healing.parts,
+    ...(options.bonus ? [rollDicePart({ source: manual, formula: options.bonus }, rng)] : []),
   ];
   return { parts, total: Math.max(0, totalOf(parts)) };
 }

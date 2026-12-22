@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  type DamageComponent,
   type CharacterInput,
   CharacterSchema,
   createContent,
@@ -419,10 +420,22 @@ describe("spells", () => {
     expect(() => prepareSpell(sheet, "shatter")).toThrow(RuleError);
   });
 
+  it("adds a manual bonus once, to the main damage, and to healing", () => {
+    const damage = [
+      { source: { kind: "base" }, formula: "1d6", type: "fire", parts: [] },
+      { source: { kind: "base" }, formula: "1d6", type: "cold", parts: [] },
+    ] as const satisfies DamageComponent[];
+    const roll = rollDamage(damage, { bonus: "1d4+1", critical: true }, fixedRng(1, 2, 3, 4, 5, 6));
+    // The dice of the bonus double on a critical hit, like the others, and its flat part does not.
+    expect(roll.components.map(({ total }) => total)).toEqual([1 + 2 + 3 + 4 + 1, 5 + 6]);
+    const healing = rollHealing({ formula: "1d8", parts: [] }, { bonus: "-2" }, fixedRng(5));
+    expect(healing.total).toBe(3);
+  });
+
   it("heals with the casting ability", () => {
     const spell = prepareSpell(caster(3, "cure-wounds", "cleric"), "cure-wounds", {
       slotLevel: 2,
     });
-    expect(spell.healing && rollHealing(spell.healing, fixedRng(1, 2, 3, 4)).total).toBe(13);
+    expect(spell.healing && rollHealing(spell.healing, {}, fixedRng(1, 2, 3, 4)).total).toBe(13);
   });
 });
