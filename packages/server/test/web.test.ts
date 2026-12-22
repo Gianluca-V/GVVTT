@@ -97,6 +97,15 @@ describe("web server", () => {
     expect(Buffer.from(await image.arrayBuffer())).toEqual(PNG);
   });
 
+  it("stores the same image once when several people send it at the same time", async () => {
+    for (let round = 0; round < 10; round++) {
+      const image = Buffer.concat([PNG, Buffer.from(`round ${round}`)]);
+      const answers = await Promise.all(Array.from({ length: 8 }, () => upload(image)));
+      expect(answers.map(({ status }) => status)).toEqual(Array(8).fill(201));
+      expect(readdirSync(join(folder, "assets"))).toHaveLength(round + 1);
+    }
+  });
+
   it("accepts images only from people at the table", async () => {
     expect((await upload(PNG, "")).status).toBe(401);
     expect((await upload(PNG, "wrong")).status).toBe(401);
@@ -150,5 +159,17 @@ describe("web server", () => {
     );
     expect(answer).toMatch(/^HTTP\/1\.1 413 /);
     expect(sent).toBe(true);
+  });
+
+  it("closes even when an upload never ends", async () => {
+    const socket = connect(server.port, "127.0.0.1");
+    socket.on("error", () => {});
+    socket.write(
+      "POST /assets HTTP/1.1\r\nhost: table\r\nauthorization: Bearer gm-key\r\ncontent-length: 1000\r\n\r\nabc",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const late = new Promise((resolve) => setTimeout(() => resolve("late"), 3000));
+    expect(await Promise.race([server.close().then(() => "closed"), late])).toBe("closed");
+    socket.destroy();
   });
 });

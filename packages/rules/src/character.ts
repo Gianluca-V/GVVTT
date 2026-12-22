@@ -4,6 +4,7 @@ import {
   EffectSchema,
   FeatureSchema,
   IdSchema,
+  ImageFileSchema,
   WeaponTrainingSchema,
 } from "./content";
 import { AbilitySchema, ConditionSchema, SizeSchema, SkillSchema } from "./types";
@@ -75,7 +76,7 @@ export const CharacterSchema = z
     flaws: longText,
     backstory: longText,
     notes: longText,
-    portrait: z.string().max(200).optional(),
+    portrait: ImageFileSchema.optional(),
 
     /** Final scores, already including the background and level increases. */
     abilities: AbilityScoresSchema.prefault({}),

@@ -79,7 +79,10 @@ export async function startLiveServer(
       unsubscribe();
       for (const socket of sockets.clients) socket.terminate();
       await new Promise((resolve) => sockets.close(resolve));
-      await new Promise((resolve) => http.close(resolve));
+      const closed = new Promise((resolve) => http.close(resolve));
+      // Otherwise an upload that never ends would keep the table open.
+      http.closeAllConnections();
+      await closed;
     },
   };
 }

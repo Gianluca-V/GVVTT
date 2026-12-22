@@ -31,6 +31,31 @@ describe("edits that must not fail", () => {
   });
 });
 
+describe("references to uploaded files", () => {
+  const hash = "a".repeat(64);
+  const update = (kind: string, id: string, patch: object) =>
+    ({ type: "entity.update", kind, id, patch }) as never;
+
+  it("accepts only names that an upload can return", () => {
+    const { table, gm, ana, store } = createEncounter();
+    const bad = ["\ud800", "https://example.com/a.png", "..", "", `${hash}.svg`, `${hash}.png/x`];
+    for (const file of [...bad, `${hash}.glb`]) {
+      expect(() => table.execute(ana, update("character", "aria", { portrait: file }))).toThrow();
+      expect(() => gm(update("npc", "assassin", { portrait: file }))).toThrow();
+      expect(() => gm(update("token", "t-goblin", { image: file }))).toThrow();
+      expect(() => gm(update("scene", "cave", { map2d: { assetId: file } }))).toThrow();
+    }
+    for (const file of [...bad, `${hash}.png`]) {
+      expect(() => gm(update("scene", "cave", { map3d: { assetId: file } }))).toThrow();
+    }
+    table.execute(ana, update("character", "aria", { portrait: `${hash}.png` }));
+    expect(store.get("character", "aria")?.portrait).toBe(`${hash}.png`);
+    gm(update("scene", "cave", { map2d: { assetId: `${hash}.webp` } }));
+    gm(update("scene", "cave", { map3d: { assetId: `${hash}.glb` } }));
+    expect(store.get("scene", "cave")?.map3d).toMatchObject({ assetId: `${hash}.glb`, scale: 1 });
+  });
+});
+
 describe("history and trash for the GM", () => {
   it("shows what changed, what was undone and what can be restored, only to the GM", () => {
     const { table, gm, ana } = createEncounter();

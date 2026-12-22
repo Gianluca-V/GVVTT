@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AbilityScoresSchema, InventoryEntrySchema, vitalsShape } from "./character";
-import { FormulaSchema, IdSchema } from "./content";
+import { FormulaSchema, IdSchema, ImageFileSchema } from "./content";
 import {
   deriveShared,
   fixed,
@@ -60,7 +60,7 @@ export const NpcSchema = z.strictObject({
   creatureType: z.string().max(120).default(""),
   alignment: z.string().max(120).default(""),
   challengeRating: z.number().min(0).max(30).default(0),
-  portrait: z.string().max(200).optional(),
+  portrait: ImageFileSchema.optional(),
   /** What players may read. */
   description: z.string().max(50_000).default(""),
   /** Only the GM sees these. */

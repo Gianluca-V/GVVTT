@@ -70,6 +70,8 @@ export function createWebHandler(
     if (reading && path === "/health") return finish(response, 200, "ok");
     if (request.method === "POST" && path === "/assets" && assetsFolder) {
       upload(request, response, assetsFolder, authenticate).catch((error: unknown) => {
+        // The person left or lost the connection; there is nobody to answer.
+        if (request.destroyed && !request.complete) return;
         console.error("An upload failed", error);
         if (!response.headersSent) finish(response, 500, "upload failed");
       });
@@ -120,19 +122,34 @@ async function upload(
   const image = IMAGES.find(({ matches }) => matches(content));
   if (!image) return finish(response, 415, "not an image");
   const assetId = `${createHash("sha256").update(content).digest("hex")}.${image.extension}`;
-  await mkdir(folder, { recursive: true });
-  if (!(await readdir(folder)).includes(assetId)) {
-    // Written apart first, so an interruption never leaves half an image under its final name.
-    const partial = join(folder, `${randomUUID()}.partial`);
-    try {
-      await writeFile(partial, content);
-      await rename(partial, join(folder, assetId));
-    } finally {
-      await rm(partial, { force: true });
-    }
-  }
+  await store(folder, assetId, content);
   response.writeHead(201, { "content-type": "application/json" });
   response.end(JSON.stringify({ assetId }));
+}
+
+/** Files being written now. Windows refuses two renames to the same name at the same time. */
+const writing = new Map<string, Promise<void>>();
+
+function store(folder: string, name: string, content: Buffer): Promise<void> {
+  const file = join(folder, name);
+  const current = writing.get(file);
+  if (current) return current;
+  const write = writeOnce(folder, name, content).finally(() => writing.delete(file));
+  writing.set(file, write);
+  return write;
+}
+
+async function writeOnce(folder: string, name: string, content: Buffer): Promise<void> {
+  await mkdir(folder, { recursive: true });
+  if ((await readdir(folder)).includes(name)) return;
+  // Written apart first, so an interruption never leaves half a file under its final name.
+  const partial = join(folder, `${randomUUID()}.partial`);
+  try {
+    await writeFile(partial, content);
+    await rename(partial, join(folder, name));
+  } finally {
+    await rm(partial, { force: true });
+  }
 }
 
 /**

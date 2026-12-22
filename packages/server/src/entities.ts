@@ -4,7 +4,9 @@ import {
   ClassSchema,
   FeatSchema,
   IdSchema,
+  ImageFileSchema,
   ItemSchema,
+  ModelFileSchema,
   NpcSchema,
   SizeSchema,
   SpeciesSchema,
@@ -15,7 +17,6 @@ import { z } from "zod";
 
 const name = z.string().min(1).max(120);
 const longText = z.string().max(100_000).default("");
-const assetId = z.string().max(200);
 
 export const MAX_SQUARES = 200;
 
@@ -60,11 +61,11 @@ export const SceneSchema = z
     columns: z.int().min(1).max(MAX_SQUARES).default(30),
     rows: z.int().min(1).max(MAX_SQUARES).default(20),
     /** Image that covers the whole grid. */
-    map2d: z.strictObject({ assetId }).optional(),
+    map2d: z.strictObject({ assetId: ImageFileSchema }).optional(),
     /** GLB model, aligned to the grid with an offset in squares. */
     map3d: z
       .strictObject({
-        assetId,
+        assetId: ModelFileSchema,
         scale: z.number().positive().default(1),
         rotation: z.number().default(0),
         offset: z.strictObject({ x: z.number(), y: z.number(), z: z.number() }).default({
@@ -89,7 +90,7 @@ export const TokenSchema = z.strictObject({
   size: SizeSchema.default("medium"),
   position: PositionSchema,
   hidden: z.boolean().default(false),
-  image: assetId.optional(),
+  image: ImageFileSchema.optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i).default("#888888"),
 });
 export type Token = z.infer<typeof TokenSchema>;

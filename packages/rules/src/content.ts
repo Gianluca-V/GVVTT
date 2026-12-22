@@ -7,6 +7,10 @@ import {
   SkillSchema,
 } from "./types";
 
+/** Uploaded files are named by the hash of their content; nothing else can be shown. */
+export const ImageFileSchema = z.string().regex(/^[0-9a-f]{64}\.(png|jpg|webp)$/);
+export const ModelFileSchema = z.string().regex(/^[0-9a-f]{64}\.glb$/);
+
 export const IdSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "Use lowercase letters, digits and hyphens");
