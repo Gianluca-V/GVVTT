@@ -1,0 +1,36 @@
+import { FormulaError, RuleError } from "@gvvtt/rules";
+import { z } from "zod";
+
+export type TableErrorCode =
+  | "already-exists"
+  | "conflict"
+  | "forbidden"
+  | "invalid"
+  | "no-spell-slots"
+  | "not-found"
+  | "nothing-to-undo"
+  | "rule";
+
+/** A request the table rejects. `code` is stable; `message` helps developers and AI agents. */
+export class TableError extends Error {
+  override name = "TableError";
+
+  constructor(
+    readonly code: TableErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function invalid(error: z.ZodError): TableError {
+  return new TableError("invalid", z.prettifyError(error));
+}
+
+/** Turns errors from validation and rules into table errors; anything else is a bug. */
+export function toTableError(error: unknown): unknown {
+  if (error instanceof z.ZodError) return invalid(error);
+  if (error instanceof RuleError) return new TableError("rule", error.message);
+  if (error instanceof FormulaError) return new TableError("invalid", error.message);
+  return error;
+}

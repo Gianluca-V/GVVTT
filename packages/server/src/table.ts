@@ -1,0 +1,721 @@
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import {
+  type Attack,
+  applyDamage,
+  type AttackRoll,
+  type CharacterSheet,
+  type Content,
+  createContent,
+  createSrdPack,
+  type DamageComponent,
+  type DamageRoll,
+  deriveCharacter,
+  deriveNpc,
+  distanceBetween,
+  type FormulaRoll,
+  heal,
+  nextTurn,
+  npcAttack,
+  type NpcSheet,
+  pathLength,
+  prepareSpell,
+  type Rng,
+  type RollPart,
+  rollAttack,
+  rollDamage,
+  rollFormula,
+  rollHealing,
+  rollTest,
+  type Sheet,
+  sortInitiative,
+  SPANISH_NAMES,
+  type TestRoll,
+  unarmedAttack,
+  weaponAttack,
+} from "@gvvtt/rules";
+import {
+  type AttackSpec,
+  type Command,
+  type CommandOf,
+  CommandSchema,
+  type ParsedCommand,
+} from "./commands";
+import {
+  type ActorRef,
+  type EditableKind,
+  type EntityOf,
+  type Scene,
+  type Token,
+} from "./entities";
+import { TableError, toTableError } from "./errors";
+import type { Store, StoredRoll, Transaction } from "./store";
+import { buildView, isTokenVisible } from "./view";
+
+export type Actor = { role: "gm"; name: string } | { role: "player"; playerId: string };
+
+export type RollResult =
+  | ({ kind: "test"; test: CommandOf<"roll.test">["test"] } & TestRoll)
+  | { kind: "attack"; name: string; distance?: number; attack: AttackRoll }
+  | { kind: "damage"; name: string; damage: DamageRoll }
+  | { kind: "healing"; name: string; healing: { parts: RollPart[]; total: number } }
+  | { kind: "formula"; name: string; roll: FormulaRoll };
+
+export interface RollRecord {
+  /** Who pressed the button. */
+  playerId?: string;
+  actor?: ActorRef;
+  actorName: string;
+  tokenId?: string;
+  targetTokenId?: string;
+  secret: boolean;
+  result: RollResult;
+}
+
+const ROLL_LOG_SIZE = 100;
+const SRD_PACK = createSrdPack(SPANISH_NAMES);
+const SRD_ITEM_IDS: ReadonlySet<string> = new Set(SRD_PACK.items?.map(({ id }) => id));
+const secureRng: Rng = (sides) => randomInt(1, sides + 1);
+const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
+
+/** Every change to a campaign goes through `execute`, whoever asks for it. */
+export class Table {
+  private readonly rng: Rng;
+  private readonly listeners = new Set<() => void>();
+  private readonly sheets = new WeakMap<object, { content: Content; sheet: Sheet }>();
+  private rollLog: StoredRoll[];
+  private cachedContent: { revision: number; content: Content } | undefined;
+
+  constructor(
+    readonly store: Store,
+    options: { rng?: Rng } = {},
+  ) {
+    this.rng = options.rng ?? secureRng;
+    this.rollLog = store.rolls(ROLL_LOG_SIZE);
+    if (!store.get("campaign", "main")) {
+      // Not part of the history: undoing it would leave the table without a campaign.
+      store.initialize("campaign", {});
+    }
+  }
+
+  /** Runs after each successful command. Returns a function that stops the notifications. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  authenticate(key: string): Actor | undefined {
+    const playerId = this.store.playerByKey(hashKey(key));
+    return playerId && this.store.get("player", playerId)
+      ? { role: "player", playerId }
+      : undefined;
+  }
+
+  /** Everything this person may see, by `kind:id`. */
+  view(actor: Actor): Map<string, unknown> {
+    return buildView(this, actor);
+  }
+
+  rolls(): readonly StoredRoll[] {
+    return this.rollLog;
+  }
+
+  content(): Content {
+    const { store } = this;
+    const revision = store.contentRevision;
+    if (this.cachedContent?.revision === revision) return this.cachedContent.content;
+    const content = createContent(SRD_PACK, {
+      species: store.list("species"),
+      classes: store.list("class"),
+      subclasses: store.list("subclass"),
+      backgrounds: store.list("background"),
+      feats: store.list("feat"),
+      items: store.list("item"),
+      spells: store.list("spell"),
+    });
+    this.cachedContent = { revision, content };
+    return content;
+  }
+
+  characterSheet(id: string, activate: readonly string[] = []): CharacterSheet {
+    const character = this.find("character", id);
+    if (activate.length > 0) return deriveCharacter(character, this.content(), { activate });
+    return this.cachedSheet(character, () => deriveCharacter(character, this.content()));
+  }
+
+  npcSheet(id: string): NpcSheet {
+    const npc = this.find("npc", id);
+    return this.cachedSheet(npc, () => deriveNpc(npc));
+  }
+
+  sheet(ref: ActorRef): Sheet {
+    return ref.kind === "npc" ? this.npcSheet(ref.id) : this.characterSheet(ref.id);
+  }
+
+  execute(actor: Actor, input: Command): unknown {
+    try {
+      const command = CommandSchema.parse(input);
+      this.authorize(actor, command);
+      const result = this.run(actor, command);
+      for (const listener of this.listeners) listener();
+      return result;
+    } catch (error) {
+      throw toTableError(error);
+    }
+  }
+
+  private authorize(actor: Actor, command: ParsedCommand): void {
+    if (actor.role === "gm") return;
+    const allowed = this.isAllowed(actor.playerId, command);
+    if (!allowed) throw new TableError("forbidden", `Players cannot run ${command.type} here`);
+  }
+
+  private isAllowed(playerId: string, command: ParsedCommand): boolean {
+    const owns = (characterId: string) => this.isOwner(playerId, characterId);
+    switch (command.type) {
+      case "entity.create":
+        return command.kind === "character";
+      case "entity.update":
+        return command.kind === "character" && owns(command.id);
+      case "token.move":
+        return this.ownsToken(playerId, command.tokenId);
+      case "spell.cast":
+        return owns(command.characterId);
+      case "hp.adjust":
+      case "roll.test":
+      case "roll.healing":
+        return command.actor.kind === "character" && owns(command.actor.id);
+      case "roll.attack":
+      case "roll.damage":
+        return (
+          command.actor.kind === "character" &&
+          owns(command.actor.id) &&
+          (command.tokenId === undefined || this.ownsToken(playerId, command.tokenId))
+        );
+      case "roll.formula":
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  isOwner(playerId: string, characterId: string): boolean {
+    return this.store.get("player", playerId)?.characterIds.includes(characterId) ?? false;
+  }
+
+  ownsToken(playerId: string, tokenId: string): boolean {
+    const ref = this.store.get("token", tokenId)?.actor;
+    return ref?.kind === "character" && this.isOwner(playerId, ref.id);
+  }
+
+  private run(actor: Actor, command: ParsedCommand): unknown {
+    switch (command.type) {
+      case "entity.create":
+        return this.createEntities(actor, [command])[0];
+      case "entity.create-many":
+        return this.createEntities(actor, command.entities);
+      case "entity.update":
+        return this.updateEntity(actor, command);
+      case "entity.delete":
+        return this.change(actor, `delete ${command.kind} ${command.id}`, (tx) => {
+          if (command.kind === "campaign") {
+            throw new TableError("invalid", "The campaign itself cannot be deleted");
+          }
+          this.find(command.kind, command.id);
+          tx.delete(command.kind, command.id);
+          return { id: command.id };
+        });
+      case "entity.restore":
+        return this.restoreEntity(actor, command.kind, command.id);
+      case "history.undo":
+        return this.store.undo(this.nameOf(actor), command.changeId);
+      case "player.invite":
+        return this.invitePlayer(actor, command.name);
+      case "player.new-key":
+        this.find("player", command.playerId);
+        return { playerId: command.playerId, key: this.issueKey(command.playerId) };
+      case "token.move":
+        return this.moveToken(actor, command);
+      case "fog.set":
+        return this.setFog(actor, command);
+      case "hp.adjust":
+        return this.adjustHp(actor, command);
+      case "combat.start":
+        return this.startCombat(actor, command);
+      case "combat.next":
+        return this.change(actor, "next turn", (tx) => {
+          const combat = this.find("combat", command.sceneId);
+          return tx.put("combat", { ...combat, ...nextTurn(combat, combat.entries.length) });
+        });
+      case "combat.end":
+        return this.change(actor, "end combat", (tx) => {
+          this.find("combat", command.sceneId);
+          tx.delete("combat", command.sceneId);
+          return { id: command.sceneId };
+        });
+      case "roll.test": {
+        const sheet = this.rollSheet(command);
+        const roll = rollTest(sheet, command.test, command.options ?? {}, this.rng);
+        return this.record(actor, command, { kind: "test", test: command.test, ...roll });
+      }
+      case "roll.attack":
+        return this.rollAttack(actor, command);
+      case "roll.damage": {
+        this.findTarget(actor, command.targetTokenId);
+        const { name, damage } = this.attackFor(command);
+        const roll = rollDamage(damage, { critical: command.critical }, this.rng);
+        return this.record(actor, command, { kind: "damage", name, damage: roll });
+      }
+      case "roll.healing": {
+        const spell = prepareSpell(
+          this.characterRollSheet(command),
+          command.spellId,
+          slotOption(command.slotLevel),
+        );
+        if (!spell.healing) throw new TableError("invalid", "That spell does not heal");
+        const healing = rollHealing(spell.healing, this.rng);
+        return this.record(actor, command, { kind: "healing", name: spell.spell.name, healing });
+      }
+      case "roll.formula": {
+        const roll = rollFormula(command.formula, this.rng);
+        return this.record(actor, command, { kind: "formula", name: command.label, roll });
+      }
+      case "spell.cast":
+        return this.castSpell(actor, command);
+    }
+  }
+
+  // Content
+
+  private createEntities(
+    actor: Actor,
+    entities: { kind: EditableKind; data: Record<string, unknown> }[],
+  ): { kind: EditableKind; id: string; changeId?: number; warnings: string[] }[] {
+    const label =
+      entities.length === 1 ? `create ${entities[0]?.kind}` : `create ${entities.length} entities`;
+    const { result, changeId } = this.transact(actor, label, (tx) =>
+      entities.map(({ kind, data }) => {
+        const id = data.id ?? this.freeId(tx, kind, String(data.name ?? data.title ?? kind));
+        if (typeof id === "string" && this.idExists(tx, kind, id)) {
+          throw new TableError("already-exists", `${kind} "${id}" already exists or is in the trash`);
+        }
+        const entity = tx.put(kind, { ...data, id });
+        this.checkReferences(tx, kind, entity);
+        if (actor.role === "player") {
+          assertKnownItems(entity as EntityOf<"character">, []);
+          const player = this.find("player", actor.playerId);
+          tx.put("player", { ...player, characterIds: [...player.characterIds, entity.id] });
+        }
+        return { kind, id: entity.id };
+      }),
+    );
+    return result.map((created) => ({
+      ...created,
+      ...(changeId === undefined ? {} : { changeId }),
+      warnings: this.warningsFor(created.kind, created.id),
+    }));
+  }
+
+  private updateEntity(actor: Actor, command: CommandOf<"entity.update">) {
+    const { kind, id, patch, unset } = command;
+    if (patch.id !== undefined && patch.id !== id) {
+      throw new TableError("invalid", "The id of an entity cannot change");
+    }
+    const changed = this.change(actor, `update ${kind} ${id}`, (tx) => {
+      const next: Record<string, unknown> = { ...this.find(kind, id), ...patch };
+      for (const field of unset ?? []) delete next[field];
+      const entity = tx.put(kind, { ...next, id });
+      this.checkReferences(tx, kind, entity);
+      if (actor.role === "player") {
+        assertKnownItems(entity as EntityOf<"character">, this.find("character", id).inventory);
+      }
+      return { kind, id };
+    });
+    return { ...changed, warnings: this.warningsFor(kind, id) };
+  }
+
+  private restoreEntity(actor: Actor, kind: EditableKind, id: string) {
+    const trashed = this.store.trash().find((entry) => entry.kind === kind && entry.id === id);
+    if (!trashed) throw new TableError("not-found", `${kind} "${id}" is not in the trash`);
+    return this.change(actor, `restore ${kind} ${id}`, (tx) => {
+      const entity = tx.put(kind, trashed.data);
+      this.checkReferences(tx, kind, entity);
+      return { kind, id };
+    });
+  }
+
+  private checkReferences(tx: Transaction, kind: EditableKind, entity: { id: string }): void {
+    const require = (target: "scene" | "character" | "npc" | "class", id: string) => {
+      const exists = tx.get(target, id) ?? (target === "class" && this.content().classes.get(id));
+      if (!exists) throw new TableError("invalid", `${kind} refers to unknown ${target} "${id}"`);
+    };
+    if (kind === "token") {
+      const token = entity as Token;
+      require("scene", token.sceneId);
+      if (token.actor) require(token.actor.kind, token.actor.id);
+      this.assertInside(tx.get("scene", token.sceneId) as Scene, token.position);
+    }
+    if (kind === "combat") require("scene", entity.id);
+    if (kind === "subclass") require("class", (entity as EntityOf<"subclass">).classId);
+  }
+
+  private warningsFor(kind: EditableKind, id: string): string[] {
+    return kind === "character" ? this.characterSheet(id).missingContent : [];
+  }
+
+  private idExists(tx: Transaction, kind: EditableKind, id: string): boolean {
+    return tx.get(kind, id) !== undefined || this.store.isTaken(kind, id);
+  }
+
+  private freeId(tx: Transaction, kind: EditableKind | "player", name: string): string {
+    const base =
+      name
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 50) || kind;
+    for (let suffix = 1; ; suffix++) {
+      const id = suffix === 1 ? base : `${base}-${suffix}`;
+      if (tx.get(kind, id) === undefined && !this.store.isTaken(kind, id)) return id;
+    }
+  }
+
+  // Players
+
+  private invitePlayer(actor: Actor, name: string) {
+    const { playerId } = this.change(actor, `invite ${name}`, (tx) => {
+      const player = tx.put("player", { id: this.freeId(tx, "player", name), name });
+      return { playerId: player.id };
+    });
+    return { playerId, key: this.issueKey(playerId) };
+  }
+
+  private issueKey(playerId: string): string {
+    const key = randomBytes(24).toString("base64url");
+    this.store.setPlayerKey(playerId, hashKey(key));
+    return key;
+  }
+
+  // Map
+
+  private moveToken(actor: Actor, { tokenId, path }: CommandOf<"token.move">) {
+    const token = this.find("token", tokenId);
+    const scene = this.find("scene", token.sceneId);
+    for (const position of path) this.assertInside(scene, position);
+    return this.change(actor, `move ${token.name}`, (tx) => {
+      tx.put("token", { ...token, position: path[path.length - 1] });
+      return { distance: pathLength([token.position, ...path]) };
+    });
+  }
+
+  private assertInside(scene: Scene, { x, y }: { x: number; y: number }): void {
+    if (x >= scene.columns || y >= scene.rows) {
+      throw new TableError("invalid", `Square ${x},${y} is outside scene "${scene.id}"`);
+    }
+  }
+
+  private setFog(actor: Actor, { sceneId, area, revealed }: CommandOf<"fog.set">) {
+    const scene = this.find("scene", sceneId);
+    const mark = revealed ? "1" : "0";
+    const rows = Array.from({ length: scene.rows }, (_, y) => {
+      const row = (scene.revealed[y] ?? "").slice(0, scene.columns).padEnd(scene.columns, "0");
+      if (y < area.y || y >= area.y + area.height) return row;
+      const end = Math.min(scene.columns, area.x + area.width);
+      if (area.x >= end) return row;
+      return row.slice(0, area.x) + mark.repeat(end - area.x) + row.slice(end);
+    });
+    return this.change(actor, revealed ? "reveal area" : "cover area", (tx) => {
+      tx.put("scene", { ...scene, revealed: rows });
+      return { sceneId };
+    });
+  }
+
+  // Play
+
+  private adjustHp(actor: Actor, command: CommandOf<"hp.adjust">) {
+    const { kind, id } = command.actor;
+    const maxHp = this.sheet(command.actor).maxHp.total;
+    return this.change(actor, `adjust hit points of ${id}`, (tx) => {
+      const entity = this.find(kind, id);
+      let hp = { damageTaken: entity.damageTaken, temporaryHp: entity.temporaryHp };
+      if (command.damage) hp = applyDamage(hp, command.damage, maxHp);
+      if (command.healing) hp = heal(hp, command.healing);
+      if (command.temporary !== undefined) hp = { ...hp, temporaryHp: command.temporary };
+      tx.put(kind, { ...entity, ...hp });
+      return { currentHp: Math.max(0, maxHp - hp.damageTaken), maxHp, ...hp };
+    });
+  }
+
+  private startCombat(actor: Actor, { sceneId, tokenIds }: CommandOf<"combat.start">) {
+    this.find("scene", sceneId);
+    const rolled = [...new Set(tokenIds)].map((tokenId) => {
+      const token = this.find("token", tokenId);
+      if (token.sceneId !== sceneId) {
+        throw new TableError("invalid", `Token "${tokenId}" is not in scene "${sceneId}"`);
+      }
+      if (!token.actor) {
+        throw new TableError("invalid", `Token "${tokenId}" has no character or NPC`);
+      }
+      const sheet = this.sheet(token.actor);
+      const test = { kind: "initiative" } as const;
+      const roll = rollTest(sheet, test, {}, this.rng);
+      const entry = {
+        id: tokenId,
+        total: roll.d20.total,
+        dexterity: sheet.abilities.dex.modifier,
+      };
+      return { entry, token, result: { kind: "test", test, ...roll } as const };
+    });
+    const entries = sortInitiative(rolled.map(({ entry }) => entry)).map(({ id, ...rest }) => ({
+      tokenId: id,
+      ...rest,
+    }));
+    const combat = this.change(actor, "start combat", (tx) =>
+      tx.put("combat", { id: sceneId, entries }),
+    );
+    for (const { token, result } of rolled) {
+      this.log({
+        ...(token.actor ? { actor: token.actor } : {}),
+        actorName: token.name,
+        tokenId: token.id,
+        secret: false,
+        result,
+      });
+    }
+    return combat;
+  }
+
+  private rollAttack(actor: Actor, command: CommandOf<"roll.attack">) {
+    const target = this.findTarget(actor, command.targetTokenId);
+    const { attack, name } = this.attackFor(command);
+    if (!attack) throw new TableError("invalid", "That spell does not use an attack roll");
+    const token = this.rollToken(command);
+    const together = token && target && token.sceneId === target.sceneId;
+    const distance = together ? distanceBetween(token, target) : undefined;
+    const roll = rollAttack(
+      attack,
+      {
+        distance,
+        targetConditions: target?.actor ? this.sheet(target.actor).conditions : [],
+        enemyAdjacent: token ? this.hasAdjacentEnemy(actor, token) : false,
+      },
+      command.options ?? {},
+      this.rng,
+    );
+    return this.record(actor, command, {
+      kind: "attack",
+      name,
+      ...(distance === undefined ? {} : { distance }),
+      attack: roll,
+    });
+  }
+
+  /** Characters and NPCs count as enemies of each other. */
+  private hasAdjacentEnemy(actor: Actor, token: Token): boolean {
+    return this.store.list("token").some((other) => {
+      if (other.sceneId !== token.sceneId || !other.actor || !token.actor) return false;
+      if (other.actor.kind === token.actor.kind || distanceBetween(token, other) > 5) return false;
+      // Players must not learn about hidden enemies from their own disadvantage.
+      if (!this.canSee(actor, other)) return false;
+      const { conditions, currentHp } = this.sheet(other.actor);
+      return (
+        currentHp > 0 && !conditions.includes("incapacitated") && !conditions.includes("blinded")
+      );
+    });
+  }
+
+  private canSee(actor: Actor, token: Token): boolean {
+    return actor.role === "gm" || isTokenVisible(this, actor.playerId, token);
+  }
+
+  private findTarget(actor: Actor, tokenId: string | undefined): Token | undefined {
+    if (tokenId === undefined) return undefined;
+    const token = this.store.get("token", tokenId);
+    if (!token || !this.canSee(actor, token)) throw notFound("token", tokenId);
+    return token;
+  }
+
+  private rollToken(command: { actor: ActorRef; tokenId?: string | undefined }) {
+    if (command.tokenId === undefined) return undefined;
+    const token = this.find("token", command.tokenId);
+    if (token.actor?.kind !== command.actor.kind || token.actor.id !== command.actor.id) {
+      throw new TableError("invalid", `Token "${token.id}" does not belong to that actor`);
+    }
+    return token;
+  }
+
+  private rollSheet(command: { actor: ActorRef; activate?: string[] | undefined }): Sheet {
+    return command.actor.kind === "npc"
+      ? this.npcSheet(command.actor.id)
+      : this.characterSheet(command.actor.id, command.activate);
+  }
+
+  private characterRollSheet(command: {
+    actor: ActorRef;
+    activate?: string[] | undefined;
+  }): CharacterSheet {
+    if (command.actor.kind === "npc") {
+      throw new TableError("invalid", "NPCs roll with their own actions");
+    }
+    return this.characterSheet(command.actor.id, command.activate);
+  }
+
+  private attackFor(command: {
+    actor: ActorRef;
+    activate?: string[] | undefined;
+    attack: AttackSpec;
+  }): { name: string; damage: DamageComponent[]; attack?: Attack } {
+    const { attack: spec } = command;
+    if (spec.kind === "action") {
+      if (command.actor.kind !== "npc") {
+        throw new TableError("invalid", "Only NPCs attack with actions");
+      }
+      const attack = npcAttack(this.npcSheet(command.actor.id), spec.actionId);
+      return { name: attack.name, damage: attack.damage, attack };
+    }
+    const sheet = this.characterRollSheet(command);
+    if (spec.kind === "spell") {
+      const prepared = prepareSpell(sheet, spec.spellId, slotOption(spec.slotLevel));
+      const { spell, damage, attack } = prepared;
+      return { name: spell.name, damage, ...(attack ? { attack } : {}) };
+    }
+    const attack =
+      spec.kind === "unarmed"
+        ? unarmedAttack(sheet)
+        : weaponAttack(sheet, spec.entryId, {
+            ...(spec.twoHanded === undefined ? {} : { twoHanded: spec.twoHanded }),
+            ...(spec.offHand === undefined ? {} : { offHand: spec.offHand }),
+            ...(spec.thrown === undefined ? {} : { thrown: spec.thrown }),
+            ...(spec.ability === undefined ? {} : { ability: spec.ability }),
+          });
+    return { name: attack.name, damage: attack.damage, attack };
+  }
+
+  private castSpell(actor: Actor, command: CommandOf<"spell.cast">) {
+    const character = this.find("character", command.characterId);
+    const sheet = this.characterSheet(command.characterId);
+    const slotLevel = command.pact ? sheet.pactMagic?.level : command.slotLevel;
+    const prepared = prepareSpell(sheet, command.spellId, slotOption(slotLevel));
+
+    if (prepared.slotLevel > 0 && !command.free) {
+      const spent = [...character.spellSlotsSpent];
+      const index = prepared.slotLevel - 1;
+      const available = command.pact
+        ? (sheet.pactMagic?.slots ?? 0) - character.pactSlotsSpent
+        : (sheet.spellSlots[index] ?? 0) - (spent[index] ?? 0);
+      if (available <= 0) {
+        throw new TableError("no-spell-slots", `No level ${prepared.slotLevel} slots left`);
+      }
+      this.change(actor, `cast ${prepared.spell.name}`, (tx) => {
+        if (command.pact) {
+          tx.put("character", { ...character, pactSlotsSpent: character.pactSlotsSpent + 1 });
+        } else {
+          spent[index] = (spent[index] ?? 0) + 1;
+          tx.put("character", { ...character, spellSlotsSpent: spent });
+        }
+        return {};
+      });
+    }
+    return {
+      name: prepared.spell.name,
+      slotLevel: prepared.slotLevel,
+      projectiles: prepared.projectiles,
+      ...(prepared.save ? { save: prepared.save } : {}),
+    };
+  }
+
+  private record(
+    actor: Actor,
+    command: {
+      actor?: ActorRef;
+      tokenId?: string | undefined;
+      targetTokenId?: string | undefined;
+      secret?: boolean | undefined;
+    },
+    result: RollResult,
+  ) {
+    const token = command.actor
+      ? this.rollToken({ actor: command.actor, tokenId: command.tokenId })
+      : undefined;
+    const { rollId } = this.log({
+      ...(actor.role === "player" ? { playerId: actor.playerId } : {}),
+      ...(command.actor ? { actor: command.actor } : {}),
+      actorName:
+        token?.name ??
+        (command.actor
+          ? this.find(command.actor.kind, command.actor.id).name
+          : this.nameOf(actor)),
+      ...(token ? { tokenId: token.id } : {}),
+      ...(command.targetTokenId === undefined ? {} : { targetTokenId: command.targetTokenId }),
+      // An NPC that is not on the map would reveal itself, so those rolls are secret by default.
+      secret: command.secret ?? (command.actor?.kind === "npc" && !token),
+      result,
+    });
+    return { rollId, ...result };
+  }
+
+  private log(record: RollRecord): { rollId: number } {
+    const stored = this.store.addRoll(record);
+    this.rollLog = [...this.rollLog, stored].slice(-ROLL_LOG_SIZE);
+    return { rollId: stored.id };
+  }
+
+  // Helpers
+
+  private find<K extends EditableKind | "player">(kind: K, id: string): EntityOf<K> {
+    const entity = this.store.get(kind, id);
+    if (!entity) throw notFound(kind, id);
+    return entity;
+  }
+
+  private cachedSheet<S extends Sheet>(entity: object, derive: () => S): S {
+    const content = this.content();
+    const cached = this.sheets.get(entity);
+    if (cached?.content === content) return cached.sheet as S;
+    const sheet = derive();
+    this.sheets.set(entity, { content, sheet });
+    return sheet;
+  }
+
+  nameOf(actor: Actor): string {
+    if (actor.role === "gm") return actor.name;
+    return this.store.get("player", actor.playerId)?.name ?? actor.playerId;
+  }
+
+  private transact<T>(actor: Actor, label: string, run: (tx: Transaction) => T) {
+    return this.store.transact(this.nameOf(actor), label, run);
+  }
+
+  private change<T extends object>(
+    actor: Actor,
+    label: string,
+    run: (tx: Transaction) => T,
+  ): T & { changeId?: number } {
+    const { result, changeId } = this.transact(actor, label, run);
+    return changeId === undefined ? result : { ...result, changeId };
+  }
+}
+
+/**
+ * Players may only carry SRD items and those they already have. Otherwise, guessing the id of a
+ * custom item would reveal it.
+ */
+function assertKnownItems(
+  character: EntityOf<"character">,
+  previous: EntityOf<"character">["inventory"],
+): void {
+  const owned = new Set(previous.map(({ itemId }) => itemId));
+  for (const { itemId } of character.inventory) {
+    if (!SRD_ITEM_IDS.has(itemId) && !owned.has(itemId)) throw notFound("item", itemId);
+  }
+}
+
+function notFound(kind: string, id: string): TableError {
+  return new TableError("not-found", `There is no ${kind} "${id}"`);
+}
+
+function slotOption(slotLevel: number | undefined): { slotLevel?: number } {
+  return slotLevel === undefined ? {} : { slotLevel };
+}
+

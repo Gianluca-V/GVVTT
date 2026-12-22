@@ -1,0 +1,155 @@
+import {
+  AbilitySchema,
+  ConditionSchema,
+  FormulaSchema,
+  IdSchema,
+  SkillSchema,
+} from "@gvvtt/rules";
+import { z } from "zod";
+import { ActorRefSchema, EDITABLE_KINDS, MAX_SQUARES, PositionSchema } from "./entities";
+
+const EditableKindSchema = z.enum(EDITABLE_KINDS);
+const DataSchema = z.record(z.string(), z.unknown());
+const amount = z.int().min(0).max(10_000);
+
+const RollOptionsSchema = z.strictObject({
+  advantage: z.boolean().optional(),
+  disadvantage: z.boolean().optional(),
+  bonus: FormulaSchema.optional(),
+  ignoreConditions: z.array(ConditionSchema).optional(),
+});
+
+const TestSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("ability"), ability: AbilitySchema }),
+  z.strictObject({ kind: z.literal("save"), ability: AbilitySchema }),
+  z.strictObject({ kind: z.literal("skill"), skill: SkillSchema }),
+  z.strictObject({ kind: z.literal("initiative") }),
+  z.strictObject({ kind: z.literal("death-save") }),
+]);
+
+export const AttackSpecSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("weapon"),
+    entryId: IdSchema,
+    twoHanded: z.boolean().optional(),
+    offHand: z.boolean().optional(),
+    thrown: z.boolean().optional(),
+    ability: AbilitySchema.optional(),
+  }),
+  z.strictObject({ kind: z.literal("unarmed") }),
+  z.strictObject({ kind: z.literal("action"), actionId: IdSchema }),
+  z.strictObject({
+    kind: z.literal("spell"),
+    spellId: IdSchema,
+    slotLevel: z.int().min(1).max(9).optional(),
+  }),
+]);
+export type AttackSpec = z.infer<typeof AttackSpecSchema>;
+
+const rollShape = {
+  actor: ActorRefSchema,
+  /** Toggled features to use for this roll, such as sneak-attack. */
+  activate: z.array(IdSchema).optional(),
+  options: RollOptionsSchema.optional(),
+  /** Only the GM sees the roll. */
+  secret: z.boolean().optional(),
+  tokenId: IdSchema.optional(),
+};
+
+const attackShape = {
+  ...rollShape,
+  attack: AttackSpecSchema,
+  targetTokenId: IdSchema.optional(),
+};
+
+const NewEntitySchema = z.strictObject({ kind: EditableKindSchema, data: DataSchema });
+
+export const CommandSchema = z.discriminatedUnion("type", [
+  NewEntitySchema.extend({ type: z.literal("entity.create") }),
+  z.strictObject({
+    type: z.literal("entity.create-many"),
+    entities: z.array(NewEntitySchema).min(1).max(200),
+  }),
+  z.strictObject({
+    type: z.literal("entity.update"),
+    kind: EditableKindSchema,
+    id: IdSchema,
+    /** Replaces each given top-level field. */
+    patch: DataSchema.default({}),
+    /** Optional fields to clear. */
+    unset: z.array(z.string()).optional(),
+  }),
+  z.strictObject({ type: z.literal("entity.delete"), kind: EditableKindSchema, id: IdSchema }),
+  z.strictObject({ type: z.literal("entity.restore"), kind: EditableKindSchema, id: IdSchema }),
+  z.strictObject({ type: z.literal("history.undo"), changeId: z.int().positive().optional() }),
+
+  z.strictObject({ type: z.literal("player.invite"), name: z.string().min(1).max(120) }),
+  z.strictObject({ type: z.literal("player.new-key"), playerId: IdSchema }),
+
+  z.strictObject({
+    type: z.literal("token.move"),
+    tokenId: IdSchema,
+    path: z.array(PositionSchema).min(1).max(500),
+  }),
+  z.strictObject({
+    type: z.literal("fog.set"),
+    sceneId: IdSchema,
+    area: z.strictObject({
+      x: z.int().min(0),
+      y: z.int().min(0),
+      width: z.int().min(1).max(MAX_SQUARES),
+      height: z.int().min(1).max(MAX_SQUARES),
+    }),
+    revealed: z.boolean(),
+  }),
+  z.strictObject({
+    type: z.literal("hp.adjust"),
+    actor: ActorRefSchema,
+    damage: amount.optional(),
+    healing: amount.optional(),
+    temporary: amount.optional(),
+  }),
+
+  z.strictObject({
+    type: z.literal("combat.start"),
+    sceneId: IdSchema,
+    tokenIds: z.array(IdSchema).min(1).max(100),
+  }),
+  z.strictObject({ type: z.literal("combat.next"), sceneId: IdSchema }),
+  z.strictObject({ type: z.literal("combat.end"), sceneId: IdSchema }),
+
+  z.strictObject({ type: z.literal("roll.test"), ...rollShape, test: TestSchema }),
+  z.strictObject({ type: z.literal("roll.attack"), ...attackShape }),
+  z.strictObject({
+    type: z.literal("roll.damage"),
+    ...attackShape,
+    critical: z.boolean().default(false),
+  }),
+  z.strictObject({
+    type: z.literal("roll.healing"),
+    ...rollShape,
+    spellId: IdSchema,
+    slotLevel: z.int().min(1).max(9).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("roll.formula"),
+    formula: FormulaSchema,
+    label: z.string().max(120).default(""),
+    secret: z.boolean().optional(),
+  }),
+  z.strictObject({
+    type: z.literal("spell.cast"),
+    characterId: IdSchema,
+    spellId: IdSchema,
+    slotLevel: z.int().min(1).max(9).optional(),
+    /** Uses a pact magic slot. */
+    pact: z.boolean().default(false),
+    /** Rituals and free castings spend nothing. */
+    free: z.boolean().default(false),
+  }),
+]);
+
+/** What callers send; missing optional fields get their defaults. */
+export type Command = z.input<typeof CommandSchema>;
+export type ParsedCommand = z.infer<typeof CommandSchema>;
+export type CommandOf<Type extends ParsedCommand["type"]> = Extract<ParsedCommand, { type: Type }>;

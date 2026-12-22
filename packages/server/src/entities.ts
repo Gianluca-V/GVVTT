@@ -1,0 +1,149 @@
+import {
+  BackgroundSchema,
+  CharacterSchema,
+  ClassSchema,
+  FeatSchema,
+  IdSchema,
+  ItemSchema,
+  NpcSchema,
+  SizeSchema,
+  SpeciesSchema,
+  SpellSchema,
+  SubclassSchema,
+} from "@gvvtt/rules";
+import { z } from "zod";
+
+const name = z.string().min(1).max(120);
+const longText = z.string().max(100_000).default("");
+const assetId = z.string().max(200);
+
+export const MAX_SQUARES = 200;
+
+export const PositionSchema = z.strictObject({
+  x: z.int().min(0).max(MAX_SQUARES - 1),
+  y: z.int().min(0).max(MAX_SQUARES - 1),
+  /** Height of the base in feet. */
+  elevation: z.int().min(-1000).max(1000).default(0),
+});
+
+export const ActorRefSchema = z.strictObject({
+  kind: z.enum(["character", "npc"]),
+  id: IdSchema,
+});
+export type ActorRef = z.infer<typeof ActorRefSchema>;
+
+export const CampaignSchema = z.strictObject({
+  id: z.literal("main").default("main"),
+  name: name.default("Campaña"),
+  /** Shown to players. */
+  synopsis: longText,
+  /** Only for the GM. */
+  story: longText,
+  gmNotes: longText,
+});
+
+export const JournalSchema = z.strictObject({
+  id: IdSchema,
+  title: name,
+  content: longText,
+  visibility: z.enum(["gm", "players"]).default("gm"),
+  order: z.int().default(0),
+});
+
+export const SceneSchema = z
+  .strictObject({
+    id: IdSchema,
+    name,
+    description: longText,
+    gmNotes: longText,
+    visible: z.boolean().default(false),
+    columns: z.int().min(1).max(MAX_SQUARES).default(30),
+    rows: z.int().min(1).max(MAX_SQUARES).default(20),
+    /** Image that covers the whole grid. */
+    map2d: z.strictObject({ assetId }).optional(),
+    /** GLB model, aligned to the grid with an offset in squares. */
+    map3d: z
+      .strictObject({
+        assetId,
+        scale: z.number().positive().default(1),
+        rotation: z.number().default(0),
+        offset: z.strictObject({ x: z.number(), y: z.number(), z: z.number() }).default({
+          x: 0,
+          y: 0,
+          z: 0,
+        }),
+      })
+      .optional(),
+    fog: z.boolean().default(false),
+    /** One string per row; "1" marks a revealed square. Missing squares are covered. */
+    revealed: z.array(z.string().regex(/^[01]*$/).max(MAX_SQUARES)).max(MAX_SQUARES).default([]),
+  });
+export type Scene = z.infer<typeof SceneSchema>;
+
+export const TokenSchema = z.strictObject({
+  id: IdSchema,
+  sceneId: IdSchema,
+  actor: ActorRefSchema.optional(),
+  /** Public name; it can differ from the name of the NPC. */
+  name,
+  size: SizeSchema.default("medium"),
+  position: PositionSchema,
+  hidden: z.boolean().default(false),
+  image: assetId.optional(),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i).default("#888888"),
+});
+export type Token = z.infer<typeof TokenSchema>;
+
+/** Initiative of a scene; it shares the id of the scene. */
+export const CombatSchema = z.strictObject({
+  id: IdSchema,
+  round: z.int().min(1).default(1),
+  turn: z.int().min(0).default(0),
+  entries: z
+    .array(z.strictObject({ tokenId: IdSchema, total: z.int(), dexterity: z.int().default(0) }))
+    .default([]),
+});
+
+export const PlayerSchema = z.strictObject({
+  id: IdSchema,
+  name,
+  characterIds: z.array(IdSchema).default([]),
+});
+
+/** Kinds that the GM and the AI agent edit directly. */
+export const EDITABLE_SCHEMAS = {
+  campaign: CampaignSchema,
+  journal: JournalSchema,
+  character: CharacterSchema,
+  npc: NpcSchema,
+  scene: SceneSchema,
+  token: TokenSchema,
+  combat: CombatSchema,
+  item: ItemSchema,
+  spell: SpellSchema,
+  species: SpeciesSchema,
+  class: ClassSchema,
+  subclass: SubclassSchema,
+  background: BackgroundSchema,
+  feat: FeatSchema,
+} as const;
+
+export const ENTITY_SCHEMAS = { ...EDITABLE_SCHEMAS, player: PlayerSchema } as const;
+
+/** Kinds that sheets are computed from. */
+export const CONTENT_KINDS: ReadonlySet<Kind> = new Set([
+  "item",
+  "spell",
+  "species",
+  "class",
+  "subclass",
+  "background",
+  "feat",
+]);
+
+export type EditableKind = keyof typeof EDITABLE_SCHEMAS;
+export type Kind = keyof typeof ENTITY_SCHEMAS;
+export type EntityOf<K extends Kind> = z.infer<(typeof ENTITY_SCHEMAS)[K]>;
+
+export const EDITABLE_KINDS = Object.keys(EDITABLE_SCHEMAS) as [EditableKind, ...EditableKind[]];
+export const KINDS = Object.keys(ENTITY_SCHEMAS) as [Kind, ...Kind[]];

@@ -1,0 +1,186 @@
+import { squaresOf } from "@gvvtt/rules";
+import type { EntityOf, Scene, Token } from "./entities";
+import { KINDS } from "./entities";
+import type { StoredRoll } from "./store";
+import type { Actor, RollRecord, RollResult, Table } from "./table";
+
+export type View = Map<string, unknown>;
+
+/**
+ * The only place that decides what leaves the server. Players get an explicit list of fields, so
+ * a new private field stays private unless someone adds it here.
+ */
+export function buildView(table: Table, actor: Actor): View {
+  return actor.role === "gm" ? gmView(table) : playerView(table, actor.playerId);
+}
+
+function gmView(table: Table): View {
+  const view: View = new Map();
+  for (const kind of KINDS) {
+    for (const entity of table.store.list(kind)) view.set(`${kind}:${entity.id}`, entity);
+  }
+  for (const { id } of table.store.list("character")) {
+    view.set(`sheet:character:${id}`, table.characterSheet(id));
+  }
+  for (const { id } of table.store.list("npc")) view.set(`sheet:npc:${id}`, table.npcSheet(id));
+  for (const roll of table.rolls()) {
+    view.set(`roll:${roll.id}`, { id: roll.id, at: roll.at, ...(roll.data as RollRecord) });
+  }
+  return view;
+}
+
+function playerView(table: Table, playerId: string): View {
+  const { store } = table;
+  const view: View = new Map();
+
+  const campaign = store.get("campaign", "main");
+  if (campaign) {
+    const { id, name, synopsis } = campaign;
+    view.set("campaign:main", { id, name, synopsis });
+  }
+  for (const { id, title, content, visibility, order } of store.list("journal")) {
+    if (visibility === "players") view.set(`journal:${id}`, { id, title, content, order });
+  }
+  for (const { id, name, characterIds } of store.list("player")) {
+    view.set(`player:${id}`, { id, name, characterIds, self: id === playerId });
+  }
+
+  const carried = new Set<string>();
+  for (const character of store.list("character")) {
+    const { id, name, species, classes, portrait, appearance } = character;
+    if (table.isOwner(playerId, id)) {
+      view.set(`character:${id}`, character);
+      view.set(`sheet:character:${id}`, table.characterSheet(id));
+      for (const { itemId } of character.inventory) carried.add(itemId);
+    } else {
+      view.set(`character:${id}`, { id, name, species, classes, portrait, appearance });
+    }
+  }
+
+  // Custom options for creating characters are public; items stay secret until someone has them.
+  for (const kind of ["species", "class", "subclass", "background", "feat", "spell"] as const) {
+    for (const entity of store.list(kind)) view.set(`${kind}:${entity.id}`, entity);
+  }
+  for (const item of store.list("item")) {
+    if (carried.has(item.id)) view.set(`item:${item.id}`, item);
+  }
+
+  for (const scene of store.list("scene")) {
+    if (!scene.visible) continue;
+    const { id, name, description, columns, rows, map2d, map3d, fog, revealed } = scene;
+    view.set(`scene:${id}`, {
+      id,
+      name,
+      description,
+      columns,
+      rows,
+      map2d,
+      map3d,
+      fog,
+      revealed,
+    });
+  }
+
+  const visibleTokens = new Map<string, Token>();
+  for (const token of store.list("token")) {
+    if (!isTokenVisible(table, playerId, token)) continue;
+    visibleTokens.set(token.id, token);
+    view.set(`token:${token.id}`, publicToken(table, token));
+  }
+
+  for (const combat of store.list("combat")) {
+    if (store.get("scene", combat.id)?.visible) {
+      view.set(`combat:${combat.id}`, publicCombat(combat, visibleTokens));
+    }
+  }
+
+  for (const roll of table.rolls()) {
+    const shown = publicRoll(roll, playerId, visibleTokens);
+    if (shown) view.set(`roll:${roll.id}`, shown);
+  }
+  return view;
+}
+
+/** Own tokens on a visible scene always show; others need to be unhidden and out of the fog. */
+export function isTokenVisible(table: Table, playerId: string, token: Token): boolean {
+  const scene = table.store.get("scene", token.sceneId);
+  if (!scene?.visible) return false;
+  if (table.ownsToken(playerId, token.id)) return true;
+  return !token.hidden && (!scene.fog || isRevealed(scene, token));
+}
+
+function isRevealed(scene: Scene, { position, size }: Token): boolean {
+  const squares = squaresOf(size);
+  for (let y = position.y; y < position.y + squares; y++) {
+    for (let x = position.x; x < position.x + squares; x++) {
+      if (scene.revealed[y]?.[x] === "1") return true;
+    }
+  }
+  return false;
+}
+
+function publicToken(table: Table, token: Token) {
+  const { id, sceneId, name, size, position, image, color, actor } = token;
+  const base = { id, sceneId, name, size, position, image, color };
+  if (!actor || !table.store.get(actor.kind, actor.id)) return base;
+
+  const { currentHp, maxHp, conditions } = table.sheet(actor);
+  const health =
+    currentHp <= 0 ? "down" : currentHp * 2 <= maxHp.total ? "bloodied" : "healthy";
+  return {
+    ...base,
+    conditions,
+    health,
+    // The id of an NPC can give away who it is, so only characters are linked.
+    ...(actor.kind === "character" ? { characterId: actor.id } : {}),
+  };
+}
+
+function publicCombat(combat: EntityOf<"combat">, visible: ReadonlyMap<string, Token>) {
+  const current = combat.entries[combat.turn]?.tokenId;
+  return {
+    id: combat.id,
+    round: combat.round,
+    currentTokenId: current !== undefined && visible.has(current) ? current : null,
+    entries: combat.entries
+      .filter(({ tokenId }) => visible.has(tokenId))
+      .map(({ tokenId, total }) => ({ tokenId, total })),
+  };
+}
+
+function publicRoll(
+  roll: StoredRoll,
+  playerId: string,
+  visible: ReadonlyMap<string, Token>,
+): object | undefined {
+  const record = roll.data as RollRecord;
+  const own = record.playerId === playerId;
+  if (record.secret && !own) return undefined;
+
+  const target = record.targetTokenId ? visible.get(record.targetTokenId)?.name : undefined;
+  const base = {
+    id: roll.id,
+    at: roll.at,
+    actorName: record.actorName,
+    ...(target === undefined ? {} : { targetName: target }),
+  };
+  if (record.actor?.kind !== "npc") return { ...base, result: record.result };
+
+  if (record.tokenId !== undefined && !visible.has(record.tokenId)) return undefined;
+  return { ...base, kind: record.result.kind, total: totalOf(record.result) };
+}
+
+function totalOf(result: RollResult): number {
+  switch (result.kind) {
+    case "test":
+      return result.d20.total;
+    case "attack":
+      return result.attack.d20.total;
+    case "damage":
+      return result.damage.total;
+    case "healing":
+      return result.healing.total;
+    case "formula":
+      return result.roll.total;
+  }
+}
