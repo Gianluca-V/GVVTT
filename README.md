@@ -41,6 +41,12 @@ whoever reaches it has the permissions of the GM.
 A scene can have an image, a 3D model or both. Everybody can switch between the 2D and the 3D view,
 which share tokens, distances, fog and turns.
 
+Each scene chooses what players see: everything, what the GM reveals by hand, or automatic vision.
+With automatic vision each player sees what their own tokens see. The GM draws walls and doors over
+the map, sets the light of the scene and places lights. Darkvision comes from the sheet, and
+whoever controls a token can light its torch. Terrain that was already seen stays drawn, without
+the creatures that are there. Walls stop sight and light, not movement, and only the GM opens doors.
+
 Models are GLB files of up to 100 MB. In Blender: File, Export, glTF 2.0, with the glTF Binary
 format and without compression. The page sizes the model to cover the columns of the scene, and the
 scale, rotation and position can be corrected in the form of the scene. Lights and cameras of the

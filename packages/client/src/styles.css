@@ -708,7 +708,12 @@ button.turn:hover {
 
 .map-tool-measure,
 .map-tool-reveal,
-.map-tool-cover {
+.map-tool-cover,
+.map-tool-wall,
+.map-tool-room,
+.map-tool-door,
+.map-tool-erase,
+.map-tool-light {
   cursor: crosshair;
 }
 
@@ -723,6 +728,7 @@ button.turn:hover {
 .world-image,
 .world-grid,
 .fog,
+.walls,
 .distance-line {
   position: absolute;
   inset: 0;
@@ -755,6 +761,15 @@ button.turn:hover {
   fill: #0b302e;
 }
 
+/* Out of sight, but already seen; and seen in a poor light. */
+.fog-remembered {
+  fill: rgb(11 48 46 / 62%);
+}
+
+.fog-dim {
+  fill: rgb(11 48 46 / 28%);
+}
+
 .fog-hatch,
 #fog-hatch path {
   stroke-width: 0.012;
@@ -782,6 +797,50 @@ button.turn:hover {
 .fog-area-reveal {
   border-style: dashed;
   background: rgb(247 251 248 / 45%);
+}
+
+.walls {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.walls path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wall-edge {
+  stroke: var(--light);
+  stroke-width: calc(8px * var(--unzoom));
+}
+
+.wall {
+  stroke: var(--ink);
+  stroke-width: calc(4.5px * var(--unzoom));
+}
+
+.walls .door-edge {
+  stroke: var(--ink);
+  stroke-linecap: butt;
+  stroke-width: calc(11px * var(--unzoom));
+}
+
+.walls .door {
+  stroke: var(--light);
+  stroke-linecap: butt;
+  stroke-width: calc(6px * var(--unzoom));
+}
+
+/* An open door leaves gaps to look through. */
+.walls .door-open {
+  stroke: var(--ink);
+  stroke-dasharray: calc(4px * var(--unzoom)) calc(5px * var(--unzoom));
+  stroke-width: calc(4.5px * var(--unzoom));
+}
+
+.walls-drawing {
+  opacity: 0.6;
 }
 
 .solid,
@@ -1027,6 +1086,18 @@ button.turn:hover {
   gap: 2px;
   padding: 0.25rem;
   border: 1.5px solid var(--ink);
+  box-shadow: 0 3px 10px rgb(6 26 25 / 40%);
+}
+
+.tools-build {
+  position: absolute;
+  top: -1.5px;
+  left: calc(100% + 0.375rem);
+  display: flex;
+  gap: 2px;
+  padding: 0.25rem;
+  border: 1.5px solid var(--ink);
+  background: var(--stock);
   box-shadow: 0 3px 10px rgb(6 26 25 / 40%);
 }
 
@@ -2442,6 +2513,16 @@ button.row-name:hover {
     top: 0.375rem;
     left: 0.375rem;
     grid-auto-flow: column;
+  }
+
+  /* The GM can have ten tools in a row. */
+  .tools .icon-button {
+    width: min(2.5rem, (100vw - 2.5rem) / 10);
+  }
+
+  .tools-build {
+    top: calc(100% + 0.375rem);
+    left: -1.5px;
   }
 
   .tools hr {

@@ -1,15 +1,16 @@
-import { ChevronDown, ChevronUp, Crosshair, Eye, EyeOff, NotebookPen, Pencil } from "lucide-react";
+import { ChevronDown, ChevronUp, Crosshair, Eye, EyeOff, Flame, NotebookPen, Pencil } from "lucide-react";
 import { t } from "../i18n";
 import { useTable } from "../table/session";
 import { Button, IconButton } from "../ui/controls";
 
 const CLIMB = 5;
+const TORCH = { bright: 20, dim: 20 };
 
 /** What can be done with the chosen token. */
 export function SelectedToken() {
-  const { selected, target, aim, controls, isGm, run, openSheet, edit } = useTable();
+  const { scene, selected, target, aim, controls, isGm, run, openSheet, edit } = useTable();
   if (!selected) return null;
-  const { id, name, position, actor, hidden, hp, health } = selected;
+  const { id, name, position, actor, hidden, hp, health, light } = selected;
   const isTarget = target?.id === id;
   const climb = (feet: number) =>
     run({
@@ -35,6 +36,17 @@ export function SelectedToken() {
               <ChevronUp aria-hidden />
             </IconButton>
           </div>
+        ) : null}
+        {scene?.autoVision && controls(actor) ? (
+          <IconButton
+            label={t.token.torch}
+            aria-pressed={light !== undefined}
+            onClick={() =>
+              run({ type: "token.light", tokenId: id, ...(light ? {} : { light: TORCH }) })
+            }
+          >
+            <Flame aria-hidden />
+          </IconButton>
         ) : null}
         <IconButton
           label={isTarget ? t.options.clearTarget : t.token.aim}

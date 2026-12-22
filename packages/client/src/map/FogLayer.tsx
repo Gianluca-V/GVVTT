@@ -1,12 +1,26 @@
 import { useMemo } from "react";
-import type { SeenScene } from "../table/model";
 import { SQUARE } from "./camera";
-import { isRevealed } from "./fog";
+import { SHADES } from "./fog";
 
 /** Players see an opaque cover; the GM sees through it to know what is still covered. */
-export function FogLayer({ scene, seeThrough }: { scene: SeenScene; seeThrough: boolean }) {
-  const { columns, rows, revealed } = scene;
-  const path = useMemo(() => coveredPath(revealed, columns, rows), [revealed, columns, rows]);
+export function FogLayer({
+  columns,
+  rows,
+  shades,
+  seeThrough,
+}: {
+  columns: number;
+  rows: number;
+  shades: Uint8Array;
+  seeThrough: boolean;
+}) {
+  const [covered, remembered, dim] = useMemo(
+    () =>
+      [SHADES.covered, SHADES.remembered, SHADES.dim].map((shade) =>
+        pathOf(shades, shade, columns, rows),
+      ),
+    [shades, columns, rows],
+  );
   return (
     <svg
       className={seeThrough ? "fog fog-gm" : "fog"}
@@ -20,20 +34,22 @@ export function FogLayer({ scene, seeThrough }: { scene: SeenScene; seeThrough: 
           <path d="M0 0.25 0.25 0" />
         </pattern>
       </defs>
-      <path className="fog-cover" d={path} />
-      <path className="fog-hatch" d={path} fill="url(#fog-hatch)" />
+      <path className="fog-dim" d={dim} />
+      <path className="fog-remembered" d={remembered} />
+      <path className="fog-cover" d={covered} />
+      <path className="fog-hatch" d={covered} fill="url(#fog-hatch)" />
     </svg>
   );
 }
 
-/** One rectangle for each run of covered squares in a row. */
-function coveredPath(revealed: readonly string[], columns: number, rows: number): string {
+/** One rectangle for each run of squares with that shade in a row. */
+function pathOf(shades: Uint8Array, shade: number, columns: number, rows: number): string {
   const runs: string[] = [];
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < columns; x++) {
-      if (isRevealed(revealed, x, y)) continue;
+      if (shades[y * columns + x] !== shade) continue;
       const start = x;
-      while (x + 1 < columns && !isRevealed(revealed, x + 1, y)) x++;
+      while (x + 1 < columns && shades[y * columns + x + 1] === shade) x++;
       runs.push(`M${start} ${y}h${x - start + 1}v1h-${x - start + 1}z`);
     }
   }

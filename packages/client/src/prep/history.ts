@@ -33,6 +33,10 @@ export function describeChange(item: HistoryItem, entries: Entries): string {
       return t.history.invite(rest);
     case "move":
       return t.history.move(rest);
+    case "light":
+      return t.history.light(rest);
+    case "put":
+      return t.history.putOut(rest.replace(/^out /, ""));
     case "cast":
       return t.history.cast(rest);
     case "adjust": {

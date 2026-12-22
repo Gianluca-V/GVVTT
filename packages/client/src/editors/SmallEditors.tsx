@@ -153,11 +153,25 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
         checked={draft.visible ?? false}
         onChange={(visible) => set({ visible })}
       />
-      <CheckField
-        label={t.scene.fog}
-        checked={draft.fog ?? false}
-        onChange={(fog) => set({ fog })}
-      />
+      <div className="fields">
+        <SelectField
+          label={t.scene.fog}
+          value={draft.fog ? (draft.autoVision ? "auto" : "manual") : "none"}
+          onChange={(fog) => set({ fog: fog !== "none", autoVision: fog === "auto" })}
+          choices={choicesOf(t.scene.fogs)}
+        />
+        {draft.fog && draft.autoVision ? (
+          <SelectField
+            label={t.scene.light}
+            value={draft.light ?? "bright"}
+            onChange={(light) => set({ light })}
+            choices={choicesOf(t.scene.lights)}
+          />
+        ) : null}
+      </div>
+      {draft.fog ? (
+        <p className="field-hint">{draft.autoVision ? t.scene.autoHint : t.scene.manualHint}</p>
+      ) : null}
       {id && saved.fog ? (
         <div className="button-row">
           <Button onClick={() => coverAll(true)}>{t.scene.revealAll}</Button>
@@ -180,6 +194,10 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
 
 export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
   const { draft, set, changes } = useDraft(saved);
+  const setLight = (change: { bright?: number; dim?: number }) => {
+    const light = { bright: 0, dim: 0, ...draft.light, ...change };
+    set({ light: light.bright || light.dim ? light : undefined });
+  };
   return (
     <EntityForm kind="token" id={id} title={t.token.title} changes={changes} narrow>
       <TextField
@@ -214,6 +232,23 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
             onChange={({ target }) => set({ color: target.value })}
           />
         </label>
+      </div>
+      <div className="fields">
+        <NumberField
+          label={t.token.bright}
+          value={draft.light?.bright}
+          onChange={(bright = 0) => setLight({ bright })}
+          min={0}
+          max={1000}
+          hint={t.token.lightHint}
+        />
+        <NumberField
+          label={t.token.dim}
+          value={draft.light?.dim}
+          onChange={(dim = 0) => setLight({ dim })}
+          min={0}
+          max={1000}
+        />
       </div>
       <ImageField
         label={t.token.image}

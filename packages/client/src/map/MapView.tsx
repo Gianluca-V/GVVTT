@@ -1,14 +1,20 @@
 import { distanceBetween, pathLength, squaresOf } from "@gvvtt/rules";
 import {
   Box as BoxIcon,
+  BrickWall,
   CloudFog,
+  DoorOpen,
   Eraser,
+  Lamp,
   Maximize,
   Minus,
   MousePointer2,
+  PenLine,
   Plus,
   RotateCw,
   Ruler,
+  Square,
+  Trash2,
 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -23,32 +29,45 @@ import {
   useState,
 } from "react";
 import { t } from "../i18n";
-import { combatOf, type Position, type SeenScene, type SeenToken } from "../table/model";
+import { combatOf, type Position, type SeenScene, type SeenToken, visionOf } from "../table/model";
 import { useTable } from "../table/session";
 import { assetUrl, Button, IconButton } from "../ui/controls";
 import { type Point, SQUARE } from "./camera";
-import { type Area, areaBetween } from "./fog";
+import { type Area, areaBetween, shadesOf } from "./fog";
 import { FogLayer } from "./FogLayer";
 import { type Lens, useFlatLens, useOrbitLens } from "./lens";
 import type { Place, Seen } from "./orbit";
 import { SelectedToken } from "./SelectedToken";
 import { TokenMark } from "./TokenMark";
+import { nearestWall, type Stroke, stretchesOf } from "./walls";
+import { WallsLayer } from "./WallsLayer";
 
 const Stage3D = lazy(() => import("./Stage3D"));
 
-type Tool = "move" | "measure" | "reveal" | "cover";
+type Tool = "move" | "measure" | "reveal" | "cover" | Stroke | "erase" | "light";
+
+const isStroke = (tool: Tool): tool is Stroke =>
+  tool === "wall" || tool === "room" || tool === "door";
 
 type Gesture =
   | { kind: "pan"; last: Point; moved: boolean }
   | { kind: "turn"; last: Point }
   | { kind: "token"; token: SeenToken; grabbed: Point; moved: boolean }
   | { kind: "measure"; from: Point }
-  | { kind: "fog"; from: Point; revealed: boolean };
+  | { kind: "fog"; from: Point; revealed: boolean }
+  | { kind: "stroke"; from: Point; stroke: Stroke }
+  | { kind: "erase" }
+  | { kind: "light"; square: Point };
 
 /** Pixels that the pointer can shake before a press becomes a drag. */
 const SHAKE = 4;
 /** Pixels around a finger where it still touches a small token. */
 const FINGER = 22;
+/** Pixels around a wall where a press still counts as on it. */
+const NEAR_WALL = { mouse: 9, touch: 18 };
+/** The light of a torch, which is the most common. */
+const TORCH = { bright: 20, dim: 20 };
+const LAMP_COLOR = "#e8a93a";
 /** Squares smaller than this have no room for the names of every token. */
 const NAMES_FIT = 26;
 /** Radians that the 3D view turns for each pixel. */
@@ -109,8 +128,18 @@ function SceneMap({
   const [drag, setDrag] = useState<{ token: SeenToken; to: Position }>();
   const [ruler, setRuler] = useState<{ from: Point; to: Point }>();
   const [area, setArea] = useState<{ area: Area; revealed: boolean }>();
+  const [stroke, setStroke] = useState<{ stroke: Stroke; from: Point; to: Point }>();
+  const [building, setBuilding] = useState(false);
 
   const { columns, rows } = scene;
+  const vision = visionOf(entries, scene.id);
+  const shades = useMemo(() => shadesOf(scene, vision), [scene, vision]);
+  // Walls only matter, and only show, while the scene works out what everybody sees.
+  const walls = isGm && scene.fog && scene.autoVision ? (scene.walls ?? []) : undefined;
+  const isBuilding = building && walls !== undefined;
+  useEffect(() => {
+    if (!isBuilding) setTool((current) => (needsWalls(current) ? "move" : current));
+  }, [isBuilding]);
   // Chosen once: the map must not move by itself when the token or the turn change.
   const [focus] = useState((): Point => {
     const own = isGm ? undefined : tokens.find(({ actor }) => controls(actor));
@@ -192,6 +221,24 @@ function SceneMap({
     setDrag(undefined);
     setRuler(undefined);
     setArea(undefined);
+    setStroke(undefined);
+  };
+
+  /** The corner of the grid closest to a point of the screen. */
+  const cornerAt = (point: Point): Point | undefined => {
+    const at = lens.at(point);
+    return (
+      at && {
+        x: Math.min(columns, Math.max(0, Math.round(at.x))),
+        y: Math.min(rows, Math.max(0, Math.round(at.y))),
+      }
+    );
+  };
+  const wallAt = (point: Point, pointerType: string, among = walls) => {
+    const at = lens.at(point);
+    if (!at || !among) return undefined;
+    const pixels = pointerType === "touch" ? NEAR_WALL.touch : NEAR_WALL.mouse;
+    return nearestWall(among, at, pixels / lens.seen({ ...at, z: 0 }).square);
   };
 
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -216,11 +263,20 @@ function SceneMap({
       gesture.current = { kind: "pan", last: point, moved: false };
     } else if (tool === "move" && token) {
       gesture.current = { kind: "token", token, grabbed: point, moved: false };
+    } else if (isStroke(tool)) {
+      const from = cornerAt(point);
+      if (!from) return;
+      gesture.current = { kind: "stroke", from, stroke: tool };
+      setStroke({ stroke: tool, from, to: from });
+    } else if (tool === "erase") {
+      gesture.current = { kind: "erase" };
     } else if (!square) {
       return;
     } else if (tool === "measure") {
       gesture.current = { kind: "measure", from: square };
       setRuler({ from: square, to: square });
+    } else if (tool === "light") {
+      gesture.current = { kind: "light", square };
     } else {
       const revealed = tool === "reveal";
       gesture.current = { kind: "fog", from: square, revealed };
@@ -292,6 +348,11 @@ function SceneMap({
         if (!square) return;
         const covered = areaBetween(current.from, square, scene);
         setArea(covered && { area: covered, revealed: current.revealed });
+        return;
+      }
+      case "stroke": {
+        const to = cornerAt(point);
+        if (to) setStroke({ stroke: current.stroke, from: current.from, to });
       }
     }
   };
@@ -300,10 +361,24 @@ function SceneMap({
     pointers.current.delete(event.pointerId);
     const current = gesture.current;
     gesture.current = undefined;
+    const point = pointIn(event.currentTarget, event);
+    const { pointerType } = event;
     switch (current?.kind) {
-      case "pan":
-        if (!current.moved) select(undefined);
+      case "pan": {
+        if (current.moved) return;
+        const doors = walls?.filter((wall) => wall.door);
+        const door = event.button === 0 ? wallAt(point, pointerType, doors) : undefined;
+        if (!door) return select(undefined);
+        const { from, to } = door;
+        await run({
+          type: "door.set",
+          sceneId: scene.id,
+          from,
+          to,
+          open: door.door === "closed",
+        });
         return;
+      }
       case "token": {
         const { token, moved } = current;
         if (!moved) {
@@ -332,6 +407,35 @@ function SceneMap({
           });
         }
         setArea(undefined);
+        return;
+      case "stroke": {
+        const drawn = stroke ? stretchesOf(current.stroke, stroke.from, stroke.to) : [];
+        if (drawn.length) await run({ type: "wall.place", sceneId: scene.id, walls: drawn });
+        setStroke((latest) => (latest === stroke ? undefined : latest));
+        return;
+      }
+      case "erase": {
+        const wall = wallAt(point, pointerType);
+        if (!wall) return;
+        await run({ type: "wall.erase", sceneId: scene.id, from: wall.from, to: wall.to });
+        return;
+      }
+      case "light": {
+        const { x, y } = current.square;
+        if (x < 0 || y < 0 || x >= columns || y >= rows) return;
+        await run({
+          type: "entity.create",
+          kind: "token",
+          data: {
+            sceneId: scene.id,
+            name: t.token.lamp,
+            position: { x, y },
+            hidden: true,
+            color: LAMP_COLOR,
+            light: TORCH,
+          },
+        });
+      }
     }
   };
 
@@ -414,7 +518,11 @@ function SceneMap({
         className={`map-view map-tool-${tool}`}
         role="application"
         aria-label={t.map.label(scene.name)}
-        aria-description={solid ? `${t.map.help} ${t.map.help3d}` : t.map.help}
+        aria-description={[
+          t.map.help,
+          ...(walls ? [t.map.helpDoors] : []),
+          ...(solid ? [t.map.help3d] : []),
+        ].join(" ")}
         tabIndex={0}
         onPointerDown={pointerDown}
         onPointerMove={pointerMove}
@@ -439,6 +547,7 @@ function SceneMap({
             >
               <Stage3D
                 scene={scene}
+                shades={shades}
                 tokens={shown}
                 orbit={orbit.orbit}
                 box={box}
@@ -446,6 +555,15 @@ function SceneMap({
                 onFail={onFail}
               />
             </Suspense>
+            {walls ? <WallsLayer walls={walls} place={lens.seen} {...box} /> : null}
+            {stroke ? (
+              <WallsLayer
+                walls={stretchesOf(stroke.stroke, stroke.from, stroke.to)}
+                place={lens.seen}
+                {...box}
+                drawing
+              />
+            ) : null}
             {area ? <AreaOutline {...area} lens={lens} box={box} /> : null}
             {line ? <DistanceLine {...line} place={lens.seen} {...box} /> : null}
             {shown.map((token) => {
@@ -491,7 +609,21 @@ function SceneMap({
               />
             ) : null}
             <div className={scene.map2d ? "world-grid world-grid-over" : "world-grid"} />
-            {scene.fog ? <FogLayer scene={scene} seeThrough={isGm} /> : null}
+            {shades ? (
+              <FogLayer columns={columns} rows={rows} shades={shades} seeThrough={isGm} />
+            ) : null}
+            {walls ? (
+              <WallsLayer walls={walls} place={onSheet} width={width} height={height} />
+            ) : null}
+            {stroke ? (
+              <WallsLayer
+                walls={stretchesOf(stroke.stroke, stroke.from, stroke.to)}
+                place={onSheet}
+                width={width}
+                height={height}
+                drawing
+              />
+            ) : null}
             {line ? <DistanceLine {...line} place={onSheet} width={width} height={height} /> : null}
             {shown.map((token) => (
               <TokenMark key={token.id} token={token} moving={drag?.token.id === token.id} />
@@ -528,6 +660,34 @@ function SceneMap({
               <CloudFog aria-hidden />
             </ToolButton>
           </>
+        ) : null}
+        {walls ? (
+          <IconButton
+            label={t.tools.build}
+            aria-pressed={building}
+            onClick={() => setBuilding(!building)}
+          >
+            <BrickWall aria-hidden />
+          </IconButton>
+        ) : null}
+        {isBuilding ? (
+          <div className="tools-build" role="group" aria-label={t.tools.build}>
+            <ToolButton tool="wall" current={tool} onChoose={setTool} label={t.tools.wall}>
+              <PenLine aria-hidden />
+            </ToolButton>
+            <ToolButton tool="room" current={tool} onChoose={setTool} label={t.tools.room}>
+              <Square aria-hidden />
+            </ToolButton>
+            <ToolButton tool="door" current={tool} onChoose={setTool} label={t.tools.door}>
+              <DoorOpen aria-hidden />
+            </ToolButton>
+            <ToolButton tool="erase" current={tool} onChoose={setTool} label={t.tools.erase}>
+              <Trash2 aria-hidden />
+            </ToolButton>
+            <ToolButton tool="light" current={tool} onChoose={setTool} label={t.tools.light}>
+              <Lamp aria-hidden />
+            </ToolButton>
+          </div>
         ) : null}
         <hr />
         <IconButton label={t.tools.zoomIn} onClick={() => zoomFromCenter(1.3)}>
@@ -644,6 +804,8 @@ function AreaOutline({
     </svg>
   );
 }
+
+const needsWalls = (tool: Tool) => isStroke(tool) || tool === "erase" || tool === "light";
 
 /** The square under a point of the screen. It can be outside the scene. */
 function squareUnder(lens: Lens, point: Point): Point | undefined {

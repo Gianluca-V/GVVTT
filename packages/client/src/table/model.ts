@@ -7,7 +7,7 @@ import type {
   Size,
 } from "@gvvtt/rules";
 import { createContent, createSrdPack, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
-import type { ActorRef, EntityOf, RollResult, Scene } from "@gvvtt/server";
+import type { ActorRef, EntityOf, RollResult, Scene, SceneVision } from "@gvvtt/server";
 
 export type Entries = ReadonlyMap<string, unknown>;
 export type Position = { x: number; y: number; elevation: number };
@@ -15,7 +15,12 @@ export type Health = "healthy" | "bloodied" | "down";
 
 /** Players get only the public part of the characters of others. */
 export type SeenCharacter = Pick<Character, "id" | "name" | "classes"> & Partial<Character>;
-export type SeenScene = Omit<Scene, "gmNotes" | "visible"> & Partial<Scene>;
+/** Without what only the GM knows, and without what older campaigns do not have. */
+export type SeenScene = Omit<
+  Scene,
+  "gmNotes" | "visible" | "walls" | "light" | "autoVision"
+> &
+  Partial<Scene>;
 export type Journal = Omit<EntityOf<"journal">, "visibility"> &
   Partial<Pick<EntityOf<"journal">, "visibility">>;
 export type Campaign = Pick<EntityOf<"campaign">, "id" | "name" | "synopsis"> &
@@ -32,6 +37,8 @@ export interface SeenToken {
   image?: string;
   color: string;
   hidden: boolean;
+  /** Missing when it gives off no light. */
+  light?: EntityOf<"token">["light"];
   /** Missing when it is only a marker, or when a player may not know who it is. */
   actor?: ActorRef;
   conditions: Condition[];
@@ -119,6 +126,11 @@ export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
       const health = current <= 0 ? "down" : current * 2 <= max ? "bloodied" : "healthy";
       return { ...base, conditions: sheet.conditions, health, hp: { current, max } };
     });
+}
+
+/** What this person sees now and has seen before, in a scene with automatic vision. */
+export function visionOf(entries: Entries, sceneId: string): SceneVision | undefined {
+  return entries.get(`vision:${sceneId}`) as SceneVision | undefined;
 }
 
 export function combatOf(entries: Entries, sceneId: string): SeenCombat | undefined {

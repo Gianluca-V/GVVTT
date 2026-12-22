@@ -8,6 +8,7 @@ import { disposeOf, loadModel, Stage } from "./Stage";
 /** Draws the scene in three dimensions. It loads apart, so the 2D map does not wait for it. */
 export default function Stage3D({
   scene,
+  shades,
   tokens,
   orbit,
   box,
@@ -15,6 +16,7 @@ export default function Stage3D({
   onFail,
 }: {
   scene: SeenScene;
+  shades: Uint8Array | undefined;
   tokens: readonly SeenToken[];
   orbit: Orbit;
   box: { width: number; height: number };
@@ -51,7 +53,7 @@ export default function Stage3D({
     };
   }, []);
 
-  const { columns, rows, fog, revealed, map2d, map3d } = scene;
+  const { columns, rows, map2d, map3d } = scene;
   const image = map2d?.assetId;
   const model = map3d?.assetId;
 
@@ -91,7 +93,7 @@ export default function Stage3D({
     };
   }, [stage, model]);
 
-  useEffect(() => stage?.setFog(scene, seeThrough), [stage, columns, rows, fog, revealed, seeThrough]);
+  useEffect(() => stage?.setFog(scene, shades, seeThrough), [stage, shades, seeThrough]);
   useEffect(() => stage?.setTokens(tokens), [stage, tokens]);
   useEffect(() => stage?.placeModel(scene), [stage, map3d, loaded]);
   useEffect(() => stage?.render(orbit, box));

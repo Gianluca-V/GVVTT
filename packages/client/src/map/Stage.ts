@@ -33,7 +33,6 @@ import {
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { SeenScene, SeenToken } from "../table/model";
-import { isRevealed } from "./fog";
 import type { Bounds } from "./model3d";
 import { axesOf, FIELD_OF_VIEW, type Orbit, type Place } from "./orbit";
 
@@ -42,6 +41,8 @@ const STOCK = "#dcebe2";
 const COVER = "#0b302e";
 const LIGHT = "#f7fbf8";
 const FEET_PER_SQUARE = 5;
+/** How much of a square shows for each shade, from covered to clear. */
+const SHOWN = [0, 0.4, 0.74, 1];
 
 /** The grid has its rows towards the viewer and its heights upwards, as three.js expects. */
 const toWorld = ({ x, y, z }: Place) => new Vector3(x, z, y);
@@ -152,12 +153,14 @@ export class Stage {
     this.layDown();
   }
 
-  setFog({ columns, rows, fog, revealed }: SeenScene, seeThrough: boolean): void {
-    const squares = new Uint8Array(columns * rows);
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < columns; x++) {
-        squares[y * columns + x] = !fog || isRevealed(revealed, x, y) ? 255 : 0;
-      }
+  setFog(
+    { columns, rows }: Pick<SeenScene, "columns" | "rows">,
+    shades: Uint8Array | undefined,
+    seeThrough: boolean,
+  ): void {
+    const squares = new Uint8Array(columns * rows).fill(255);
+    for (const [square, shade] of shades?.entries() ?? []) {
+      squares[square] = (SHOWN[shade] ?? 0) * 255;
     }
     const map = new DataTexture(squares, columns, rows, RedFormat);
     map.minFilter = map.magFilter = NearestFilter;
@@ -167,7 +170,7 @@ export class Stage {
     this.fog.fogMap.value.dispose();
     this.fog.fogMap.value = map;
     this.fog.fogSize.value.set(columns, rows);
-    this.fog.fogStrength.value = fog ? (seeThrough ? 0.62 : 1) : 0;
+    this.fog.fogStrength.value = shades ? (seeThrough ? 0.62 : 1) : 0;
     this.renderer.shadowMap.needsUpdate = true;
   }
 
