@@ -3,6 +3,8 @@ import { createReadStream, existsSync, readdirSync, rmSync } from "node:fs";
 import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { extname, join, relative, sep } from "node:path";
+import { pipeline } from "node:stream";
+import { createGzip } from "node:zlib";
 import { checkModel, isGlb } from "./glb";
 import type { Actor } from "./table";
 
@@ -24,6 +26,11 @@ const PAGE_TYPES: Record<string, string> = {
   ".wasm": "application/wasm",
 };
 
+/** The rest are already compressed. */
+const COMPRESSIBLE = new Set([".html", ".js", ".css", ".svg"]);
+/** The build puts here the files whose name changes with their content. */
+const NAMED_BY_CONTENT = /^\/assets\/.+-[\w-]{8}\.\w+$/;
+
 /** Formats are recognized by their content. SVG is left out because it can carry scripts. */
 const IMAGES = [
   { extension: "png", type: "image/png", matches: (b: Buffer) => hex(b, 0, 8) === "89504e470d0a1a0a" },
@@ -38,6 +45,8 @@ const IMAGES = [
 const hex = (buffer: Buffer, start: number, end: number) => buffer.toString("hex", start, end);
 const MODEL = { extension: "glb", type: "model/gltf-binary" };
 const ASSET_PATH = /^\/assets\/([0-9a-f]{64}\.(png|jpg|webp|glb))$/;
+
+const FOREVER = "private, max-age=31536000, immutable";
 
 const PAGE_POLICY = [
   "default-src 'self'",
@@ -100,14 +109,19 @@ export function createWebHandler(
       const type = [...IMAGES, MODEL].find(({ extension }) => extension === asset[2])?.type;
       response.setHeader("content-security-policy", "default-src 'none'");
       // The name is the hash of the content, so it can never change.
-      response.setHeader("cache-control", "private, max-age=31536000, immutable");
+      response.setHeader("cache-control", FOREVER);
       return sendFile(request, response, join(assetsFolder, asset[1]), type);
     }
     const page = pages.get(path === "/" ? "/index.html" : path);
     if (reading && page) {
       response.setHeader("content-security-policy", PAGE_POLICY);
-      response.setHeader("cache-control", "no-cache");
-      return sendFile(request, response, page, PAGE_TYPES[extname(page)]);
+      response.setHeader("cache-control", NAMED_BY_CONTENT.test(path) ? FOREVER : "no-cache");
+      const extension = extname(page);
+      const compressible = COMPRESSIBLE.has(extension);
+      if (compressible) response.setHeader("vary", "accept-encoding");
+      const compress =
+        compressible && /\bgzip\b/.test(String(request.headers["accept-encoding"] ?? ""));
+      return sendFile(request, response, page, PAGE_TYPES[extension], compress);
     }
     return finish(response, 404, "not found");
   };
@@ -219,6 +233,7 @@ function sendFile(
   response: ServerResponse,
   file: string,
   type = "application/octet-stream",
+  compress = false,
 ): void {
   const stream = createReadStream(file);
   stream.once("error", () => {
@@ -230,10 +245,15 @@ function sendFile(
     finish(response, 404, "not found");
   });
   stream.once("open", () => {
-    response.writeHead(200, { "content-type": type });
+    response.writeHead(200, {
+      "content-type": type,
+      ...(compress ? { "content-encoding": "gzip" } : {}),
+    });
     if (request.method === "HEAD") {
       stream.destroy();
       response.end();
+    } else if (compress) {
+      pipeline(stream, createGzip(), response, () => {});
     } else {
       stream.pipe(response);
     }

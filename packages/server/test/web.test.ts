@@ -1,5 +1,5 @@
 import { connect } from "node:net";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,8 @@ const PNG = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
   Buffer.from("rest of the image"),
 ]);
+
+const LONG_SCRIPT = "start();\n".repeat(20_000);
 
 describe("web server", () => {
   let folder: string;
@@ -29,6 +31,9 @@ describe("web server", () => {
     const client = mkdtempSync(join(folder, "client-"));
     writeFileSync(join(client, "index.html"), "<!doctype html><title>mesa</title>");
     writeFileSync(join(client, "app.js"), "start()");
+    mkdirSync(join(client, "assets"));
+    writeFileSync(join(client, "assets", "index-DGVuJqkW.js"), LONG_SCRIPT);
+    writeFileSync(join(client, "assets", "font-DGVuJqkW.woff2"), LONG_SCRIPT);
     writeFileSync(join(folder, "campaign.sqlite"), "PRIVATE");
     const { table, invite } = createEncounter();
     playerKey = invite.key;
@@ -54,6 +59,21 @@ describe("web server", () => {
     const script = await fetch(url("/app.js"));
     expect(script.headers.get("content-type")).toContain("javascript");
     expect((await fetch(url("/missing.js"))).status).toBe(404);
+  });
+
+  it("compresses the long files of the page and lets browsers keep the named by content", async () => {
+    const read = async (path: string, encoding: string) => {
+      const answer = await fetch(url(path), { headers: { "accept-encoding": encoding } });
+      expect(await answer.text()).toBe(LONG_SCRIPT);
+      return answer.headers;
+    };
+    const script = await read("/assets/index-DGVuJqkW.js", "gzip, deflate, br");
+    expect(script.get("content-encoding")).toBe("gzip");
+    expect(script.get("vary")).toBe("accept-encoding");
+    expect(script.get("cache-control")).toContain("immutable");
+    expect((await read("/assets/index-DGVuJqkW.js", "identity")).get("content-encoding")).toBeNull();
+    expect((await read("/assets/font-DGVuJqkW.woff2", "gzip")).get("content-encoding")).toBeNull();
+    expect((await fetch(url("/"))).headers.get("cache-control")).toBe("no-cache");
   });
 
   it("never serves files outside the page and the images", async () => {
