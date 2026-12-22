@@ -126,6 +126,23 @@ export function NpcEditor({ id, saved }: EditorProps<Npc>) {
             min={0}
             step={5}
           />
+          <TextField
+            label={t.npc.movement}
+            hint={t.npc.movementHint}
+            value={draft.movement}
+            onChange={(movement) => set({ movement })}
+            maxLength={200}
+          />
+          <TextField
+            label={t.npc.senses}
+            value={draft.senses}
+            onChange={(senses) => set({ senses })}
+          />
+          <TextField
+            label={t.npc.languages}
+            value={draft.languages}
+            onChange={(languages) => set({ languages })}
+          />
         </div>
         <ScoreFields scores={abilities} onChange={(next) => set({ abilities: next })} />
       </Group>

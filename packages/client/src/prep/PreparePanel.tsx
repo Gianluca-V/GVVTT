@@ -17,6 +17,7 @@ import {
 } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, IconButton, TextField, ToggleSet } from "../ui/controls";
+import { Bestiary } from "./Bestiary";
 import { describeChange, latestUndoable } from "./history";
 import { placeCommand } from "./place";
 
@@ -122,6 +123,7 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
       <Button onClick={() => edit({ kind })}>
         {isNpc ? t.prepare.newNpc : t.sheet.newCharacter}
       </Button>
+      {isNpc ? <Bestiary /> : null}
     </Section>
   );
 }

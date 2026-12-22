@@ -26,6 +26,22 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
     t.sheet.challenge(challengeText(npc.challengeRating)),
   ];
 
+  const damage = (types: Npc["resistances"]) => types.map((type) => t.damageTypes[type]).join(", ");
+  const known = (
+    [
+      [t.npc.movement, npc.movement],
+      [t.npc.senses, npc.senses],
+      [t.npc.languages, npc.languages],
+      [t.npc.resistances, damage(npc.resistances)],
+      [t.npc.immunities, damage(npc.immunities)],
+      [t.npc.vulnerabilities, damage(npc.vulnerabilities)],
+      [
+        t.npc.conditionImmunities,
+        npc.conditionImmunities.map((condition) => t.conditions[condition]).join(", "),
+      ],
+    ] as const
+  ).filter(([, text]) => text);
+
   return (
     <div className="sheet sheet-gm">
       <SheetHead
@@ -43,6 +59,16 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
           darkvision: t.situations.statblock,
         }}
       />
+      {known.length ? (
+        <dl className="known">
+          {known.map(([label, text]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {sheet.actions.length ? (
         <Section title={t.sheet.actions}>
           {sheet.actions.map((action) => {

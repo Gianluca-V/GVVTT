@@ -142,6 +142,15 @@ export const es = {
   keepEditing: "Seguir editando",
   close: "Cerrar",
   add: "Agregar",
+  search: "Escribí parte del nombre",
+  found: (count: number, shown: number) =>
+    count === 0
+      ? "Sin resultados."
+      : count > shown
+        ? `${count} resultados; se ven los primeros ${shown}.`
+        : count === 1
+          ? "1 resultado"
+          : `${count} resultados`,
   remove: "Quitar",
   edit: "Editar",
   delete: "Borrar",
@@ -423,6 +432,10 @@ export const es = {
     maxHp: "PG máximos",
     speed: "Velocidad (pies)",
     darkvision: "Visión en la oscuridad (pies)",
+    movement: "Otros movimientos",
+    movementHint: "Por ejemplo: volar 60 pies",
+    senses: "Otros sentidos",
+    languages: "Idiomas",
     publicText: "Lo que saben los jugadores",
     backstory: "Historia",
     gmNotes: "Notas del GM",
@@ -543,6 +556,10 @@ export const es = {
     npcs: "NPCs",
     newNpc: "Nuevo NPC",
     noNpcs: "Creá criaturas y ponelas en el mapa. Entran ocultas.",
+    bestiary: "Agregar del bestiario",
+    bestiaryFailed: "No se pudo cargar el bestiario. Probá de nuevo.",
+    findMonster: "Criatura del manual",
+    anyChallenge: "Cualquiera",
     place: "Poner en el mapa",
     players: "Jugadores",
     noPlayers: "Invitá a alguien para obtener su enlace personal.",

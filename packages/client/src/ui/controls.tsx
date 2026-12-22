@@ -1,3 +1,4 @@
+import { matchesSearch } from "@gvvtt/rules";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { type ChangeEvent, useId, useState } from "react";
 import { t } from "../i18n";
@@ -265,6 +266,60 @@ export function ToggleSet<Value extends string>({
 }
 
 /** A choice from a long list that adds something and empties itself. */
+const LONG_LIST = 40;
+const RESULTS_SHOWN = 30;
+
+/** Finds something in a long list by typing part of its name. */
+export function Finder({
+  label,
+  choices,
+  open = false,
+  onPick,
+}: {
+  label: string;
+  choices: readonly (readonly [value: string, label: string, detail?: string])[];
+  /** Shows results before anything is typed. */
+  open?: boolean;
+  onPick(value: string): void;
+}) {
+  const [search, setSearch] = useState<string>();
+  const found =
+    search?.trim() || open
+      ? choices.filter(([, name, detail]) => matchesSearch(`${name} ${detail ?? ""}`, search ?? ""))
+      : undefined;
+  return (
+    <div
+      className="finder"
+      // Enter picks the only result; it never submits the form around the finder.
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
+        event.preventDefault();
+        const [only] = found ?? [];
+        if (only && found?.length === 1) onPick(only[0]);
+      }}
+    >
+      <TextField label={label} value={search} onChange={setSearch} placeholder={t.search} />
+      {found ? (
+        <>
+          <p className="field-hint" role="status">
+            {t.found(found.length, RESULTS_SHOWN)}
+          </p>
+          <ul className="rows finder-results">
+            {found.slice(0, RESULTS_SHOWN).map(([value, name, detail]) => (
+              <li key={value}>
+                <button type="button" className="row-name" onClick={() => onPick(value)}>
+                  {name}
+                  {detail ? <small> {detail}</small> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export function Adder({
   label,
   choices,
@@ -274,6 +329,9 @@ export function Adder({
   choices: readonly Choice[];
   onAdd(value: string): void;
 }) {
+  if (choices.length > LONG_LIST) {
+    return <Finder label={label} choices={choices} onPick={onAdd} />;
+  }
   return (
     <SelectField
       label={label}

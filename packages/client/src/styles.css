@@ -2075,6 +2075,42 @@ button.row-name:hover {
   text-underline-offset: 3px;
 }
 
+.finder,
+.bestiary {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.finder-results {
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.finder-results small {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.known {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.9375rem;
+}
+
+.known dt {
+  display: inline;
+  font-weight: 700;
+}
+
+.known dt::after {
+  content: ": ";
+}
+
+.known dd {
+  display: inline;
+  margin: 0;
+}
+
 .row-name[aria-pressed="true"] {
   text-decoration: underline double;
   text-underline-offset: 3px;
