@@ -77,7 +77,10 @@ export class Watch {
       if (!isNew) continue;
       store.explore(
         scene.id,
-        merge(scene, (x, y) => before[y]?.[x] === "1" || sight[y]?.[x] !== "0"),
+        merge(
+          extentOf(scene, before),
+          (x, y) => before[y]?.[x] === "1" || (sight[y]?.[x] ?? "0") !== "0",
+        ),
       );
     }
   }
@@ -89,7 +92,7 @@ export class Watch {
     if (before.length === 0) return;
     this.table.store.explore(
       scene.id,
-      merge(scene, (x, y) => before[y]?.[x] === "1" && !isInside(x, y)),
+      merge(extentOf(scene, before), (x, y) => before[y]?.[x] === "1" && !isInside(x, y)),
     );
   }
 
@@ -115,8 +118,21 @@ export class Watch {
   }
 }
 
+interface Extent {
+  columns: number;
+  rows: number;
+}
+
+/** What was explored before a scene got smaller is kept, in case it grows again. */
+function extentOf({ columns, rows }: Scene, explored: readonly string[]): Extent {
+  return {
+    columns: Math.max(columns, ...explored.map(({ length }) => length)),
+    rows: Math.max(rows, explored.length),
+  };
+}
+
 function merge(
-  { columns, rows }: Scene,
+  { columns, rows }: Extent,
   isMarked: (x: number, y: number) => boolean,
 ): string[] {
   return Array.from({ length: rows }, (_, y) =>

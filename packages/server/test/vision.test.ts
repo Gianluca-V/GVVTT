@@ -143,6 +143,44 @@ describe("automatic vision", () => {
   });
 });
 
+describe("rolls of others", () => {
+  const attack = (table: Table, ana: Actor) =>
+    table.execute(ana, {
+      type: "roll.attack",
+      actor: { kind: "character", id: "aria" },
+      attack: { kind: "weapon", entryId: "bow" },
+      tokenId: "t-aria",
+      targetTokenId: "t-goblin",
+    });
+  const rollOf = (table: Table, actor: Actor) =>
+    [...table.view(actor)].find(([key]) => key.startsWith("roll:"))?.[1] as object;
+
+  it("tell only the total when the target is out of sight", () => {
+    const { table, ana, beto } = createDungeon({ walls: [] });
+    attack(table, ana);
+    expect(rollOf(table, ana)).toHaveProperty("result");
+    expect(rollOf(table, beto)).toMatchObject({ kind: "attack", total: expect.any(Number) });
+    expect(rollOf(table, beto)).not.toHaveProperty("result");
+  });
+
+  it("stay complete when the target is in sight or is no longer there", () => {
+    const { table, gm, ana, beto } = createEncounter();
+    attack(table, ana);
+    expect(rollOf(table, beto)).toHaveProperty("result");
+    gm({ type: "entity.delete", kind: "token", id: "t-goblin" });
+    expect(rollOf(table, beto)).toHaveProperty("result");
+  });
+
+  it("do not name a token that is out of sight, even without its character", () => {
+    const { table, gm, ana, beto } = createDungeon({ walls: [] });
+    gm({ type: "entity.update", kind: "token", id: "t-aria", patch: { name: "SECRET-NAME" } });
+    attack(table, ana);
+    gm({ type: "entity.delete", kind: "character", id: "aria" });
+    expect(JSON.stringify(rollOf(table, beto))).not.toContain("SECRET-NAME");
+    expect(rollOf(table, beto)).toMatchObject({ actorName: "Ana" });
+  });
+});
+
 describe("light of the tokens", () => {
   const torch = { bright: 20, dim: 20 };
 
@@ -225,6 +263,24 @@ describe("explored terrain", () => {
     expect(visionOf(table, ana).explored[0]).toBe(`111${"0".repeat(7)}${"1".repeat(10)}`);
   });
 
+  it("keeps what is outside while the scene is smaller", () => {
+    const { table, gm, ana } = createDungeon();
+    gm(move("t-aria", 5));
+    gm(move("t-aria", 0));
+    gm(scenePatch({ columns: 12 }));
+    expect(visionOf(table, ana).explored[0]).toBe("1".repeat(12));
+    gm({
+      type: "fog.set",
+      sceneId: "cave",
+      area: { x: 10, y: 0, width: 2, height: 10 },
+      revealed: false,
+    });
+    gm(move("t-aria", 11));
+    gm(move("t-aria", 0));
+    gm(scenePatch({ columns: 20 }));
+    expect(visionOf(table, ana).explored[0]).toBe("1".repeat(20));
+  });
+
   it("starts when the scene is shown to the players", () => {
     const { table, gm, ana } = createDungeon({ visible: false });
     gm(move("t-aria", 5));
@@ -276,6 +332,28 @@ describe("walls", () => {
     expect(walls()).toHaveLength(2);
     gm({ type: "history.undo" });
     expect(walls()).toHaveLength(3);
+  });
+
+  it("makes doors work when the walls come as data, in any order", () => {
+    const { store, table, gm, ana } = createDungeon();
+    const shut = { ...line(3, 0, 1), door: "closed" as const };
+    for (const walls of [
+      [line(3, 0, 10), shut],
+      [shut, line(3, 0, 10)],
+      [shut, line(3, 0, 1), line(3, 1, 10)],
+    ]) {
+      gm(scenePatch({ walls }));
+      expect(store.get("scene", "cave")?.walls).toEqual([line(3, 1, 10), shut]);
+      expect(sees(table, ana, "t-goblin")).toBe(false);
+      gm({ type: "door.set", sceneId: "cave", ...line(3, 0, 1), open: true });
+      expect(sees(table, ana, "t-goblin")).toBe(true);
+    }
+    gm({
+      type: "entity.create",
+      kind: "scene",
+      data: { id: "hall", name: "Salón", walls: [line(3, 0, 10), shut] },
+    });
+    expect(store.get("scene", "hall")?.walls).toEqual([line(3, 1, 10), shut]);
   });
 
   it("rejects walls without length, outside the scene, and doors that are not there", () => {

@@ -64,6 +64,23 @@ describe("sight", () => {
     expect(seen[2]?.[2]).toBe("0");
   });
 
+  it("stops at long walls that are almost flat, drawn from either end", () => {
+    const leaks: string[] = [];
+    for (let end = 1; end <= 6; end++) {
+      for (const flipped of [false, true]) {
+        const [a, b] = [wall(0, 0, 30, end), wall(30, end, 0, 0)];
+        const sight = createSight(scenery({ columns: 30, rows: 20, walls: [flipped ? b : a] }));
+        for (let x = 0; x < 30; x++) {
+          // The square right above the wall, or crossed by it, and one that is well below.
+          const y = Math.max(0, Math.ceil(((x + 0.5) * end) / 30 - 0.5) - 1);
+          const isAbove = (x + 0.5) * end > (y + 0.5) * 30;
+          if (isAbove && sight([viewer(x, y)])[y + 8]?.[x] !== "0") leaks.push(`${x},${y} ${end}`);
+        }
+      }
+    }
+    expect(leaks).toEqual([]);
+  });
+
   it("adds up what several viewers see", () => {
     const split = scenery({ walls: [wall(3, 0, 3, 3)] });
     expect(see(split, viewer(0, 0), viewer(6, 2))).toEqual(["2222222", "2222222", "2222222"]);

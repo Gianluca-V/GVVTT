@@ -33,6 +33,7 @@ import {
   type Sheet,
   sortInitiative,
   SPANISH_SRD,
+  tidyWalls,
   type TestRoll,
   unarmedAttack,
   weaponAttack,
@@ -349,7 +350,7 @@ export class Table {
         if (typeof id === "string" && this.idExists(tx, kind, id)) {
           throw new TableError("already-exists", `${kind} "${id}" already exists or is in the trash`);
         }
-        const entity = tx.put(kind, { ...data, id });
+        const entity = this.putTidy(tx, kind, { ...data, id });
         this.checkReferences(tx, kind, entity);
         if (actor.role === "player") {
           this.assertKnownItems(entity as EntityOf<"character">, []);
@@ -375,7 +376,7 @@ export class Table {
     const { changeId, warnings } = this.transact(actor, `update ${kind} ${id}`, (tx) => {
       const next: Record<string, unknown> = { ...previous, ...patch };
       for (const field of unset ?? []) delete next[field];
-      const entity = tx.put(kind, { ...next, id });
+      const entity = this.putTidy(tx, kind, { ...next, id });
       this.checkReferences(tx, kind, entity, previous);
       if (actor.role === "player") {
         this.assertKnownItems(entity as EntityOf<"character">, this.find("character", id).inventory);
@@ -387,6 +388,14 @@ export class Table {
       ...(changeId === undefined ? {} : { changeId }),
       warnings: warningsFor(warnings, { kind, id }),
     };
+  }
+
+  /** Walls that come as data can overlap, and a door under a wall would open to nothing. */
+  private putTidy(tx: Transaction, kind: EditableKind, data: Record<string, unknown>) {
+    const entity = tx.put(kind, data);
+    if (kind !== "scene" || !("walls" in data)) return entity;
+    const scene = entity as Scene;
+    return tx.put("scene", { ...scene, walls: tidyWalls(scene.walls) });
   }
 
   private restoreEntity(actor: Actor, kind: EditableKind, id: string) {

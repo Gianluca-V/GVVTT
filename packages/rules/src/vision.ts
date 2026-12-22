@@ -47,15 +47,18 @@ export interface Scenery extends Grounds {
   lamps: readonly Lamp[];
 }
 
-/** One mark per square, by rows: 1 where something standing there can be seen from the space. */
-export type LineOfSight = (standing: Standing) => Uint8Array;
+/**
+ * One mark per square, by rows: 1 where something standing there can be seen from the space. With
+ * a reach in feet, squares beyond it are not looked at and stay without a mark.
+ */
+export type LineOfSight = (standing: Standing, reach?: number) => Uint8Array;
 
 /** For sums of coordinates, which are small multiples of a fraction of a square. */
 const TINY = 1e-9;
 /** Directions in which walls are sorted, to test only the ones that can be in the way. */
 const SECTORS = 720;
-/** Squares whose sight is remembered, so a long game does not fill the memory. */
-const REMEMBERED = 500;
+/** Marks that are remembered, so a long game does not fill the memory. */
+const REMEMBERED = 40_000_000;
 /** Points of a square that are looked at: seeing one of them is enough. */
 const SPOTS = [
   [0.5, 0.5],
@@ -68,33 +71,62 @@ const SPOTS = [
 /** Remembers what each square sees, so moving one creature does not compute everything again. */
 export function createLineOfSight({ columns, rows, walls }: Grounds): LineOfSight {
   const solid = walls.filter(({ door }) => door !== "open");
-  const known = new Map<number, Uint8Array>();
+  const known = new Map<string, Uint8Array>();
+  const everywhere = Math.max(columns, rows);
 
-  const from = (x: number, y: number): Uint8Array => {
-    const key = y * columns + x;
+  const from = (x: number, y: number, squares: number): Uint8Array => {
+    const key = `${x},${y},${squares}`;
     const before = known.get(key);
     if (before) return before;
-    if (known.size >= REMEMBERED) known.clear();
-    const seen = lookAround({ x: x + 0.5, y: y + 0.5 }, solid, columns, rows);
+    if (known.size * columns * rows >= REMEMBERED) known.clear();
+    const area = {
+      left: Math.max(0, x - squares),
+      top: Math.max(0, y - squares),
+      right: Math.min(columns, x + squares + 1),
+      bottom: Math.min(rows, y + squares + 1),
+    };
+    const seen = lookAround({ x: x + 0.5, y: y + 0.5 }, solid, area, columns, rows);
     known.set(key, seen);
     return seen;
   };
 
-  return (standing) => {
-    const eyes = squaresUnder(standing, columns, rows).map(({ x, y }) => from(x, y));
+  return (standing, reach = Number.POSITIVE_INFINITY) => {
+    // From the far side of a large space, what is within reach is farther away.
+    const squares = Math.min(everywhere, Math.ceil(reach / 5) + squaresOf(standing.size));
+    const eyes = squaresUnder(standing, columns, rows).map(({ x, y }) => from(x, y, squares));
     const [first, ...others] = eyes;
     if (!first || others.length === 0) return first ?? new Uint8Array(columns * rows);
     return first.map((mark, square) => mark || (others.some((eye) => eye[square]) ? 1 : 0));
   };
 }
 
-function lookAround(eye: Corner, walls: readonly Wall[], columns: number, rows: number) {
-  // Somebody standing exactly on a diagonal wall looks at both sides of it.
-  const around = walls.filter((wall) => !isOn(eye, wall));
+interface Area {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+function lookAround(
+  eye: Corner,
+  walls: readonly Wall[],
+  { left, top, right, bottom }: Area,
+  columns: number,
+  rows: number,
+): Uint8Array {
+  const around = walls.filter(
+    (wall) =>
+      Math.min(wall.from.x, wall.to.x) <= right &&
+      Math.max(wall.from.x, wall.to.x) >= left &&
+      Math.min(wall.from.y, wall.to.y) <= bottom &&
+      Math.max(wall.from.y, wall.to.y) >= top &&
+      // Somebody standing exactly on a diagonal wall looks at both sides of it.
+      !isOn(eye, wall),
+  );
   const sectors = sortByDirection(eye, around);
   const seen = new Uint8Array(columns * rows);
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < columns; x++) {
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) {
       const isClear = SPOTS.some(([dx, dy]) => {
         const spot = { x: x + dx, y: y + dy };
         const inTheWay = sectors[sectorOf(eye, spot)];
@@ -114,10 +146,12 @@ function sectorOf(eye: Corner, { x, y }: Corner): number {
 function sortByDirection(eye: Corner, walls: readonly Wall[]): Wall[][] {
   const sectors: Wall[][] = Array.from({ length: SECTORS }, () => []);
   for (const wall of walls) {
-    const [a, b] = [sectorOf(eye, wall.from), sectorOf(eye, wall.to)];
-    // A wall never covers more than half of the directions.
-    const ahead = (b - a + SECTORS) % SECTORS;
-    const [start, length] = ahead <= SECTORS / 2 ? [a, ahead] : [b, SECTORS - ahead];
+    // Directions grow from the first end to the last one. Counting sectors is not enough to know
+    // which is which: seen from very close, a long wall covers almost half of them.
+    const isForward = side(eye, wall.from, wall.to) >= 0;
+    const [first, last] = isForward ? [wall.from, wall.to] : [wall.to, wall.from];
+    const start = sectorOf(eye, first);
+    const length = (sectorOf(eye, last) - start + SECTORS) % SECTORS;
     // One more on each side: the ends can fall right between two sectors.
     for (let step = -1; step <= length + 1; step++) {
       sectors[(start + step + SECTORS) % SECTORS]?.push(wall);
@@ -163,7 +197,7 @@ export function createSight(
   const { columns, rows, light, lamps } = scenery;
   const lit = new Uint8Array(columns * rows).fill(LEVELS[light]);
   for (const lamp of lamps) {
-    const reached = lineOfSight(lamp);
+    const reached = lineOfSight(lamp, lamp.bright + lamp.dim);
     forEachWithin(lamp, lamp.bright + lamp.dim, columns, rows, (square, distance) => {
       const level = distance <= lamp.bright ? LEVELS.bright : LEVELS.dim;
       if (reached[square] && level > (lit[square] ?? 0)) lit[square] = level;
@@ -224,6 +258,12 @@ function forEachWithin(
       if (distance <= feet) visit(y * columns + x, distance);
     }
   }
+}
+
+/** The same walls without any stretch drawn twice. A door wins over a wall. */
+export function tidyWalls(walls: readonly Wall[]): Wall[] {
+  const doors = walls.filter(({ door }) => door !== undefined);
+  return [...walls.filter(({ door }) => door === undefined), ...doors].reduce<Wall[]>(placeWall, []);
 }
 
 /** Adds a wall or a door in the place of whatever was drawn along the same stretch. */

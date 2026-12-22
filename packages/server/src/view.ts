@@ -222,9 +222,15 @@ function publicRoll(
   if (tokenIsGone && record.playerId === undefined) return undefined;
   const character =
     record.actor?.kind === "character" ? table.store.get("character", record.actor.id) : undefined;
-  const actorName = tokenIsGone && character ? character.name : record.actorName;
+  const player = record.playerId ? table.store.get("player", record.playerId) : undefined;
+  const actorName = tokenIsGone ? (character ?? player)?.name ?? "" : record.actorName;
 
   const target = record.targetTokenId ? visible.get(record.targetTokenId)?.name : undefined;
+  // The distance and the conditions behind a roll describe its target.
+  const targetIsUnseen =
+    record.targetTokenId !== undefined &&
+    !visible.has(record.targetTokenId) &&
+    table.store.get("token", record.targetTokenId) !== undefined;
   const base = {
     id: roll.id,
     at: roll.at,
@@ -234,7 +240,9 @@ function publicRoll(
   // The GM rolls with what only the GM knows, such as hidden enemies nearby or a hidden target.
   const complete =
     record.actor === undefined ||
-    (record.playerId !== undefined && record.actor.kind === "character");
+    (record.playerId !== undefined &&
+      record.actor.kind === "character" &&
+      (own || !targetIsUnseen));
   if (complete) return { ...base, result: record.result };
   return { ...base, kind: record.result.kind, total: totalOf(record.result) };
 }
