@@ -44,6 +44,7 @@ import {
 import {
   type ActorRef,
   CONTENT_KINDS,
+  EDITABLE_SCHEMAS,
   type EditableKind,
   type EntityOf,
   type Scene,
@@ -835,16 +836,25 @@ function warningsFor(
   return kind === "character" ? (missing.get(id) ?? []) : [];
 }
 
-/** SRD content plus the custom content of the campaign. */
+/**
+ * SRD content plus the custom content of the campaign. Entries saved by a version with looser
+ * rules are left out, so characters report them as missing and everything else keeps working.
+ */
 function contentOf(source: Pick<Transaction, "list">): Content {
+  const valid = <K extends EditableKind>(kind: K): EntityOf<K>[] =>
+    source.list(kind).filter((entity) => {
+      const { success } = EDITABLE_SCHEMAS[kind].safeParse(entity);
+      if (!success) console.error(`Ignoring ${kind} "${entity.id}": its data is not valid`);
+      return success;
+    });
   return createContent(SRD_PACK, {
-    species: source.list("species"),
-    classes: source.list("class"),
-    subclasses: source.list("subclass"),
-    backgrounds: source.list("background"),
-    feats: source.list("feat"),
-    items: source.list("item"),
-    spells: source.list("spell"),
+    species: valid("species"),
+    classes: valid("class"),
+    subclasses: valid("subclass"),
+    backgrounds: valid("background"),
+    feats: valid("feat"),
+    items: valid("item"),
+    spells: valid("spell"),
   });
 }
 

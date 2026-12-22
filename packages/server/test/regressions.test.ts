@@ -272,3 +272,24 @@ describe("other reported cases", () => {
     expect(title()).toBeUndefined();
   });
 });
+
+describe("roll log after the map changes", () => {
+  it("keeps the rolls of players and forgets those the GM made on a hidden scene", () => {
+    const { table, gm, ana, beto } = createEncounter();
+    const test = { kind: "initiative" } as const;
+    const roll = (actor: typeof GM) =>
+      table.execute(actor, { type: "roll.test", actor: aria, test, tokenId: "t-aria" }) as {
+        rollId: number;
+      };
+    const own = `roll:${roll(ana).rollId}`;
+    const byGm = `roll:${roll(GM).rollId}`;
+    const patch = { visible: false };
+    gm({ type: "entity.update", kind: "token", id: "t-aria", patch: { name: "SECRET-ALIAS" } });
+    gm({ type: "entity.update", kind: "scene", id: "cave", patch });
+    for (const player of [ana, beto]) {
+      expect(table.view(player).get(own)).toMatchObject({ actorName: "Aria", result: {} });
+      expect(table.view(player).has(byGm)).toBe(false);
+      expect(JSON.stringify([...table.view(player)])).not.toContain("SECRET-ALIAS");
+    }
+  });
+});

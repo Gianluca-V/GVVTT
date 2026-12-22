@@ -116,7 +116,7 @@ function playerView(table: Table, playerId: string): View {
   }
 
   for (const roll of table.rolls()) {
-    const shown = publicRoll(roll, playerId, visibleTokens);
+    const shown = publicRoll(table, roll, playerId, visibleTokens);
     if (shown) view.set(`roll:${roll.id}`, shown);
   }
   return view;
@@ -171,6 +171,7 @@ function publicCombat(combat: EntityOf<"combat">, visible: ReadonlyMap<string, T
 }
 
 function publicRoll(
+  table: Table,
   roll: StoredRoll,
   playerId: string,
   visible: ReadonlyMap<string, Token>,
@@ -179,14 +180,21 @@ function publicRoll(
   const own = record.playerId === playerId;
   if (record.secret && !own) return undefined;
 
+  // A roll made by a player stays in the log when the token is gone, but under the public name
+  // of the character: the token may have been renamed or hidden since.
+  const tokenIsGone = record.tokenId !== undefined && !visible.has(record.tokenId);
+  if (tokenIsGone && record.playerId === undefined) return undefined;
+  const character =
+    record.actor?.kind === "character" ? table.store.get("character", record.actor.id) : undefined;
+  const actorName = tokenIsGone && character ? character.name : record.actorName;
+
   const target = record.targetTokenId ? visible.get(record.targetTokenId)?.name : undefined;
   const base = {
     id: roll.id,
     at: roll.at,
-    actorName: record.actorName,
+    actorName,
     ...(target === undefined ? {} : { targetName: target }),
   };
-  if (record.tokenId !== undefined && !visible.has(record.tokenId)) return undefined;
   // The GM rolls with what only the GM knows, such as hidden enemies nearby or a hidden target.
   const complete =
     record.actor === undefined ||

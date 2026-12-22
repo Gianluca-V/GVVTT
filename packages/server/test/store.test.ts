@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Store, Table } from "../src/index";
 import { GM } from "./helpers";
 
@@ -64,6 +64,41 @@ describe("persistence", () => {
     store.undo("GM");
     expect(store.get("journal", "a")?.title).toBe("1");
     store.close();
+  });
+
+  it("ignores custom content that is no longer valid instead of locking the table", () => {
+    const file = join(folder, "invalid.sqlite");
+    const first = new Store(file);
+    new Table(first).execute(GM, {
+      type: "entity.create-many",
+      entities: [
+        { kind: "species", data: { id: "old", name: "Vieja", size: ["medium"] } },
+        { kind: "feat", data: { id: "tough", name: "Duro", category: "general" } },
+        { kind: "character", data: { id: "aria", name: "Aria", species: "old", feats: ["tough"] } },
+      ],
+    });
+    first.close();
+
+    const raw = new DatabaseSync(file);
+    const effects = [{ target: "ac", bonus: "2@cha" }];
+    const features = [{ id: "f", name: "F", effects }];
+    const data = { id: "old", name: "Vieja", size: ["medium"], features };
+    raw
+      .prepare("UPDATE entities SET data = ? WHERE kind = 'species'")
+      .run(JSON.stringify(data));
+    raw.close();
+
+    const silence = vi.spyOn(console, "error").mockImplementation(() => {});
+    const second = new Store(file);
+    const table = new Table(second);
+    expect(table.characterSheet("aria").missingContent).toEqual(["species:old"]);
+    table.execute(GM, { type: "player.invite", name: "Ana" });
+    table.execute(GM, { type: "entity.create", kind: "feat", data: { name: "X", category: "general" } });
+    expect(JSON.stringify(silence.mock.calls)).toContain("old");
+    table.execute(GM, { type: "entity.update", kind: "species", id: "old", patch: { features: [] } });
+    expect(table.characterSheet("aria").missingContent).toEqual([]);
+    silence.mockRestore();
+    second.close();
   });
 
   it("replaces a key and never stores it in clear", () => {
