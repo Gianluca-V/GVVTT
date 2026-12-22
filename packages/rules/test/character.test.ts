@@ -6,29 +6,10 @@ import {
   createSrdPack,
   deriveCharacter,
   SPANISH_SRD,
+  weaponAttack,
 } from "../src/index";
 
-const content = createContent(createSrdPack(SPANISH_SRD), {
-  items: [
-    {
-      id: "ring-of-protection",
-      name: "Anillo de protección",
-      kind: "gear",
-      attunement: true,
-      effects: [
-        { target: "ac", bonus: "1" },
-        { target: "save", bonus: "1" },
-      ],
-    },
-    {
-      id: "gauntlets-of-ogre-power",
-      name: "Guanteletes de poder de ogro",
-      kind: "gear",
-      attunement: true,
-      effects: [{ target: "ability-score", ability: "str", atLeast: 19 }],
-    },
-  ],
-});
+const content = createContent(createSrdPack(SPANISH_SRD));
 
 function derive(input: Partial<CharacterInput>) {
   const character = CharacterSchema.parse({
@@ -186,6 +167,73 @@ describe("armor class", () => {
     expect(derive({ inventory: gauntlets }).abilities.str).toEqual({ score: 19, modifier: 4 });
     const strong = { str: 20, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
     expect(derive({ abilities: strong, inventory: gauntlets }).abilities.str.score).toBe(20);
+  });
+});
+
+describe("magic items", () => {
+  const carrying = (itemId: string, input: Partial<CharacterInput> = {}) =>
+    derive({ inventory: [{ id: "i", itemId, equipped: true, attuned: true }], ...input });
+
+  it("treats a magic weapon as the weapon it is made from", () => {
+    const sheet = carrying("longsword-2", { weaponMasteries: ["longsword"] });
+    expect(sheet.weapons).toMatchObject([
+      {
+        item: { name: "Espada larga +2", rarity: "rare", weight: 3 },
+        weapon: { damage: "1d8", versatileDamage: "1d10", magicBonus: 2 },
+        trained: true,
+        hasMastery: true,
+      },
+    ]);
+    const rogue = { classes: [{ classId: "rogue", level: 1 }] };
+    expect(carrying("dagger-of-venom", rogue).weapons[0]?.trained).toBe(true);
+  });
+
+  it("adds the bonus of magic armor", () => {
+    expect(carrying("chain-mail-1").ac.total).toBe(17);
+    expect(carrying("dwarven-plate-half-plate").ac.total).toBe(15 + 2 + 2);
+    expect(carrying("mithral-armor-plate").speed).toBe(30);
+    expect(content.items.get("mithral-armor-plate")?.armor?.stealthDisadvantage).toBe(false);
+  });
+
+  it("applies what the item gives while it is worn", () => {
+    expect(carrying("belt-of-storm-giant-strength").abilities.str.score).toBe(29);
+    expect(carrying("bracers-of-defense").ac.total).toBe(14);
+    expect(carrying("robe-of-the-archmagi").ac.total).toBe(17);
+    expect(totalOf(carrying("staff-of-power").saves.cha.parts)).toBe(1);
+    const wizard = { classes: [{ classId: "wizard", level: 1 }] };
+    expect(carrying("wand-of-the-war-mage-3", wizard).spellcasting[0]).toMatchObject({
+      saveDc: { total: 10 },
+    });
+  });
+
+  it("limits a bonus to the weapons it names, magic ones included", () => {
+    const damageWith = (itemId: string) => {
+      const sheet = derive({
+        inventory: [
+          { id: "w", itemId, equipped: true },
+          { id: "b", itemId: "bracers-of-archery", equipped: true, attuned: true },
+        ],
+      });
+      return totalOf(weaponAttack(sheet, "w").damage[0]?.parts ?? []);
+    };
+    expect(["longbow", "shortbow-1", "light-crossbow"].map(damageWith)).toEqual([4, 5, 2]);
+  });
+
+  it("has a potion for each kind of giant", () => {
+    const potion = content.items.get("potion-of-cloud-giant-strength");
+    expect(potion).toMatchObject({
+      name: "Poción de fuerza de gigante (nubes)",
+      kind: "consumable",
+      rarity: "very-rare",
+    });
+    expect(carrying("potion-of-cloud-giant-strength").abilities.str.score).toBe(27);
+  });
+
+  it("raises a score only up to the limit of the item", () => {
+    const scores = { str: 19, dex: 14, con: 14, int: 10, wis: 12, cha: 8 };
+    const strength = (str: number) =>
+      carrying("ioun-stone-of-strength", { abilities: { ...scores, str } }).abilities.str.score;
+    expect([16, 19, 20, 22].map(strength)).toEqual([18, 20, 20, 22]);
   });
 });
 

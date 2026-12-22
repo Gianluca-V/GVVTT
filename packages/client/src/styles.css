@@ -1809,6 +1809,15 @@ button.box-main:hover,
   overflow-wrap: anywhere;
 }
 
+.inventory-name > summary {
+  padding: 0.25rem 0;
+}
+
+.inventory-name > .prose {
+  padding: 0.25rem 0 0.625rem;
+  font-weight: 400;
+}
+
 .cell {
   padding: 0.125rem 0.25rem !important;
   text-align: center;

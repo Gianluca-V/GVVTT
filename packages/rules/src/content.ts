@@ -68,6 +68,8 @@ export const EffectFilterSchema = z.strictObject({
   skills: z.array(SkillSchema).optional(),
   trained: z.boolean().optional(),
   weapon: z.enum(["melee", "ranged"]).optional(),
+  /** Item ids of ordinary weapons; the magic ones made from them count too. */
+  weapons: z.array(IdSchema).optional(),
   twoHanded: z.boolean().optional(),
   finesseOrRanged: z.boolean().optional(),
   armor: z.enum(["none", "worn", "not-heavy"]).optional(),
@@ -88,6 +90,8 @@ export const EffectSchema = z.strictObject({
   /** For `ability-score`: which score changes and the value it is raised to. */
   ability: AbilitySchema.optional(),
   atLeast: z.int().min(1).max(30).optional(),
+  /** For `ability-score`: the bonus does not raise the score above this. */
+  atMost: z.int().min(1).max(30).optional(),
   /** For `save`: adds the proficiency bonus when it is missing. */
   grantsProficiency: z.boolean().optional(),
   rerollOnes: z.boolean().optional(),
@@ -179,6 +183,8 @@ export const ItemSchema = z.strictObject({
     .enum(["common", "uncommon", "rare", "very-rare", "legendary", "artifact"])
     .optional(),
   attunement: z.boolean().default(false),
+  /** The ordinary weapon or armor that a magic one is made from; it needs the same training. */
+  base: IdSchema.optional(),
   weapon: WeaponSchema.optional(),
   armor: ArmorSchema.optional(),
   effects: z.array(EffectSchema).default([]),

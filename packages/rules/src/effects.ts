@@ -76,6 +76,8 @@ export interface FilterFacts {
   skill?: Skill;
   trained?: boolean;
   weapon?: "melee" | "ranged" | undefined;
+  /** The item id of the ordinary weapon. */
+  weaponId?: string;
   twoHanded?: boolean;
   finesseOrRanged?: boolean;
   armor: "none" | "light" | "medium" | "heavy";
@@ -84,11 +86,13 @@ export interface FilterFacts {
 
 export function filterMatches(filter: EffectFilter | undefined, facts: FilterFacts): boolean {
   if (!filter) return true;
-  const { abilities, skills, trained, weapon, twoHanded, finesseOrRanged, armor, shield } = filter;
+  const { abilities, skills, trained, weapon, weapons } = filter;
+  const { twoHanded, finesseOrRanged, armor, shield } = filter;
   if (abilities && !(facts.ability && abilities.includes(facts.ability))) return false;
   if (skills && !(facts.skill && skills.includes(facts.skill))) return false;
   if (trained !== undefined && trained !== facts.trained) return false;
   if (weapon && weapon !== facts.weapon) return false;
+  if (weapons && !(facts.weaponId && weapons.includes(facts.weaponId))) return false;
   if (twoHanded !== undefined && twoHanded !== (facts.twoHanded ?? false)) return false;
   if (finesseOrRanged !== undefined && finesseOrRanged !== (facts.finesseOrRanged ?? false)) {
     return false;

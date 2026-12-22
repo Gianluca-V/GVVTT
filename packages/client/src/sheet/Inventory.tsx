@@ -42,7 +42,14 @@ export function Inventory({
                   value={quantity}
                   onSave={(next) => change(id, { quantity: next })}
                 />
-                <span className="inventory-name">{name}</span>
+                {item?.description ? (
+                  <details className="inventory-name">
+                    <summary>{name}</summary>
+                    <p className="prose">{item.description}</p>
+                  </details>
+                ) : (
+                  <span className="inventory-name">{name}</span>
+                )}
                 <IconButton
                   label={`${t.remove} ${name}`}
                   onClick={() => patch({ inventory: inventory.filter((entry) => entry.id !== id) })}

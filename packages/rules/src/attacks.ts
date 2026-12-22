@@ -64,6 +64,7 @@ export function weaponAttack(
     ...sheet.facts,
     ability,
     weapon: weapon.type,
+    weaponId: item.base ?? item.id,
     twoHanded,
     finesseOrRanged: has("finesse") || weapon.type === "ranged",
   };

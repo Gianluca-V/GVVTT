@@ -47,6 +47,32 @@ describe("SRD content", () => {
     expect(content.spells.get("sending")).toMatchObject({ range: 0, rangeText: "Ilimitado" });
   });
 
+  it("contains every magic item, and one for each weapon and armor it can be", () => {
+    const items = [...content.items.values()];
+    const magic = items.filter(({ rarity }) => rarity);
+    for (const { name, description } of magic) {
+      expect(description, name).not.toMatch(/\d (m|km|cm|kg)(?!\p{L})/u);
+      expect(description.length, name).toBeGreaterThan(60);
+    }
+    expect(new Set(items.map(({ name }) => name)).size).toBe(items.length);
+    expect(content.items.get("flame-tongue-greatsword")).toMatchObject({
+      name: "Lengua de fuego (espadón)",
+      rarity: "rare",
+      attunement: true,
+      base: "greatsword",
+      weapon: { damage: "2d6", extraDamage: [{ formula: "2d6", type: "fire" }] },
+    });
+    expect(content.items.get("vicious-weapon-mace")?.weapon?.extraDamage).toEqual([
+      { formula: "2d6", type: "bludgeoning" },
+    ]);
+    expect(content.items.get("sun-blade")).toMatchObject({
+      name: "Espada solar",
+      weapon: { damageType: "radiant", magicBonus: 2, properties: ["finesse"] },
+    });
+    expect(content.items.get("bag-of-holding")?.name).toBe("Bolsa de contención");
+    expect(items.filter(({ base }) => base && !content.items.has(base))).toEqual([]);
+  });
+
   it("reads each pack only once", () => {
     const pack = createSrdPack(SPANISH_SRD);
     expect(createContent(pack, {}).spells.get("fireball")).toBe(

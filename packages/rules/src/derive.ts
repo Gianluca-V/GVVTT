@@ -313,8 +313,8 @@ export function deriveCharacter(
               entryId: entry.id,
               item,
               weapon: item.weapon,
-              trained: isTrained(item.id, item.weapon, weaponTraining),
-              hasMastery: character.weaponMasteries.includes(item.id),
+              trained: isTrained(item.base ?? item.id, item.weapon, weaponTraining),
+              hasMastery: character.weaponMasteries.includes(item.base ?? item.id),
             },
           ]
         : [],
@@ -397,11 +397,15 @@ export function resolveAbilities(
     const relevant = effects.filter(
       (effect) => effect.target === "ability-score" && effect.ability === ability,
     );
-    const bonus = sumOf(
-      relevant.map((effect) => resolveEffect(effect, { kind: "base" }, zero).flat),
+    const raised = relevant.reduce((score, effect) => {
+      const { flat } = resolveEffect(effect, { kind: "base" }, zero);
+      return Math.max(score, Math.min(score + flat, effect.atMost ?? 30));
+    }, scores[ability]);
+    const lowered = sumOf(
+      relevant.map((effect) => Math.min(0, resolveEffect(effect, { kind: "base" }, zero).flat)),
     );
     const floor = Math.max(0, ...relevant.map((effect) => effect.atLeast ?? 0));
-    const score = Math.min(30, Math.max(scores[ability] + bonus, floor));
+    const score = Math.min(30, Math.max(raised + lowered, floor));
     return { score, modifier: abilityModifier(score) };
   });
 }

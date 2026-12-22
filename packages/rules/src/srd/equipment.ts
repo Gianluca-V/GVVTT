@@ -183,7 +183,6 @@ const GEAR: Unnamed<ItemInput>[] = [
   gear("waterskin", 5, 0.2),
   gear("healers-kit", 3, 5, "consumable"),
   gear("thieves-tools", 1, 25, "tool"),
-  gear("potion-of-healing", 0.5, 50, "consumable"),
 ];
 
 export const SRD_ITEMS = [...WEAPONS, ...ARMOR, ...GEAR];

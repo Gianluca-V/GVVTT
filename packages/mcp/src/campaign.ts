@@ -114,8 +114,9 @@ export function createCampaignMcpServer(table: Table): McpServer {
     {
       description:
         "Lists the id and name of entities of a kind, including the built-in SRD content that " +
-        "characters can reference. The query is words of the name or id. The creatures of the " +
-        "manual are not here: use search_monsters.",
+        "characters can reference. The query is words of the name or id; give one for items and " +
+        "spells, which are more than a thousand. The creatures of the manual are not here: use " +
+        "search_monsters.",
       inputSchema: z.object({ kind: Kind, query: z.string().optional() }),
       annotations: readOnly,
     },
