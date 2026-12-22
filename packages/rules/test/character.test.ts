@@ -170,6 +170,31 @@ describe("armor class", () => {
   });
 });
 
+describe("features that change the numbers", () => {
+  const scores = { str: 18, dex: 14, con: 16, int: 10, wis: 12, cha: 16 };
+
+  it("raises the scores of a level 20 barbarian and monk", () => {
+    const at = (classId: string) =>
+      derive({ classes: [{ classId, level: 20 }], abilities: scores }).abilities;
+    expect(at("barbarian")).toMatchObject({ str: { score: 22 }, con: { score: 20 } });
+    expect(at("monk")).toMatchObject({ dex: { score: 18 }, wis: { score: 16 } });
+  });
+
+  it("applies the optional ones only while they are active", () => {
+    const sheet = (activeFeatures: string[]) =>
+      derive({
+        species: "goliath",
+        abilities: scores,
+        classes: [{ classId: "paladin", subclassId: "devotion", level: 5 }],
+        inventory: [{ id: "w", itemId: "mace", equipped: true }],
+        activeFeatures,
+      });
+    const toHit = (active: string[]) => totalOf(weaponAttack(sheet(active), "w").toHit.parts);
+    expect(toHit(["sacred-weapon"]) - toHit([])).toBe(3);
+    expect(sheet(["large-form"]).speed - sheet([]).speed).toBe(10);
+  });
+});
+
 describe("magic items", () => {
   const carrying = (itemId: string, input: Partial<CharacterInput> = {}) =>
     derive({ inventory: [{ id: "i", itemId, equipped: true, attuned: true }], ...input });

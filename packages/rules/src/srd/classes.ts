@@ -1,5 +1,5 @@
-import type { ContentPackInput } from "../content";
-import { SKILLS, type Skill } from "../types";
+import type { ContentPackInput, Effect } from "../content";
+import { type Ability, SKILLS, type Skill } from "../types";
 import type { WithUnnamedFeatures } from "./origins";
 
 type ClassInput = WithUnnamedFeatures<NonNullable<ContentPackInput["classes"]>[number]>;
@@ -9,11 +9,19 @@ const steps = (...entries: [level: number, bonus: string][]) => ({
   byLevel: entries.map(([level, bonus]) => ({ level, bonus })),
 });
 
+/** What the last feature of some classes does to two scores. */
+const raises = (ability: Ability): Effect => ({
+  target: "ability-score",
+  ability,
+  bonus: "4",
+  atMost: 25,
+});
+
 const choose = (count: number, ...from: Skill[]) => ({ count, from });
 
 /**
- * Class data. `features` lists the ones that change a number or a roll; purely narrative or
- * manual features are added to the character sheet as custom features.
+ * Class data. `features` holds only what changes a number or a roll; `data/features.json` lists
+ * every feature with its level, and the texts say what the rest do.
  */
 export const SRD_CLASSES: ClassInput[] = [
   {
@@ -50,21 +58,19 @@ export const SRD_CLASSES: ClassInput[] = [
       },
       {
         id: "danger-sense",
-        level: 2,
         effects: [{ target: "save", when: { abilities: ["dex"] }, advantage: true }],
       },
       {
         id: "reckless-attack",
-        level: 2,
         toggle: true,
         effects: [{ target: "attack", when: { abilities: ["str"] }, advantage: true }],
       },
       {
         id: "fast-movement",
-        level: 5,
         effects: [{ target: "speed", when: { armor: "not-heavy" }, bonus: "10" }],
       },
-      { id: "feral-instinct", level: 7, effects: [{ target: "initiative", advantage: true }] },
+      { id: "feral-instinct", effects: [{ target: "initiative", advantage: true }] },
+      { id: "primal-champion", effects: [raises("str"), raises("con")] },
     ],
   },
   {
@@ -79,7 +85,6 @@ export const SRD_CLASSES: ClassInput[] = [
     features: [
       {
         id: "jack-of-all-trades",
-        level: 2,
         effects: [{ target: "skill", when: { trained: false }, bonus: "@halfProf" }],
       },
     ],
@@ -157,7 +162,6 @@ export const SRD_CLASSES: ClassInput[] = [
       },
       {
         id: "unarmored-movement",
-        level: 2,
         effects: [
           {
             target: "speed",
@@ -168,9 +172,9 @@ export const SRD_CLASSES: ClassInput[] = [
       },
       {
         id: "disciplined-survivor",
-        level: 14,
         effects: [{ target: "save", grantsProficiency: true }],
       },
+      { id: "body-and-mind", effects: [raises("dex"), raises("wis")] },
     ],
   },
   {
@@ -194,12 +198,10 @@ export const SRD_CLASSES: ClassInput[] = [
     features: [
       {
         id: "aura-of-protection",
-        level: 6,
         effects: [{ target: "save", bonus: "@cha", atLeastBonus: 1 }],
       },
       {
         id: "radiant-strikes",
-        level: 11,
         effects: [
           { target: "damage", when: { weapon: "melee" }, bonus: "1d8", damageType: "radiant" },
         ],
@@ -229,7 +231,6 @@ export const SRD_CLASSES: ClassInput[] = [
     features: [
       {
         id: "roving",
-        level: 6,
         effects: [{ target: "speed", when: { armor: "not-heavy" }, bonus: "10" }],
       },
     ],
@@ -272,13 +273,16 @@ export const SRD_CLASSES: ClassInput[] = [
         ],
       },
       {
+        id: "steady-aim",
+        toggle: true,
+        effects: [{ target: "attack", advantage: true }],
+      },
+      {
         id: "reliable-talent",
-        level: 7,
         effects: [{ target: "skill", when: { trained: true }, minimumDie: 10 }],
       },
       {
         id: "slippery-mind",
-        level: 15,
         effects: [{ target: "save", when: { abilities: ["wis", "cha"] }, grantsProficiency: true }],
       },
     ],
@@ -348,7 +352,23 @@ export const SRD_CLASSES: ClassInput[] = [
 ];
 
 export const SRD_SUBCLASSES: SubclassInput[] = [
-  { id: "berserker", classId: "barbarian" },
+  {
+    id: "berserker",
+    classId: "barbarian",
+    features: [
+      {
+        id: "frenzy",
+        toggle: true,
+        effects: [
+          {
+            target: "damage",
+            when: { abilities: ["str"] },
+            bonus: steps([3, "2d6"], [9, "3d6"], [16, "4d6"]),
+          },
+        ],
+      },
+    ],
+  },
   { id: "lore", classId: "bard" },
   { id: "life", classId: "cleric" },
   { id: "land", classId: "druid" },
@@ -356,20 +376,31 @@ export const SRD_SUBCLASSES: SubclassInput[] = [
     id: "champion",
     classId: "fighter",
     features: [
-      { id: "improved-critical", level: 3, effects: [{ target: "attack", criticalFrom: 19 }] },
+      { id: "improved-critical", effects: [{ target: "attack", criticalFrom: 19 }] },
       {
         id: "remarkable-athlete",
-        level: 3,
         effects: [
           { target: "initiative", advantage: true },
           { target: "skill", when: { skills: ["athletics"] }, advantage: true },
         ],
       },
-      { id: "superior-critical", level: 15, effects: [{ target: "attack", criticalFrom: 18 }] },
+      { id: "superior-critical", effects: [{ target: "attack", criticalFrom: 18 }] },
     ],
   },
   { id: "open-hand", classId: "monk" },
-  { id: "devotion", classId: "paladin" },
+  {
+    id: "devotion",
+    classId: "paladin",
+    features: [
+      {
+        id: "sacred-weapon",
+        toggle: true,
+        effects: [
+          { target: "attack", when: { weapon: "melee" }, bonus: "@cha", atLeastBonus: 1 },
+        ],
+      },
+    ],
+  },
   { id: "hunter", classId: "ranger" },
   { id: "thief", classId: "rogue" },
   {
@@ -378,7 +409,6 @@ export const SRD_SUBCLASSES: SubclassInput[] = [
     features: [
       {
         id: "draconic-resilience",
-        level: 3,
         unarmoredDefense: { abilities: ["cha"], shield: true },
         effects: [{ target: "max-hp", bonus: "@classLevel" }],
       },

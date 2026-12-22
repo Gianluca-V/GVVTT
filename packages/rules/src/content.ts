@@ -280,6 +280,15 @@ export const ClassSchema = z.strictObject({
     .strictObject({ ability: AbilitySchema, progression: z.enum(["full", "half", "pact"]) })
     .optional(),
   features: z.array(FeatureSchema).default([]),
+  /** The columns of the class table, such as the number of rages, with a value for each level. */
+  progression: z
+    .array(
+      z.strictObject({
+        name: z.string().min(1).max(120),
+        values: z.array(z.string().max(20)).length(20),
+      }),
+    )
+    .default([]),
 });
 export type CharacterClass = z.infer<typeof ClassSchema>;
 
@@ -301,7 +310,15 @@ export type Background = z.infer<typeof BackgroundSchema>;
 
 export const FeatSchema = z.strictObject({
   ...definition,
-  category: z.enum(["origin", "general", "fighting-style", "epic-boon"]),
+  /** Invocations and metamagic are options of a class, chosen in the same way as a feat. */
+  category: z.enum([
+    "origin",
+    "general",
+    "fighting-style",
+    "epic-boon",
+    "invocation",
+    "metamagic",
+  ]),
   effects: z.array(EffectSchema).default([]),
 });
 export type Feat = z.infer<typeof FeatSchema>;

@@ -1,15 +1,17 @@
 import type { ContentPackInput, Effect } from "../content";
+import FEATURES from "./data/features.json" with { type: "json" };
 import type { Unnamed } from "./equipment";
 
 type FeatureInput = NonNullable<
   NonNullable<ContentPackInput["classes"]>[number]["features"]
 >[number];
-export type UnnamedFeature = Unnamed<FeatureInput>;
+/** What a feature changes; its level is in `data/features.json`. */
+export type UnnamedFeature = Omit<Unnamed<FeatureInput>, "level">;
 type SpeciesInput = NonNullable<ContentPackInput["species"]>[number];
 type BackgroundInput = NonNullable<ContentPackInput["backgrounds"]>[number];
 type FeatInput = NonNullable<ContentPackInput["feats"]>[number];
 
-export type WithUnnamedFeatures<T> = Omit<T, "name" | "features"> & {
+export type WithUnnamedFeatures<T> = Omit<T, "name" | "features" | "progression"> & {
   features?: UnnamedFeature[];
 };
 
@@ -33,7 +35,21 @@ export const SRD_SPECIES: WithUnnamedFeatures<SpeciesInput>[] = [
       },
     ],
   },
-  { id: "goliath", size: ["medium"], speed: 35 },
+  {
+    id: "goliath",
+    size: ["medium"],
+    speed: 35,
+    features: [
+      {
+        id: "large-form",
+        toggle: true,
+        effects: [
+          { target: "check", when: { abilities: ["str"] }, advantage: true },
+          { target: "speed", bonus: "10" },
+        ],
+      },
+    ],
+  },
   {
     id: "halfling",
     size: ["small"],
@@ -89,4 +105,14 @@ export const SRD_FEATS: Unnamed<FeatInput>[] = [
     { target: "damage", when: { weapon: "melee", twoHanded: true }, minimumDamageFace: 3 },
   ]),
   feat("two-weapon-fighting", "fighting-style", [{ target: "off-hand-damage" }]),
+  feat("ability-score-improvement", "general"),
+  feat("boon-of-combat-prowess", "epic-boon"),
+  feat("boon-of-dimensional-travel", "epic-boon"),
+  feat("boon-of-fate", "epic-boon"),
+  feat("boon-of-irresistible-offense", "epic-boon"),
+  feat("boon-of-spell-recall", "epic-boon"),
+  feat("boon-of-the-night-spirit", "epic-boon"),
+  feat("boon-of-truesight", "epic-boon"),
+  ...FEATURES["feat.invocation"].map(({ id }) => feat(id, "invocation")),
+  ...FEATURES["feat.metamagic"].map(({ id }) => feat(id, "metamagic")),
 ];

@@ -73,6 +73,39 @@ describe("SRD content", () => {
     expect(items.filter(({ base }) => base && !content.items.has(base))).toEqual([]);
   });
 
+  it("describes everything a class gives, level by level", () => {
+    for (const { name, features, progression } of content.classes.values()) {
+      expect(features.length, name).toBeGreaterThan(7);
+      expect(features.at(-1)?.level, name).toBeGreaterThan(18);
+      expect(progression.length, name).toBeGreaterThan(0);
+    }
+    const barbarian = content.classes.get("barbarian");
+    expect(barbarian?.features.find(({ id }) => id === "rage")).toMatchObject({
+      name: "Furia",
+      toggle: true,
+      description: expect.stringContaining("Resistencia al daño."),
+    });
+    expect(barbarian?.progression[0]).toMatchObject({ name: "Furias" });
+    expect(barbarian?.progression[0]?.values[2]).toBe("3");
+
+    const owners = [content.species, content.classes, content.subclasses].flatMap((map) => [
+      ...map.values(),
+    ]);
+    const features = owners.flatMap((owner) => owner.features);
+    expect(new Set(features.map(({ id }) => id)).size).toBe(features.length);
+    for (const { name, description } of [...features, ...content.feats.values()]) {
+      expect(description.length, name).toBeGreaterThan(30);
+      expect(description, name).not.toMatch(/\d (m|km|cm|kg)(?!\p{L})/u);
+    }
+  });
+
+  it("offers the invocations and the metamagic as feats", () => {
+    const count = (category: string) =>
+      [...content.feats.values()].filter((feat) => feat.category === category).length;
+    expect(["invocation", "metamagic", "epic-boon"].map(count)).toEqual([28, 10, 7]);
+    expect(content.backgrounds.get("criminal")?.tool).toBe("Herramientas de ladrón");
+  });
+
   it("reads each pack only once", () => {
     const pack = createSrdPack(SPANISH_SRD);
     expect(createContent(pack, {}).spells.get("fireball")).toBe(
