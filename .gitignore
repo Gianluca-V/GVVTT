@@ -6,3 +6,4 @@ coverage/
 .env.*
 /data/
 .codegraph/
+.atl/
