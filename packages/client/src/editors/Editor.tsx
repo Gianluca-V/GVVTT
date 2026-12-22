@@ -1,0 +1,32 @@
+import { useTable } from "../table/session";
+import { CampaignEditor, ItemEditor, JournalEditor, SceneEditor, TokenEditor } from "./SmallEditors";
+import { CharacterEditor } from "./CharacterEditor";
+import { NpcEditor } from "./NpcEditor";
+
+/** The form that is open, if any. */
+export function Editor() {
+  const { editing, entries } = useTable();
+  if (!editing) return null;
+  const { kind, id } = editing;
+  const saved = id ? entries.get(`${kind}:${id}`) : undefined;
+  // Somebody else can delete it meanwhile.
+  if (id && !saved) return null;
+  const key = `${kind}:${id ?? "new"}`;
+  const props = { id, saved: (saved ?? {}) as never };
+  switch (kind) {
+    case "campaign":
+      return <CampaignEditor key={key} {...props} />;
+    case "character":
+      return <CharacterEditor key={key} {...props} />;
+    case "item":
+      return <ItemEditor key={key} {...props} />;
+    case "journal":
+      return <JournalEditor key={key} {...props} />;
+    case "npc":
+      return <NpcEditor key={key} {...props} />;
+    case "scene":
+      return <SceneEditor key={key} {...props} />;
+    case "token":
+      return <TokenEditor key={key} {...props} />;
+  }
+}

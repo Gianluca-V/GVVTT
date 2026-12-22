@@ -1,0 +1,51 @@
+import { TriangleAlert, X } from "lucide-react";
+import { Editor } from "../editors/Editor";
+import { t } from "../i18n";
+import { CombatStrip } from "../map/CombatStrip";
+import { MapView } from "../map/MapView";
+import { LatestRoll } from "../rolls/LatestRoll";
+import { IconButton } from "../ui/controls";
+import { Panel } from "./Panel";
+import { useTable } from "./session";
+import { Welcome } from "./Welcome";
+
+export function TableScreen() {
+  const { status, failure, clearFailure } = useTable();
+  if (status === "unauthorized") return <Welcome rejected />;
+  if (status === "connecting") {
+    return (
+      <main className="welcome">
+        <p className="paper welcome-wait" role="status">
+          {t.welcome.connecting}
+        </p>
+      </main>
+    );
+  }
+  return (
+    <div className="screen">
+      <main className="stage">
+        <CombatStrip />
+        <MapView />
+        <LatestRoll />
+        <div className="notices">
+          {status === "reconnecting" ? (
+            <p className="notice" role="status">
+              {t.connection.reconnecting}
+            </p>
+          ) : null}
+          {failure ? (
+            <div className="notice notice-failure" role="alert">
+              <TriangleAlert aria-hidden />
+              <p>{failure}</p>
+              <IconButton label={t.close} onClick={clearFailure}>
+                <X aria-hidden />
+              </IconButton>
+            </div>
+          ) : null}
+        </div>
+      </main>
+      <Panel />
+      <Editor />
+    </div>
+  );
+}

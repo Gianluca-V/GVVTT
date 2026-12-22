@@ -1,0 +1,205 @@
+import type {
+  Character,
+  CharacterSheet,
+  Condition,
+  Content,
+  NpcSheet,
+  Size,
+} from "@gvvtt/rules";
+import { createContent, createSrdPack, SPANISH_NAMES, squaresOf } from "@gvvtt/rules";
+import type { ActorRef, EntityOf, RollResult, Scene } from "@gvvtt/server";
+
+export type Entries = ReadonlyMap<string, unknown>;
+export type Position = { x: number; y: number; elevation: number };
+export type Health = "healthy" | "bloodied" | "down";
+
+/** Players get only the public part of the characters of others. */
+export type SeenCharacter = Pick<Character, "id" | "name" | "classes"> & Partial<Character>;
+export type SeenScene = Omit<Scene, "gmNotes" | "visible"> & Partial<Scene>;
+export type Journal = Omit<EntityOf<"journal">, "visibility"> &
+  Partial<Pick<EntityOf<"journal">, "visibility">>;
+export type Campaign = Pick<EntityOf<"campaign">, "id" | "name" | "synopsis"> &
+  Partial<EntityOf<"campaign">>;
+export type SeenPlayer = EntityOf<"player"> & { self?: boolean };
+export type Unavailable = { unavailable: true };
+
+export interface SeenToken {
+  id: string;
+  sceneId: string;
+  name: string;
+  size: Size;
+  position: Position;
+  image?: string;
+  color: string;
+  hidden: boolean;
+  /** Missing when it is only a marker, or when a player may not know who it is. */
+  actor?: ActorRef;
+  conditions: Condition[];
+  health?: Health;
+  /** Only the GM receives exact numbers. */
+  hp?: { current: number; max: number };
+}
+
+export interface SeenCombat {
+  id: string;
+  round: number;
+  entries: { tokenId: string; total: number }[];
+  /** `null` when somebody hidden is acting. */
+  currentTokenId: string | null;
+}
+
+export interface SeenRoll {
+  id: number;
+  at: string;
+  actorName: string;
+  targetName?: string;
+  secret?: boolean;
+  /** Missing when only the total is public. */
+  result?: RollResult;
+  kind?: RollResult["kind"];
+  total?: number;
+}
+
+export interface HistoryItem {
+  id: number;
+  at: string;
+  author: string;
+  label: string;
+  undoes: number | null;
+  undone: boolean;
+}
+
+export interface TrashItem {
+  kind: string;
+  id: string;
+  name: string;
+  deletedAt: string;
+}
+
+/** Everything of one kind, such as `character`. */
+export function listOf<T>(entries: Entries, kind: string): T[] {
+  const found: T[] = [];
+  for (const [key, value] of entries) if (key.startsWith(`${kind}:`)) found.push(value as T);
+  return found;
+}
+
+export const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+export const newestFirst = (a: { id: number }, b: { id: number }) => b.id - a.id;
+
+export function sheetOf(
+  entries: Entries,
+  { kind, id }: ActorRef,
+): CharacterSheet | NpcSheet | Unavailable | undefined {
+  return entries.get(`sheet:${kind}:${id}`) as CharacterSheet | NpcSheet | Unavailable | undefined;
+}
+
+export function isUsable<T extends object>(sheet: T | Unavailable | undefined): sheet is T {
+  return sheet !== undefined && !("unavailable" in sheet);
+}
+
+type RawToken = Omit<SeenToken, "conditions" | "hidden"> &
+  Partial<Pick<SeenToken, "conditions" | "hidden">> & { characterId?: string };
+
+export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
+  return listOf<RawToken>(entries, "token")
+    .filter((token) => token.sceneId === sceneId)
+    .map(({ characterId, ...token }) => {
+      const actor =
+        token.actor ?? (characterId ? { kind: "character" as const, id: characterId } : undefined);
+      const base = {
+        ...token,
+        hidden: token.hidden ?? false,
+        conditions: token.conditions ?? [],
+        ...(actor ? { actor } : {}),
+      };
+      // The view of the GM links the token to its sheet instead of repeating these facts.
+      const sheet = token.actor ? sheetOf(entries, token.actor) : undefined;
+      if (!isUsable(sheet)) return base;
+      const [current, max] = [sheet.currentHp, sheet.maxHp.total];
+      const health = current <= 0 ? "down" : current * 2 <= max ? "bloodied" : "healthy";
+      return { ...base, conditions: sheet.conditions, health, hp: { current, max } };
+    });
+}
+
+export function combatOf(entries: Entries, sceneId: string): SeenCombat | undefined {
+  const combat = entries.get(`combat:${sceneId}`) as (SeenCombat & { turn?: number }) | undefined;
+  if (!combat || combat.turn === undefined) return combat;
+  return { ...combat, currentTokenId: combat.entries[combat.turn]?.tokenId ?? null };
+}
+
+const SRD = createSrdPack(SPANISH_NAMES);
+const CUSTOM_KINDS = ["species", "class", "subclass", "background", "feat", "item", "spell"] as const;
+
+/**
+ * The manual plus the custom content that this person can see. Reading the manual is slow, so the
+ * result is kept until the custom content changes.
+ */
+export function createContentReader(): (entries: Entries) => Content {
+  let last: { custom: unknown[]; content: Content } | undefined;
+  return (entries) => {
+    const custom = CUSTOM_KINDS.flatMap((kind) => listOf<unknown>(entries, kind));
+    const same =
+      last?.custom.length === custom.length &&
+      last.custom.every((entity, index) => entity === custom[index]);
+    if (!last || !same) last = { custom, content: readContent(entries) };
+    return last.content;
+  };
+}
+
+function readContent(entries: Entries): Content {
+  try {
+    return createContent(SRD, {
+      species: listOf(entries, "species"),
+      classes: listOf(entries, "class"),
+      subclasses: listOf(entries, "subclass"),
+      backgrounds: listOf(entries, "background"),
+      feats: listOf(entries, "feat"),
+      items: listOf(entries, "item"),
+      spells: listOf(entries, "spell"),
+    });
+  } catch (error) {
+    // Custom content from another version must not leave the table without a page.
+    console.error("The custom content cannot be read", error);
+    return createContent(SRD);
+  }
+}
+
+interface Occupied {
+  size: Size;
+  position: { x: number; y: number };
+}
+
+/** The free space closest to a square, or the square itself when everything is taken. */
+export function freeSquare(
+  scene: { columns: number; rows: number },
+  tokens: readonly Occupied[],
+  wanted: { x: number; y: number },
+  size: Size,
+): { x: number; y: number } {
+  const side = squaresOf(size);
+  const [maxX, maxY] = [Math.max(0, scene.columns - side), Math.max(0, scene.rows - side)];
+  const start = {
+    x: Math.min(maxX, Math.max(0, wanted.x)),
+    y: Math.min(maxY, Math.max(0, wanted.y)),
+  };
+  const isFree = (x: number, y: number) =>
+    tokens.every((token) => {
+      const other = squaresOf(token.size);
+      const { position } = token;
+      return (
+        x + side <= position.x ||
+        position.x + other <= x ||
+        y + side <= position.y ||
+        position.y + other <= y
+      );
+    });
+  for (let ring = 0; ring <= Math.max(maxX, maxY); ring++) {
+    for (let y = start.y - ring; y <= start.y + ring; y++) {
+      for (let x = start.x - ring; x <= start.x + ring; x++) {
+        const onRing = Math.max(Math.abs(x - start.x), Math.abs(y - start.y)) === ring;
+        if (onRing && x >= 0 && y >= 0 && x <= maxX && y <= maxY && isFree(x, y)) return { x, y };
+      }
+    }
+  }
+  return start;
+}

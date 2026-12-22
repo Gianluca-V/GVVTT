@@ -1,0 +1,125 @@
+import type { Character, CharacterSheet, InventoryEntry } from "@gvvtt/rules";
+import { Trash2 } from "lucide-react";
+import { t } from "../i18n";
+import { byName } from "../table/model";
+import { useTable } from "../table/session";
+import { Adder, CheckField, IconButton } from "../ui/controls";
+import { newId } from "../ui/ids";
+import { Section, useActorPatch } from "./parts";
+
+const COINS = ["pp", "gp", "ep", "sp", "cp"] as const;
+
+export function Inventory({
+  character,
+  sheet,
+}: {
+  character: Character;
+  sheet: CharacterSheet;
+}) {
+  const { content } = useTable();
+  const patch = useActorPatch({ kind: "character", id: character.id });
+  const { inventory, currency } = character;
+  const change = (id: string, next: Partial<InventoryEntry>) =>
+    patch({
+      inventory: inventory.map((entry) => (entry.id === id ? { ...entry, ...next } : entry)),
+    });
+  const items = [...content.items.values()].sort(byName);
+
+  return (
+    <Section
+      title={t.sheet.inventory}
+      extra={t.sheet.weight(Math.round(sheet.carriedWeight), sheet.carryingCapacity)}
+    >
+      {inventory.length ? (
+        <ul className="inventory">
+          {inventory.map(({ id, itemId, quantity, equipped, attuned }) => {
+            const item = content.items.get(itemId);
+            const name = item?.name ?? itemId;
+            return (
+              <li key={id}>
+                <NumberCell
+                  label={`${t.sheet.quantity}: ${name}`}
+                  value={quantity}
+                  onSave={(next) => change(id, { quantity: next })}
+                />
+                <span className="inventory-name">{name}</span>
+                <IconButton
+                  label={`${t.remove} ${name}`}
+                  onClick={() => patch({ inventory: inventory.filter((entry) => entry.id !== id) })}
+                >
+                  <Trash2 aria-hidden />
+                </IconButton>
+                {item?.weapon || item?.armor || item?.effects.length || item?.attunement ? (
+                  <div className="check-row">
+                    <CheckField
+                      label={t.sheet.equipped}
+                      checked={equipped}
+                      onChange={(on) => change(id, { equipped: on })}
+                    />
+                    {item.attunement ? (
+                      <CheckField
+                        label={t.sheet.attuned}
+                        checked={attuned}
+                        onChange={(on) => change(id, { attuned: on })}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="empty">{t.sheet.inventoryEmpty}</p>
+      )}
+      {sheet.attunedItems ? <p className="facts">{t.sheet.attunement(sheet.attunedItems)}</p> : null}
+      <Adder
+        label={t.sheet.addItem}
+        choices={items.map(({ id, name }) => [id, name] as const)}
+        onAdd={(itemId) =>
+          patch({ inventory: [...inventory, { id: newId(itemId), itemId, quantity: 1 }] })
+        }
+      />
+      <div className="coins">
+        {COINS.map((coin) => (
+          <label key={coin}>
+            {t.sheet.currency[coin]}
+            <NumberCell
+              label={t.sheet.currency[coin]}
+              value={currency[coin]}
+              onSave={(next) => patch({ currency: { ...currency, [coin]: next } })}
+            />
+          </label>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+/** Saves when leaving the cell, so that each digit is not a separate change in the history. */
+function NumberCell({
+  label,
+  value,
+  onSave,
+}: {
+  label: string;
+  value: number;
+  onSave(value: number): void;
+}) {
+  return (
+    <input
+      key={value}
+      className="cell"
+      type="number"
+      min={0}
+      aria-label={label}
+      defaultValue={value}
+      onBlur={({ target }) => {
+        const next = Math.trunc(target.valueAsNumber);
+        if (Number.isNaN(next) || next < 0) target.value = String(value);
+        else if (next !== value) onSave(next);
+      }}
+      onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+    />
+  );
+}

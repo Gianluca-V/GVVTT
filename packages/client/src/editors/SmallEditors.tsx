@@ -1,0 +1,414 @@
+import type { Item } from "@gvvtt/rules";
+import type { EntityOf } from "@gvvtt/server";
+import { t } from "../i18n";
+import type { SeenScene } from "../table/model";
+import { useTable } from "../table/session";
+import {
+  AreaField,
+  Button,
+  CheckField,
+  choicesOf,
+  ImageField,
+  NumberField,
+  SelectField,
+  TextField,
+  ToggleSet,
+} from "../ui/controls";
+import { useDraft } from "../ui/draft";
+import { type EditorProps, EntityForm } from "./EntityForm";
+
+export function CampaignEditor({ id, saved }: EditorProps<EntityOf<"campaign">>) {
+  const { draft, set, changes } = useDraft(saved);
+  return (
+    <EntityForm kind="campaign" id={id} title={t.journal.campaign} changes={changes}>
+      <TextField
+        label={t.name}
+        value={draft.name}
+        onChange={(name) => set({ name })}
+        maxLength={120}
+        required
+      />
+      <AreaField
+        label={t.journal.synopsis}
+        value={draft.synopsis}
+        onChange={(synopsis) => set({ synopsis })}
+      />
+      <AreaField
+        label={t.journal.story}
+        value={draft.story}
+        onChange={(story) => set({ story })}
+        rows={10}
+      />
+      <AreaField
+        label={t.journal.gmNotes}
+        value={draft.gmNotes}
+        onChange={(gmNotes) => set({ gmNotes })}
+      />
+    </EntityForm>
+  );
+}
+
+export function JournalEditor({ id, saved }: EditorProps<EntityOf<"journal">>) {
+  const { draft, set, changes } = useDraft(saved);
+  return (
+    <EntityForm
+      kind="journal"
+      id={id}
+      title={id ? t.journal.entry : t.journal.newEntry}
+      changes={changes}
+    >
+      <TextField
+        label={t.journal.entryTitle}
+        value={draft.title}
+        onChange={(title) => set({ title })}
+        maxLength={120}
+        required
+      />
+      <AreaField
+        label={t.journal.text}
+        value={draft.content}
+        onChange={(content) => set({ content })}
+        rows={14}
+      />
+      <CheckField
+        label={t.journal.shared}
+        checked={draft.visibility === "players"}
+        onChange={(shared) => set({ visibility: shared ? "players" : "gm" })}
+      />
+    </EntityForm>
+  );
+}
+
+export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
+  const { openScene, run } = useTable();
+  const { draft, set, changes } = useDraft<SeenScene>({ columns: 30, rows: 20, ...saved });
+  const { columns, rows } = draft;
+  const coverAll = (revealed: boolean) =>
+    id && columns && rows
+      ? run({
+          type: "fog.set",
+          sceneId: id,
+          area: { x: 0, y: 0, width: columns, height: rows },
+          revealed,
+        })
+      : undefined;
+  return (
+    <EntityForm
+      kind="scene"
+      id={id}
+      title={id ? t.scene.title : t.scene.newTitle}
+      changes={changes}
+      onCreated={openScene}
+    >
+      <TextField
+        label={t.name}
+        value={draft.name}
+        onChange={(name) => set({ name })}
+        maxLength={120}
+        required
+      />
+      <ImageField
+        label={t.scene.map}
+        assetId={draft.map2d?.assetId}
+        onChange={(assetId, size) =>
+          set({
+            map2d: assetId ? { assetId } : undefined,
+            // The squares keep the shape of the image, so that it is never stretched.
+            ...(size && columns
+              ? {
+                  rows: Math.min(200, Math.max(1, Math.round((columns * size.height) / size.width))),
+                }
+              : {}),
+          })
+        }
+      />
+      <div className="fields">
+        <NumberField
+          label={t.scene.columns}
+          value={columns}
+          onChange={(next) => set({ columns: next })}
+          min={1}
+          max={200}
+          required
+          hint={t.scene.gridHint}
+        />
+        <NumberField
+          label={t.scene.rows}
+          value={rows}
+          onChange={(next) => set({ rows: next })}
+          min={1}
+          max={200}
+          required
+        />
+      </div>
+      <CheckField
+        label={t.scene.visible}
+        checked={draft.visible ?? false}
+        onChange={(visible) => set({ visible })}
+      />
+      <CheckField
+        label={t.scene.fog}
+        checked={draft.fog ?? false}
+        onChange={(fog) => set({ fog })}
+      />
+      {id && saved.fog ? (
+        <div className="button-row">
+          <Button onClick={() => coverAll(true)}>{t.scene.revealAll}</Button>
+          <Button onClick={() => coverAll(false)}>{t.scene.coverAll}</Button>
+        </div>
+      ) : null}
+      <AreaField
+        label={t.description}
+        value={draft.description}
+        onChange={(description) => set({ description })}
+      />
+      <AreaField
+        label={t.scene.gmNotes}
+        value={draft.gmNotes}
+        onChange={(gmNotes) => set({ gmNotes })}
+      />
+    </EntityForm>
+  );
+}
+
+export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
+  const { draft, set, changes } = useDraft(saved);
+  return (
+    <EntityForm kind="token" id={id} title={t.token.title} changes={changes} narrow>
+      <TextField
+        label={t.token.publicName}
+        value={draft.name}
+        onChange={(name) => set({ name })}
+        maxLength={120}
+        required
+      />
+      <div className="fields">
+        <SelectField
+          label={t.token.size}
+          value={draft.size}
+          onChange={(size) => set({ size })}
+          choices={choicesOf(t.sizes)}
+          required
+        />
+        <NumberField
+          label={t.token.elevation}
+          value={draft.position?.elevation}
+          onChange={(elevation) =>
+            draft.position && set({ position: { ...draft.position, elevation: elevation ?? 0 } })
+          }
+          min={-1000}
+          max={1000}
+        />
+        <label className="field">
+          {t.token.color}
+          <input
+            type="color"
+            value={draft.color ?? "#888888"}
+            onChange={({ target }) => set({ color: target.value })}
+          />
+        </label>
+      </div>
+      <ImageField
+        label={t.token.image}
+        assetId={draft.image}
+        onChange={(image) => set({ image })}
+      />
+      <CheckField
+        label={t.token.hidden}
+        checked={draft.hidden ?? false}
+        onChange={(hidden) => set({ hidden })}
+      />
+    </EntityForm>
+  );
+}
+
+const WEAPON_CATEGORIES = [
+  ["simple", t.item.simple],
+  ["martial", t.item.martial],
+] as const;
+const DELIVERIES = [
+  ["melee", t.npc.melee],
+  ["ranged", t.npc.ranged],
+] as const;
+
+export function ItemEditor({ id, saved }: EditorProps<Item>) {
+  const { draft, set, changes } = useDraft<Item>({ kind: "gear", ...saved });
+  const { weapon, armor } = draft;
+  const setWeapon = (change: Partial<NonNullable<Item["weapon"]>>) =>
+    weapon && set({ weapon: { ...weapon, ...change } });
+  const setArmor = (change: Partial<NonNullable<Item["armor"]>>) =>
+    armor && set({ armor: { ...armor, ...change } });
+
+  const setKind = (kind: Item["kind"] | undefined) =>
+    set({
+      kind,
+      weapon:
+        kind === "weapon"
+          ? (weapon ?? {
+              category: "simple",
+              type: "melee",
+              damage: "1d6",
+              damageType: "slashing",
+              properties: [],
+              magicBonus: 0,
+              extraDamage: [],
+            })
+          : undefined,
+      armor:
+        kind === "armor"
+          ? (armor ?? { category: "light", ac: 11, stealthDisadvantage: false, magicBonus: 0 })
+          : undefined,
+    });
+
+  return (
+    <EntityForm
+      kind="item"
+      id={id}
+      title={id ? t.item.title : t.item.newTitle}
+      changes={changes}
+    >
+      <TextField
+        label={t.name}
+        value={draft.name}
+        onChange={(name) => set({ name })}
+        maxLength={120}
+        required
+      />
+      <div className="fields">
+        <SelectField
+          label={t.item.kind}
+          value={draft.kind}
+          onChange={setKind}
+          choices={choicesOf(t.item.kinds)}
+          required
+        />
+        <NumberField
+          label={t.item.weight}
+          value={draft.weight}
+          onChange={(weight) => set({ weight })}
+          min={0}
+          step="any"
+        />
+        <NumberField
+          label={t.item.cost}
+          value={draft.cost}
+          onChange={(cost) => set({ cost })}
+          min={0}
+          step="any"
+        />
+      </div>
+      {weapon ? (
+        <>
+          <div className="fields">
+            <SelectField
+              label={t.item.category}
+              value={weapon.category}
+              onChange={(category) => category && setWeapon({ category })}
+              choices={WEAPON_CATEGORIES}
+            />
+            <SelectField
+              label={t.npc.delivery}
+              value={weapon.type}
+              onChange={(type) => type && setWeapon({ type })}
+              choices={DELIVERIES}
+            />
+            <TextField
+              label={t.item.damage}
+              value={weapon.damage}
+              onChange={(damage) => setWeapon({ damage: damage ?? "" })}
+              placeholder="1d8"
+              required
+            />
+            <SelectField
+              label={t.npc.damageType}
+              value={weapon.damageType}
+              onChange={(damageType) => damageType && setWeapon({ damageType })}
+              choices={choicesOf(t.damageTypes)}
+            />
+            <TextField
+              label={t.item.versatile}
+              value={weapon.versatileDamage}
+              onChange={(damage) => {
+                const { versatileDamage: _, ...rest } = weapon;
+                set({ weapon: damage ? { ...rest, versatileDamage: damage } : rest });
+              }}
+            />
+            <NumberField
+              label={t.item.magicBonus}
+              value={weapon.magicBonus}
+              onChange={(magicBonus) => setWeapon({ magicBonus: magicBonus ?? 0 })}
+              min={0}
+              max={10}
+            />
+            <NumberField
+              label={t.npc.normalRange}
+              value={weapon.range?.normal}
+              onChange={(normal) => {
+                const { range, ...rest } = weapon;
+                set({
+                  weapon: normal
+                    ? { ...rest, range: { normal, long: Math.max(normal, range?.long ?? normal) } }
+                    : rest,
+                });
+              }}
+              min={5}
+              step={5}
+            />
+            {weapon.range ? (
+              <NumberField
+                label={t.npc.longRange}
+                value={weapon.range.long}
+                onChange={(long) =>
+                  weapon.range &&
+                  setWeapon({ range: { ...weapon.range, long: long ?? weapon.range.normal } })
+                }
+                min={5}
+                step={5}
+              />
+            ) : null}
+          </div>
+          <ToggleSet
+            label={t.item.properties}
+            choices={choicesOf(t.properties)}
+            chosen={weapon.properties}
+            onChange={(properties) => setWeapon({ properties })}
+          />
+        </>
+      ) : null}
+      {armor ? (
+        <div className="fields">
+          <SelectField
+            label={t.item.category}
+            value={armor.category}
+            onChange={(category) => category && setArmor({ category })}
+            choices={choicesOf(t.item.armorCategory)}
+          />
+          <NumberField
+            label={t.item.armorAc}
+            value={armor.ac}
+            onChange={(ac) => setArmor({ ac: ac ?? 0 })}
+            min={0}
+            max={30}
+          />
+          <NumberField
+            label={t.item.magicBonus}
+            value={armor.magicBonus}
+            onChange={(magicBonus) => setArmor({ magicBonus: magicBonus ?? 0 })}
+            min={0}
+            max={10}
+          />
+        </div>
+      ) : null}
+      <CheckField
+        label={t.item.attunement}
+        checked={draft.attunement ?? false}
+        onChange={(attunement) => set({ attunement })}
+      />
+      <AreaField
+        label={t.description}
+        value={draft.description}
+        onChange={(description) => set({ description })}
+      />
+    </EntityForm>
+  );
+}

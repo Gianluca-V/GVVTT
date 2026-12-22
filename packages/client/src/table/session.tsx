@@ -1,0 +1,229 @@
+import type { Content } from "@gvvtt/rules";
+import type { ActorRef, Command, EditableKind } from "@gvvtt/server";
+import {
+  createContext,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { failureText, t } from "../i18n";
+import { CommandFailure, type LiveConnection, type Snapshot } from "../live/connection";
+import { buildRoll, PLAIN_OPTIONS, type RollOptions, type RollRequest } from "../rolls/request";
+import {
+  byName,
+  createContentReader,
+  type Entries,
+  listOf,
+  type SeenPlayer,
+  type SeenScene,
+  type SeenToken,
+  tokensOf,
+} from "./model";
+
+export type Tab = "sheet" | "rolls" | "journal" | "prepare";
+
+/** The form that is open. Without an id it creates something new. */
+export interface Editing {
+  kind: Extract<EditableKind, "campaign" | "character" | "item" | "journal" | "npc" | "scene" | "token">;
+  id?: string | undefined;
+}
+
+export interface TableSession {
+  status: Snapshot["status"];
+  isGm: boolean;
+  entries: Entries;
+  content: Content;
+
+  scenes: SeenScene[];
+  scene: SeenScene | undefined;
+  openScene(id: string): void;
+  tokens: SeenToken[];
+  selected: SeenToken | undefined;
+  select(id: string | undefined): void;
+  target: SeenToken | undefined;
+  aim(id: string | undefined): void;
+  /** Characters that this person controls. The GM controls everything. */
+  controls(actor: ActorRef | undefined): boolean;
+  ownCharacters: string[];
+
+  actor: ActorRef | undefined;
+  openSheet(actor: ActorRef): void;
+  tab: Tab;
+  setTab(tab: Tab): void;
+  editing: Editing | undefined;
+  edit(editing: Editing | undefined): void;
+
+  rollOptions: RollOptions;
+  setRollOptions(change: Partial<RollOptions>): void;
+  roll(request: RollRequest): Promise<boolean>;
+
+  /** Resolves to undefined after telling the person what went wrong. */
+  run<Result = unknown>(command: Command): Promise<Result | undefined>;
+  upload(file: File): Promise<string | undefined>;
+  failure: string | undefined;
+  clearFailure(): void;
+  /** The square in the middle of the map, where new tokens appear. */
+  center: RefObject<{ x: number; y: number }>;
+}
+
+const SessionContext = createContext<TableSession | undefined>(undefined);
+
+export function useTable(): TableSession {
+  const session = useContext(SessionContext);
+  if (!session) throw new Error("useTable needs a TableProvider");
+  return session;
+}
+
+export function TableProvider({
+  connection,
+  accessKey,
+  children,
+}: {
+  connection: LiveConnection;
+  accessKey: string;
+  children: ReactNode;
+}) {
+  const { status, role, entries } = useSyncExternalStore(
+    connection.subscribe,
+    connection.getSnapshot,
+  );
+  const isGm = role === "gm";
+  const [readContent] = useState(createContentReader);
+  const content = readContent(entries);
+
+  const [sceneId, setSceneId] = useState<string>();
+  const [selectedId, setSelectedId] = useState<string>();
+  const [targetId, setTargetId] = useState<string>();
+  const [openActor, setOpenActor] = useState<ActorRef>();
+  const [tab, setTab] = useState<Tab>("sheet");
+  const [editing, setEditing] = useState<Editing>();
+  const [rollOptions, setOptions] = useState(PLAIN_OPTIONS);
+  const [failure, setFailure] = useState<string>();
+  const center = useRef({ x: 0, y: 0 });
+
+  const scenes = useMemo(() => listOf<SeenScene>(entries, "scene").sort(byName), [entries]);
+  const ownCharacters = useMemo(
+    () => listOf<SeenPlayer>(entries, "player").find(({ self }) => self)?.characterIds ?? [],
+    [entries],
+  );
+  const scene =
+    scenes.find(({ id }) => id === sceneId) ??
+    // Players land where their character is; the GM, where the players are looking.
+    scenes.find(({ id }) =>
+      tokensOf(entries, id).some(({ actor }) => actor && ownCharacters.includes(actor.id)),
+    ) ??
+    scenes.find(({ visible }) => visible) ??
+    scenes[0];
+  const tokens = useMemo(() => (scene ? tokensOf(entries, scene.id) : []), [entries, scene]);
+  const selected = tokens.find(({ id }) => id === selectedId);
+  const target = tokens.find(({ id }) => id === targetId);
+
+  const controls = (ref: ActorRef | undefined) =>
+    isGm || (ref?.kind === "character" && ownCharacters.includes(ref.id));
+  const wanted = openActor && entries.has(`${openActor.kind}:${openActor.id}`) ? openActor : undefined;
+  const firstOwn = ownCharacters.find((id) => entries.has(`character:${id}`));
+  const actor = wanted ?? (firstOwn ? { kind: "character" as const, id: firstOwn } : undefined);
+
+  const run = useCallback(
+    async <Result,>(command: Command): Promise<Result | undefined> => {
+      try {
+        const result = await connection.execute(command);
+        setFailure(undefined);
+        return (result ?? {}) as Result;
+      } catch (error) {
+        const { code, message } =
+          error instanceof CommandFailure ? error : { code: "internal", message: String(error) };
+        setFailure(failureText(code, message));
+        return undefined;
+      }
+    },
+    [connection],
+  );
+
+  const upload = useCallback(
+    async (file: File): Promise<string | undefined> => {
+      try {
+        const response = await fetch("/assets", {
+          method: "POST",
+          body: file,
+          headers: { authorization: `Bearer ${accessKey}` },
+        });
+        if (response.ok) return ((await response.json()) as { assetId: string }).assetId;
+        const reason = { 413: "upload-size", 415: "upload-type" }[response.status] ?? "upload";
+        setFailure(failureText(reason, ""));
+      } catch {
+        setFailure(t.failures.upload);
+      }
+      return undefined;
+    },
+    [accessKey],
+  );
+
+  const roll = async (request: RollRequest): Promise<boolean> => {
+    const isActor = ({ actor: other }: SeenToken) =>
+      other?.kind === request.actor.kind && other.id === request.actor.id;
+    const token = selected && isActor(selected) ? selected : tokens.find(isActor);
+    const result = await run(
+      buildRoll(request, {
+        options: rollOptions,
+        tokenId: token?.id,
+        targetTokenId: target?.id,
+      }),
+    );
+    if (!result) return false;
+    // Features such as Sneak Attack stay chosen from the attack until its damage.
+    const keepFeatures = request.type === "roll.attack";
+    setOptions(({ secret, activate }) => ({
+      ...PLAIN_OPTIONS,
+      secret,
+      activate: keepFeatures ? activate : [],
+    }));
+    return true;
+  };
+
+  useEffect(() => {
+    const name = (entries.get("campaign:main") as { name?: string } | undefined)?.name;
+    document.title = name ?? t.welcome.title;
+  }, [entries]);
+
+  const session: TableSession = {
+    status,
+    isGm,
+    entries,
+    content,
+    scenes,
+    scene,
+    openScene: setSceneId,
+    tokens,
+    selected,
+    select: setSelectedId,
+    target,
+    aim: setTargetId,
+    controls,
+    ownCharacters,
+    actor,
+    openSheet: (ref) => {
+      setOpenActor(ref);
+      setTab("sheet");
+    },
+    tab,
+    setTab,
+    editing,
+    edit: setEditing,
+    rollOptions,
+    setRollOptions: (change) => setOptions((current) => ({ ...current, ...change })),
+    roll,
+    run,
+    upload,
+    failure,
+    clearFailure: () => setFailure(undefined),
+    center,
+  };
+  return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
+}

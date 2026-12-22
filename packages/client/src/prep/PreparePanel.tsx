@@ -1,0 +1,331 @@
+import type { Item } from "@gvvtt/rules";
+import type { ActorRef, EditableKind } from "@gvvtt/server";
+import { Copy, Eye, EyeOff, MapPin, Pencil, RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { t } from "../i18n";
+import { Section } from "../sheet/parts";
+import { linkFor } from "../table/link";
+import {
+  byName,
+  type HistoryItem,
+  isUsable,
+  listOf,
+  newestFirst,
+  type SeenPlayer,
+  sheetOf,
+  type TrashItem,
+} from "../table/model";
+import { useTable } from "../table/session";
+import { Button, IconButton, TextField, ToggleSet } from "../ui/controls";
+import { describeChange, latestUndoable } from "./history";
+import { placeCommand } from "./place";
+
+interface Named {
+  id: string;
+  name: string;
+}
+
+export function PreparePanel() {
+  return (
+    <div className="prepare">
+      <Scenes />
+      <Actors kind="character" />
+      <Actors kind="npc" />
+      <Players />
+      <Items />
+      <History />
+      <Trash />
+    </div>
+  );
+}
+
+function Scenes() {
+  const { scenes, scene, openScene, edit, run } = useTable();
+  return (
+    <Section title={t.prepare.scenes}>
+      {scenes.length ? (
+        <ul className="rows">
+          {scenes.map(({ id, name, visible }) => (
+            <li key={id} className={visible ? "" : "row-hidden"}>
+              <button
+                type="button"
+                className="row-name"
+                aria-pressed={scene?.id === id}
+                onClick={() => openScene(id)}
+              >
+                {name}
+              </button>
+              <IconButton
+                kind="gm"
+                label={`${visible ? t.prepare.hide : t.prepare.show}: ${name}`}
+                aria-pressed={!visible}
+                onClick={() =>
+                  run({ type: "entity.update", kind: "scene", id, patch: { visible: !visible } })
+                }
+              >
+                {visible ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
+              </IconButton>
+              <IconButton label={`${t.edit}: ${name}`} onClick={() => edit({ kind: "scene", id })}>
+                <Pencil aria-hidden />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="empty">{t.prepare.noScenes}</p>
+      )}
+      <Button onClick={() => edit({ kind: "scene" })}>{t.prepare.newScene}</Button>
+    </Section>
+  );
+}
+
+function Actors({ kind }: { kind: ActorRef["kind"] }) {
+  const { entries, scene, tokens, openSheet, edit, run, center, select } = useTable();
+  const actors = listOf<Named>(entries, kind).sort(byName);
+  const isNpc = kind === "npc";
+
+  const place = async (id: string) => {
+    if (!scene) return;
+    const sheet = sheetOf(entries, { kind, id });
+    const size = isUsable(sheet) ? sheet.size : "medium";
+    const command = placeCommand(entries, scene, tokens, { kind, id }, center.current, size);
+    const result = await run<{ id: string } | { id: string }[]>(command);
+    const created = Array.isArray(result) ? result.at(-1) : result;
+    if (created) select(created.id);
+  };
+
+  return (
+    <Section title={isNpc ? t.prepare.npcs : t.prepare.characters}>
+      {actors.length ? (
+        <ul className="rows">
+          {actors.map(({ id, name }) => (
+            <li key={id}>
+              <button type="button" className="row-name" onClick={() => openSheet({ kind, id })}>
+                {name}
+              </button>
+              <IconButton
+                label={`${t.prepare.place}: ${name}`}
+                disabled={!scene}
+                onClick={() => place(id)}
+              >
+                <MapPin aria-hidden />
+              </IconButton>
+              <IconButton label={`${t.edit}: ${name}`} onClick={() => edit({ kind, id })}>
+                <Pencil aria-hidden />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="empty">{isNpc ? t.prepare.noNpcs : t.prepare.noCharacters}</p>
+      )}
+      <Button onClick={() => edit({ kind })}>
+        {isNpc ? t.prepare.newNpc : t.sheet.newCharacter}
+      </Button>
+    </Section>
+  );
+}
+
+function Players() {
+  const { entries, run } = useTable();
+  const [name, setName] = useState<string>();
+  const [link, setLink] = useState<{ name: string; url: string }>();
+  const players = listOf<SeenPlayer>(entries, "player").sort(byName);
+  const characters = listOf<Named>(entries, "character").sort(byName);
+
+  return (
+    <Section title={t.prepare.players}>
+      {link ? <Invitation key={link.url} {...link} /> : null}
+      {players.length ? (
+        <ul className="players">
+          {players.map((player) => (
+            <li key={player.id}>
+              <details className="entry">
+                <summary>{player.name}</summary>
+                {characters.length ? (
+                  <ToggleSet
+                    label={t.prepare.controls}
+                    choices={characters.map(({ id, name: text }) => [id, text] as const)}
+                    chosen={player.characterIds}
+                    onChange={(characterIds) =>
+                      run({ type: "player.update", playerId: player.id, patch: { characterIds } })
+                    }
+                  />
+                ) : null}
+                <div className="button-row">
+                  <Button
+                    onClick={async () => {
+                      const result = await run<{ key: string }>({
+                        type: "player.new-key",
+                        playerId: player.id,
+                      });
+                      if (result) setLink({ name: player.name, url: linkFor(result.key) });
+                    }}
+                  >
+                    {t.prepare.newLink}
+                  </Button>
+                  <Button
+                    kind="gm"
+                    onClick={() => run({ type: "player.remove", playerId: player.id })}
+                  >
+                    {t.prepare.removePlayer}
+                  </Button>
+                </div>
+              </details>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="empty">{t.prepare.noPlayers}</p>
+      )}
+      <form
+        className="inline-form"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!name) return;
+          const result = await run<{ key: string }>({ type: "player.invite", name });
+          if (!result) return;
+          setLink({ name, url: linkFor(result.key) });
+          setName(undefined);
+        }}
+      >
+        <TextField label={t.prepare.playerName} value={name} onChange={setName} maxLength={120} />
+        <Button type="submit" kind="primary" disabled={!name?.trim()}>
+          {t.prepare.invite}
+        </Button>
+      </form>
+    </Section>
+  );
+}
+
+const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function Invitation({ name, url }: { name: string; url: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="invitation">
+      <TextField
+        label={t.prepare.link(name)}
+        value={url}
+        onChange={() => undefined}
+        hint={t.prepare.linkHint}
+      />
+      {LOCAL.has(location.hostname) ? <p className="warning">{t.prepare.localLink}</p> : null}
+      <Button
+        onClick={async () => {
+          await navigator.clipboard.writeText(url).then(
+            () => setCopied(true),
+            () => setCopied(false),
+          );
+        }}
+      >
+        <Copy aria-hidden />
+        {copied ? t.prepare.copied : t.prepare.copy}
+      </Button>
+    </div>
+  );
+}
+
+function Items() {
+  const { entries, edit } = useTable();
+  const items = listOf<Item>(entries, "item").sort(byName);
+  return (
+    <Section title={t.prepare.items} closed>
+      {items.length ? (
+        <ul className="rows">
+          {items.map(({ id, name }) => (
+            <li key={id}>
+              <button
+                type="button"
+                className="row-name"
+                onClick={() => edit({ kind: "item", id })}
+              >
+                {name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="empty">{t.prepare.noItems}</p>
+      )}
+      <Button onClick={() => edit({ kind: "item" })}>{t.prepare.newItem}</Button>
+    </Section>
+  );
+}
+
+const TIME = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit" });
+
+function History() {
+  const { entries, run } = useTable();
+  const items = listOf<HistoryItem>(entries, "history").sort(newestFirst);
+  const latest = latestUndoable(entries);
+  return (
+    <Section title={t.prepare.history} closed>
+      {items.length ? (
+        <>
+          <Button
+            kind="gm"
+            disabled={!latest}
+            onClick={() => latest && run({ type: "history.undo", changeId: latest.id })}
+          >
+            <RotateCcw aria-hidden />
+            {t.prepare.undo}
+          </Button>
+          <ol className="history">
+            {items.map((item) => (
+              <li key={item.id} className={item.undone ? "history-void" : ""}>
+                <span className="history-text">{describeChange(item, entries)}</span>
+                <small>
+                  {item.author} · {TIME.format(new Date(item.at))}
+                </small>
+                {item.undone ? (
+                  <b className="stamp">{t.prepare.undone}</b>
+                ) : item.undoes === null ? (
+                  <IconButton
+                    label={`${t.prepare.undoThis}: ${describeChange(item, entries)}`}
+                    onClick={() => run({ type: "history.undo", changeId: item.id })}
+                  >
+                    <RotateCcw aria-hidden />
+                  </IconButton>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : (
+        <p className="empty">{t.prepare.noHistory}</p>
+      )}
+    </Section>
+  );
+}
+
+function Trash() {
+  const { entries, run } = useTable();
+  const items = listOf<TrashItem>(entries, "trash").sort((a, b) =>
+    b.deletedAt.localeCompare(a.deletedAt),
+  );
+  return (
+    <Section title={t.prepare.trash} closed>
+      {items.length ? (
+        <ul className="rows">
+          {items.map(({ kind, id, name }) => (
+            <li key={`${kind}:${id}`}>
+              <span className="row-name">
+                {name} <small>{t.kinds[kind]}</small>
+              </span>
+              <Button
+                onClick={() =>
+                  run({ type: "entity.restore", kind: kind as EditableKind, id })
+                }
+              >
+                {t.prepare.restore}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="empty">{t.prepare.noTrash}</p>
+      )}
+    </Section>
+  );
+}

@@ -1,0 +1,112 @@
+import { npcActionDamage, npcAttack, type Npc, type NpcSheet } from "@gvvtt/rules";
+import type { ActorRef } from "@gvvtt/server";
+import { t } from "../i18n";
+import { explainStat } from "../rolls/explain";
+import { useTable } from "../table/session";
+import { assetUrl } from "../ui/controls";
+import {
+  Abilities,
+  AttackCard,
+  Conditions,
+  damageText,
+  HitPoints,
+  Section,
+  SheetHead,
+  Skills,
+  Vitals,
+} from "./parts";
+
+export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) {
+  const { entries, edit, roll } = useTable();
+  const npc = entries.get(`npc:${actor.id}`) as Npc;
+  const facts = [
+    t.sizes[npc.size],
+    npc.creatureType,
+    npc.alignment,
+    t.sheet.challenge(challengeText(npc.challengeRating)),
+  ];
+
+  return (
+    <div className="sheet sheet-gm">
+      <SheetHead
+        name={npc.name}
+        lines={[facts.filter(Boolean).join(" · ")]}
+        portrait={npc.portrait && assetUrl(npc.portrait)}
+        onEdit={() => edit({ kind: "npc", id: npc.id })}
+      />
+      <HitPoints actor={actor} sheet={sheet} />
+      <Vitals actor={actor} sheet={sheet} />
+      {sheet.actions.length ? (
+        <Section title={t.sheet.actions}>
+          {sheet.actions.map((action) => {
+            const { id, name, description, kind, attack, save } = action;
+            const spec = { kind: "action", actionId: id } as const;
+            return (
+              <AttackCard
+                key={id}
+                name={name}
+                facts={[
+                  ...(kind === "action" ? [] : [t.sheet.actionKinds[kind]]),
+                  ...(attack
+                    ? [
+                        attack.type === "ranged" && attack.range
+                          ? t.sheet.range(attack.range.normal, attack.range.long)
+                          : t.sheet.reach(attack.reach),
+                      ]
+                    : []),
+                  ...(save ? [t.sheet.dc(save.dc, t.abilities[save.ability])] : []),
+                ]}
+                damage={attack || save ? damageText(npcActionDamage(sheet, id)) : ""}
+                {...(attack
+                  ? {
+                      toHit: explainStat(npcAttack(sheet, id).toHit),
+                      onAttack: () => roll({ type: "roll.attack", actor, attack: spec }),
+                    }
+                  : {})}
+                onDamage={(critical) => roll({ type: "roll.damage", actor, attack: spec, critical })}
+              >
+                {description ? <p className="prose">{description}</p> : null}
+              </AttackCard>
+            );
+          })}
+        </Section>
+      ) : null}
+      <Conditions actor={actor} conditions={npc.conditions} exhaustion={npc.exhaustion} />
+      {sheet.traits.length ? (
+        <Section title={t.sheet.traits}>
+          {sheet.traits.map(({ id, name, description }) => (
+            <article key={id} className="feature">
+              <h4>{name}</h4>
+              <p className="prose">{description}</p>
+            </article>
+          ))}
+        </Section>
+      ) : null}
+      <Abilities actor={actor} sheet={sheet} />
+      <Skills actor={actor} sheet={sheet} />
+      {npc.description || npc.backstory || npc.gmNotes ? (
+        <Section title={t.sheet.story} closed>
+          {(
+            [
+              [t.npc.publicText, npc.description],
+              [t.npc.backstory, npc.backstory],
+              [t.npc.gmNotes, npc.gmNotes],
+            ] as const
+          ).map(([label, text]) =>
+            text ? (
+              <article key={label} className="feature">
+                <h4>{label}</h4>
+                <p className="prose">{text}</p>
+              </article>
+            ) : null,
+          )}
+        </Section>
+      ) : null}
+    </div>
+  );
+}
+
+/** Creatures below 1 use fractions, as in the manual. */
+export function challengeText(rating: number): string {
+  return { 0.125: "1/8", 0.25: "1/4", 0.5: "1/2" }[rating] ?? String(rating);
+}

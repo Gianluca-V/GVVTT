@@ -1,0 +1,313 @@
+import {
+  type Character,
+  type CharacterSheet,
+  isFormula,
+  unarmedAttack,
+  weaponAttack,
+} from "@gvvtt/rules";
+import type { ActorRef, AttackSpec } from "@gvvtt/server";
+import { useState } from "react";
+import { t } from "../i18n";
+import { explainStat, signed } from "../rolls/explain";
+import { useTable } from "../table/session";
+import { assetUrl, Button, CheckField } from "../ui/controls";
+import { Inventory } from "./Inventory";
+import {
+  Abilities,
+  AttackCard,
+  Conditions,
+  damageText,
+  HitPoints,
+  Section,
+  SheetHead,
+  Skills,
+  StatRow,
+  Tally,
+  useActorPatch,
+  Vitals,
+} from "./parts";
+import { restPatch } from "./rest";
+import { Spells } from "./Spells";
+
+export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: CharacterSheet }) {
+  const { entries, content, edit, roll } = useTable();
+  const character = entries.get(`character:${actor.id}`) as Character;
+  const patch = useActorPatch(actor);
+
+  const classes = character.classes.map(({ classId, subclassId, level }) => {
+    const name = content.classes.get(classId)?.name ?? classId;
+    const subclass = subclassId && (content.subclasses.get(subclassId)?.name ?? subclassId);
+    return `${name}${subclass ? ` (${subclass})` : ""} ${level}`;
+  });
+  const origin = [
+    character.species && content.species.get(character.species)?.name,
+    character.background && content.backgrounds.get(character.background)?.name,
+  ].filter(Boolean);
+
+  return (
+    <div className="sheet">
+      <SheetHead
+        name={character.name}
+        lines={[classes.join(" · "), origin.join(" · ")].filter(Boolean)}
+        portrait={character.portrait && assetUrl(character.portrait)}
+        onEdit={() => edit({ kind: "character", id: character.id })}
+      />
+      {sheet.missingContent.length ? (
+        <p className="warning">
+          {t.sheet.missing} {sheet.missingContent.join(", ")}
+        </p>
+      ) : null}
+      <HitPoints actor={actor} sheet={sheet} />
+      {sheet.currentHp <= 0 ? (
+        <section className="death" aria-label={t.sheet.deathSaves}>
+          <StatRow
+            label={t.sheet.deathSaves}
+            stat={explainStat(sheet.deathSave)}
+            onRoll={() => roll({ type: "roll.test", actor, test: { kind: "death-save" } })}
+          />
+          {(["successes", "failures"] as const).map((field) => (
+            <Tally
+              key={field}
+              label={t.sheet[field]}
+              max={3}
+              used={character.deathSaves[field]}
+              onChange={(count) =>
+                patch({ deathSaves: { ...character.deathSaves, [field]: count } })
+              }
+            />
+          ))}
+        </section>
+      ) : null}
+      <Vitals actor={actor} sheet={sheet} />
+      <Attacks actor={actor} sheet={sheet} />
+      {sheet.spells.length ? <Spells actor={actor} sheet={sheet} character={character} /> : null}
+      <Conditions
+        actor={actor}
+        conditions={character.conditions}
+        exhaustion={character.exhaustion}
+      />
+      <Abilities actor={actor} sheet={sheet} />
+      <Skills actor={actor} sheet={sheet} />
+      <Resources character={character} sheet={sheet} />
+      <Features character={character} sheet={sheet} />
+      <Inventory character={character} sheet={sheet} />
+      <Story character={character} />
+    </div>
+  );
+}
+
+function Attacks({ actor, sheet }: { actor: ActorRef; sheet: CharacterSheet }) {
+  const { rollOptions, setRollOptions, entries } = useTable();
+  const character = entries.get(`character:${actor.id}`) as Character;
+  const optional = sheet.features.filter(
+    ({ toggle, id }) => toggle && !character.activeFeatures.includes(id),
+  );
+  const { activate } = rollOptions;
+  return (
+    <Section title={t.sheet.attacks}>
+      {optional.length ? (
+        <fieldset className="check-row">
+          <legend>{t.options.activate}</legend>
+          {optional.map(({ id, name }) => (
+            <CheckField
+              key={id}
+              label={name}
+              checked={activate.includes(id)}
+              onChange={(on) =>
+                setRollOptions({
+                  activate: on ? [...activate, id] : activate.filter((other) => other !== id),
+                })
+              }
+            />
+          ))}
+        </fieldset>
+      ) : null}
+      {sheet.weapons.map(({ entryId }) => (
+        <WeaponCard key={entryId} actor={actor} sheet={sheet} entryId={entryId} />
+      ))}
+      <WeaponCard actor={actor} sheet={sheet} />
+    </Section>
+  );
+}
+
+/** Without an entry it is an unarmed strike. */
+function WeaponCard({
+  actor,
+  sheet,
+  entryId,
+}: {
+  actor: ActorRef;
+  sheet: CharacterSheet;
+  entryId?: string;
+}) {
+  const { roll } = useTable();
+  const [ways, setWays] = useState({ twoHanded: false, offHand: false, thrown: false });
+  const equipped = sheet.weapons.find((candidate) => candidate.entryId === entryId);
+  const attack = equipped ? weaponAttack(sheet, equipped.entryId, ways) : unarmedAttack(sheet);
+  const spec: AttackSpec = equipped
+    ? { kind: "weapon", entryId: equipped.entryId, ...ways }
+    : { kind: "unarmed" };
+  const available = {
+    twoHanded: equipped?.weapon.versatileDamage !== undefined,
+    offHand: equipped?.weapon.properties.includes("light") ?? false,
+    thrown:
+      equipped?.weapon.type === "melee" && (equipped.weapon.properties.includes("thrown") ?? false),
+  };
+  const choices = (["twoHanded", "offHand", "thrown"] as const).filter((way) => available[way]);
+
+  return (
+    <AttackCard
+      name={equipped?.item.name ?? t.sheet.unarmed}
+      facts={[
+        attack.range
+          ? t.sheet.range(attack.range.normal, attack.range.long)
+          : t.sheet.reach(attack.reach),
+        ...(attack.mastery ? [t.masteries[attack.mastery]] : []),
+        ...(equipped && !equipped.trained ? [t.sheet.untrained] : []),
+      ]}
+      toHit={explainStat(attack.toHit)}
+      damage={damageText(attack.damage)}
+      onAttack={() => roll({ type: "roll.attack", actor, attack: spec })}
+      onDamage={(critical) => roll({ type: "roll.damage", actor, attack: spec, critical })}
+    >
+      {choices.length ? (
+        <div className="check-row">
+          {choices.map((way) => (
+            <CheckField
+              key={way}
+              label={t.sheet[way]}
+              checked={ways[way]}
+              onChange={(on) => setWays({ ...ways, [way]: on })}
+            />
+          ))}
+        </div>
+      ) : null}
+    </AttackCard>
+  );
+}
+
+function Resources({ character, sheet }: { character: Character; sheet: CharacterSheet }) {
+  const { content, run } = useTable();
+  const patch = useActorPatch({ kind: "character", id: character.id });
+  const { resources, hitDiceSpent } = character;
+
+  const spendDie = async (classId: string, die: number) => {
+    const formula = `1d${die} ${signed(sheet.abilities.con.modifier).replace("−", "- ").replace("+", "+ ")}`;
+    if (!isFormula(formula)) return;
+    if (await run({ type: "roll.formula", formula, label: t.sheet.hitDie })) {
+      await patch({ hitDiceSpent: { ...hitDiceSpent, [classId]: (hitDiceSpent[classId] ?? 0) + 1 } });
+    }
+  };
+
+  return (
+    <Section title={t.sheet.resources}>
+      {character.classes.map(({ classId, level }) => {
+        const die = content.classes.get(classId)?.hitDie;
+        if (!die) return null;
+        const spent = hitDiceSpent[classId] ?? 0;
+        return (
+          <div key={classId} className="resource-row">
+            <span>
+              {t.sheet.hitDice} d{die}: <span className="pencil">{level - spent}</span> / {level}
+            </span>
+            <Button disabled={spent >= level} onClick={() => spendDie(classId, die)}>
+              {t.sheet.spendHitDie}
+            </Button>
+          </div>
+        );
+      })}
+      {resources.map(({ id, name, max, used }) => (
+        <Tally
+          key={id}
+          label={name}
+          max={max}
+          used={used}
+          onChange={(next) =>
+            patch({
+              resources: resources.map((other) =>
+                other.id === id ? { ...other, used: next } : other,
+              ),
+            })
+          }
+        />
+      ))}
+      <CheckField
+        label={t.sheet.inspiration}
+        checked={character.heroicInspiration}
+        onChange={(heroicInspiration) => patch({ heroicInspiration })}
+      />
+      <div className="button-row">
+        <Button onClick={() => patch(restPatch(character, "short"))}>{t.sheet.shortRest}</Button>
+        <Button onClick={() => patch(restPatch(character, "long"))}>{t.sheet.longRest}</Button>
+      </div>
+    </Section>
+  );
+}
+
+function Features({ character, sheet }: { character: Character; sheet: CharacterSheet }) {
+  const { content } = useTable();
+  const patch = useActorPatch({ kind: "character", id: character.id });
+  const background = character.background && content.backgrounds.get(character.background);
+  const featIds = new Set([
+    ...(background && background.feat ? [background.feat] : []),
+    ...character.feats,
+  ]);
+  const feats = [...featIds].flatMap((id) => content.feats.get(id) ?? []);
+  if (!sheet.features.length && !feats.length) return null;
+  return (
+    <Section title={t.sheet.features} closed>
+      {sheet.features.map(({ id, name, description, toggle }) => (
+        <article key={id} className="feature">
+          <h4>{name}</h4>
+          {toggle ? (
+            <CheckField
+              label={t.sheet.active}
+              checked={character.activeFeatures.includes(id)}
+              onChange={(on) =>
+                patch({
+                  activeFeatures: on
+                    ? [...character.activeFeatures, id]
+                    : character.activeFeatures.filter((other) => other !== id),
+                })
+              }
+            />
+          ) : null}
+          {description ? <p className="prose">{description}</p> : null}
+        </article>
+      ))}
+      {feats.map(({ id, name, description }) => (
+        <article key={`feat-${id}`} className="feature">
+          <h4>{name}</h4>
+          {description ? <p className="prose">{description}</p> : null}
+        </article>
+      ))}
+    </Section>
+  );
+}
+
+function Story({ character }: { character: Character }) {
+  const texts = [
+    [t.character.alignment, character.alignment],
+    [t.character.age, character.age],
+    [t.character.languages, character.languages.join(", ")],
+    [t.character.tools, character.tools.join(", ")],
+    [t.character.appearance, character.appearance],
+    [t.character.personality, character.personality],
+    [t.character.ideals, character.ideals],
+    [t.character.bonds, character.bonds],
+    [t.character.flaws, character.flaws],
+    [t.character.backstory, character.backstory],
+    [t.character.notes, character.notes],
+  ].filter(([, text]) => text);
+  if (!texts.length) return null;
+  return (
+    <Section title={t.sheet.story} closed>
+      {texts.map(([label, text]) => (
+        <article key={label} className="feature">
+          <h4>{label}</h4>
+          <p className="prose">{text}</p>
+        </article>
+      ))}
+    </Section>
+  );
+}

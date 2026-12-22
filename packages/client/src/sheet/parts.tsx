@@ -1,0 +1,405 @@
+import {
+  ABILITIES,
+  type DamageComponent,
+  type Condition,
+  type Sheet,
+  SKILL_ABILITY,
+  SKILLS,
+} from "@gvvtt/rules";
+import type { ActorRef, EditableKind } from "@gvvtt/server";
+import { ChevronDown, Pencil } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { t } from "../i18n";
+import { explainParts, explainStat, signed } from "../rolls/explain";
+import { useTable } from "../table/session";
+import { Box, Breakdown } from "../ui/Box";
+import { Button, choicesOf, IconButton, NumberField, ToggleSet } from "../ui/controls";
+
+/** A part of the sheet that folds. */
+export function Section({
+  title,
+  extra,
+  children,
+  closed = false,
+}: {
+  title: string;
+  extra?: ReactNode;
+  children: ReactNode;
+  closed?: boolean;
+}) {
+  return (
+    <details className="section" open={!closed}>
+      <summary>
+        <h3>{title}</h3>
+        {extra ? <span className="section-extra">{extra}</span> : null}
+        <ChevronDown aria-hidden />
+      </summary>
+      <div className="section-body">{children}</div>
+    </details>
+  );
+}
+
+export function SheetHead({
+  name,
+  lines,
+  portrait,
+  onEdit,
+}: {
+  name: string;
+  lines: string[];
+  portrait: string | undefined;
+  onEdit(): void;
+}) {
+  return (
+    <header className="sheet-head">
+      {portrait ? <img src={portrait} alt="" /> : null}
+      <div>
+        <h2>{name}</h2>
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+      <IconButton label={t.edit} onClick={onEdit}>
+        <Pencil aria-hidden />
+      </IconButton>
+    </header>
+  );
+}
+
+/** Replaces some fields of a character or an NPC. */
+export function useActorPatch({ kind, id }: ActorRef) {
+  const { run } = useTable();
+  return (patch: Record<string, unknown>) =>
+    run({ type: "entity.update", kind: kind as EditableKind, id, patch });
+}
+
+export function Vitals({ actor, sheet }: { actor: ActorRef; sheet: Sheet }) {
+  const { roll } = useTable();
+  const initiative = explainStat(sheet.initiative);
+  return (
+    <div className="boxes boxes-3">
+      <Box
+        label={t.sheet.ac}
+        value={sheet.ac.total}
+        sum={{ lines: explainParts(sheet.ac.parts) }}
+      />
+      <Box
+        label={t.sheet.initiative}
+        value={initiative.text}
+        sum={initiative}
+        onRoll={() => roll({ type: "roll.test", actor, test: { kind: "initiative" } })}
+      />
+      <Box label={t.sheet.speed} value={t.feet(sheet.speed)} />
+      <Box label={t.sheet.proficiency} value={signed(sheet.proficiencyBonus)} />
+      <Box label={t.sheet.passive} value={sheet.passivePerception} />
+      {sheet.darkvision ? (
+        <Box label={t.sheet.darkvision} value={t.feet(sheet.darkvision)} />
+      ) : null}
+    </div>
+  );
+}
+
+export function HitPoints({ actor, sheet }: { actor: ActorRef; sheet: Sheet }) {
+  const { run } = useTable();
+  const [amount, setAmount] = useState<number>();
+  const { currentHp, temporaryHp, maxHp } = sheet;
+  const state = currentHp <= 0 ? "down" : currentHp * 2 <= maxHp.total ? "bloodied" : "healthy";
+  const adjust = async (field: "damage" | "healing" | "temporary") => {
+    if (amount === undefined) return;
+    if (await run({ type: "hp.adjust", actor, [field]: amount })) setAmount(undefined);
+  };
+  return (
+    <Box
+      className={`hp hp-${state}`}
+      label={t.sheet.hp}
+      value={
+        <>
+          {currentHp}
+          <small> / {maxHp.total}</small>
+          {temporaryHp ? (
+            <small className="hp-temporary">
+              +{temporaryHp} {t.sheet.temporary}
+            </small>
+          ) : null}
+        </>
+      }
+      sum={{ lines: explainParts(maxHp.parts) }}
+    >
+      <form
+        className="hp-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void adjust("damage");
+        }}
+      >
+        <NumberField label={t.sheet.amount} value={amount} onChange={setAmount} min={0} max={9999} />
+        <Button type="submit" disabled={amount === undefined}>
+          {t.sheet.damage}
+        </Button>
+        <Button disabled={amount === undefined} onClick={() => adjust("healing")}>
+          {t.sheet.heal}
+        </Button>
+        <Button disabled={amount === undefined} onClick={() => adjust("temporary")}>
+          {t.sheet.gainTemporary}
+        </Button>
+      </form>
+    </Box>
+  );
+}
+
+export function Abilities({ actor, sheet }: { actor: ActorRef; sheet: Sheet }) {
+  const { roll } = useTable();
+  return (
+    <Section title={t.sheet.abilities}>
+      <div className="abilities">
+        {ABILITIES.map((ability) => {
+          const { score, modifier } = sheet.abilities[ability];
+          return (
+            <section key={ability} className="ability" aria-label={t.abilities[ability]}>
+              <h4>
+                <abbr title={t.abilities[ability]}>{t.abilityCodes[ability]}</abbr>
+                <span className="ability-score">{score}</span>
+              </h4>
+              <span className="ability-modifier">{signed(modifier)}</span>
+              {(["ability", "save"] as const).map((kind) => {
+                const stat = explainStat(sheet[kind === "ability" ? "checks" : "saves"][ability]);
+                return (
+                  <StatRow
+                    key={kind}
+                    label={kind === "ability" ? t.sheet.check : t.sheet.save}
+                    stat={stat}
+                    onRoll={() => roll({ type: "roll.test", actor, test: { kind, ability } })}
+                  />
+                );
+              })}
+            </section>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+export function StatRow({
+  label,
+  stat,
+  onRoll,
+  mark,
+}: {
+  label: ReactNode;
+  stat: ReturnType<typeof explainStat>;
+  onRoll(): void;
+  mark?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={open ? "stat stat-open" : "stat"}>
+      <button type="button" className="stat-roll" onClick={onRoll}>
+        {mark}
+        <span className="stat-label">{label}</span>
+        <span className="stat-value">{stat.text}</span>
+      </button>
+      <button
+        type="button"
+        className="box-more"
+        aria-label={t.rolls.explain}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronDown aria-hidden />
+      </button>
+      {open ? <Breakdown {...stat} /> : null}
+    </div>
+  );
+}
+
+export function Skills({ actor, sheet }: { actor: ActorRef; sheet: Sheet }) {
+  const { roll } = useTable();
+  const sorted = [...SKILLS].sort((a, b) => t.skills[a].localeCompare(t.skills[b]));
+  return (
+    <Section title={t.sheet.skills}>
+      <div className="stat-list">
+        {sorted.map((skill) => {
+          const stat = sheet.skills[skill];
+          const kinds = stat.parts.map(({ source }) => source.kind);
+          const training = kinds.includes("expertise")
+            ? "expertise"
+            : kinds.includes("proficiency")
+              ? "trained"
+              : "untrained";
+          return (
+            <StatRow
+              key={skill}
+              label={
+                <>
+                  {t.skills[skill]} <small>{t.abilityCodes[SKILL_ABILITY[skill]]}</small>
+                </>
+              }
+              stat={explainStat(stat)}
+              mark={
+                <span
+                  className={`training training-${training}`}
+                  role="img"
+                  aria-label={t.sheet[training]}
+                  title={t.sheet[training]}
+                />
+              }
+              onRoll={() => roll({ type: "roll.test", actor, test: { kind: "skill", skill } })}
+            />
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+export function Conditions({
+  actor,
+  conditions,
+  exhaustion,
+}: {
+  actor: ActorRef;
+  /** Those that somebody chose, without the ones they imply. */
+  conditions: readonly Condition[];
+  exhaustion: number;
+}) {
+  const patch = useActorPatch(actor);
+  const active = conditions.map((condition) => t.conditions[condition]);
+  if (exhaustion) active.push(`${t.sheet.exhaustion} ${exhaustion}`);
+  return (
+    <Section title={t.sheet.conditions} extra={active.join(", ")} closed>
+      <ToggleSet
+        label={t.sheet.conditions}
+        choices={choicesOf(t.conditions)}
+        chosen={conditions}
+        onChange={(next) => patch({ conditions: next })}
+      />
+      <Tally
+        label={t.sheet.exhaustion}
+        max={6}
+        used={exhaustion}
+        onChange={(next) => patch({ exhaustion: next })}
+      />
+    </Section>
+  );
+}
+
+/** Boxes that are struck out as something is spent. */
+export function Tally({
+  label,
+  max,
+  used,
+  onChange,
+}: {
+  label: string;
+  max: number;
+  used: number;
+  onChange(used: number): void;
+}) {
+  // Long counters, such as Lay on Hands, are easier to write than to tick.
+  if (max > 12) {
+    return (
+      <div className="tally">
+        <span className="tally-label">{label}</span>
+        <input
+          type="number"
+          aria-label={label}
+          min={0}
+          max={max}
+          value={used}
+          onChange={({ target }) =>
+            onChange(Math.min(max, Math.max(0, Math.trunc(target.valueAsNumber || 0))))
+          }
+        />
+        <span>/ {max}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="tally" role="group" aria-label={`${label}: ${used} / ${max}`}>
+      <span className="tally-label">{label}</span>
+      <span className="tally-boxes">
+        {Array.from({ length: max }, (_, index) => (
+          <button
+            key={index}
+            type="button"
+            className="tick"
+            aria-label={`${label} ${index + 1}`}
+            aria-pressed={index < used}
+            // Pressing the last mark erases it.
+            onClick={() => onChange(index + 1 === used ? index : index + 1)}
+          />
+        ))}
+      </span>
+    </div>
+  );
+}
+
+export function damageText(damage: readonly DamageComponent[]): string {
+  return damage
+    .map(({ formula, parts, type }) => {
+      const flat = parts.reduce((sum, { value }) => sum + value, 0);
+      const sign = flat < 0 ? "−" : "+";
+      const amount = [formula, flat ? String(Math.abs(flat)) : ""].filter(Boolean);
+      return `${amount.join(` ${sign} `) || "0"} ${t.damageTypes[type]}`;
+    })
+    .join(" + ");
+}
+
+/** One way to attack: what it adds to the roll, its damage and the buttons to roll them. */
+export function AttackCard({
+  name,
+  facts,
+  toHit,
+  damage,
+  onAttack,
+  onDamage,
+  children,
+}: {
+  name: string;
+  facts: string[];
+  toHit?: ReturnType<typeof explainStat> | undefined;
+  damage: string;
+  onAttack?: (() => void) | undefined;
+  onDamage(critical: boolean): void;
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <article className="attack">
+      <header>
+        <h4>{name}</h4>
+        {facts.length ? <p>{facts.join(" · ")}</p> : null}
+      </header>
+      {children}
+      <div className="attack-actions">
+        {onAttack && toHit ? (
+          <Button kind="primary" onClick={onAttack}>
+            {t.sheet.attack} <span className="pencil">{toHit.text}</span>
+          </Button>
+        ) : null}
+        {damage ? (
+          <>
+            <Button onClick={() => onDamage(false)}>
+              {t.sheet.damage} <span className="pencil">{damage}</span>
+            </Button>
+            {onAttack ? <Button onClick={() => onDamage(true)}>{t.sheet.critical}</Button> : null}
+          </>
+        ) : null}
+        {toHit ? (
+          <button
+            type="button"
+            className="box-more"
+            aria-label={`${t.rolls.explain}: ${name}`}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            <ChevronDown aria-hidden />
+          </button>
+        ) : null}
+      </div>
+      {open && toHit ? <Breakdown {...toHit} /> : null}
+    </article>
+  );
+}
+

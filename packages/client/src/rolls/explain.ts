@@ -1,0 +1,193 @@
+import type { D20Roll, D20Stat, FlatPart, RollPart, Source, Test } from "@gvvtt/rules";
+import type { RollResult } from "@gvvtt/server";
+import { t } from "../i18n";
+
+export interface RollLine {
+  label: string;
+  value: string;
+  /** Faces of the dice. */
+  detail?: string;
+}
+
+export interface ExplainedRoll {
+  title: string;
+  total: number;
+  lines: RollLine[];
+  notes: string[];
+  mark?: "critical" | "miss";
+}
+
+export function signed(value: number): string {
+  return value < 0 ? `−${-value}` : `+${value}`;
+}
+
+export function sourceName(source: Source): string {
+  switch (source.kind) {
+    case "ability":
+      return t.abilities[source.id];
+    case "condition":
+      return t.conditions[source.id];
+    case "target-condition":
+      return t.sources.target(t.conditions[source.id]);
+    case "situation":
+      return t.situations[source.id];
+    case "custom":
+      return source.name;
+    default:
+      return t.sources[source.kind];
+  }
+}
+
+export function testName(test: Test): string {
+  switch (test.kind) {
+    case "ability":
+      return t.rolls.test(t.abilities[test.ability]);
+    case "save":
+      return t.rolls.savingThrow(t.abilities[test.ability]);
+    case "skill":
+      return t.skills[test.skill];
+    case "initiative":
+      return t.rolls.initiative;
+    case "death-save":
+      return t.rolls.deathSave;
+  }
+}
+
+const names = (sources: readonly Source[]) =>
+  [...new Set(sources.map((source) => sourceName(source).toLowerCase()))].join(", ");
+
+function partLine({ source, value, formula, rolls }: RollPart): RollLine {
+  const label = capitalize(sourceName(source));
+  return {
+    label,
+    value: signed(value),
+    ...(rolls?.length ? { detail: `${formula ?? ""}: ${rolls.join(" · ")}` } : {}),
+  };
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function explainD20(d20: D20Roll): Pick<ExplainedRoll, "total" | "lines" | "notes"> {
+  const mode = {
+    normal: "",
+    advantage: ` (${t.rolls.withAdvantage})`,
+    disadvantage: ` (${t.rolls.withDisadvantage})`,
+  }[d20.mode];
+  // A minimum can raise the die, so the counted value comes from the total.
+  const counted = d20.total - d20.parts.reduce((sum, { value }) => sum + value, 0);
+  const faces = d20.dice.join(" · ");
+  return {
+    total: d20.total,
+    lines: [
+      {
+        label: `d20${mode}`,
+        value: String(counted),
+        ...(faces === String(counted) ? {} : { detail: faces }),
+      },
+      ...d20.parts.map(partLine),
+    ],
+    notes: [
+      ...(d20.advantage.length ? [t.rolls.advantageFrom(names(d20.advantage))] : []),
+      ...(d20.disadvantage.length ? [t.rolls.disadvantageFrom(names(d20.disadvantage))] : []),
+      ...(d20.rerolled ? [t.rolls.rerolled(d20.rerolled)] : []),
+    ],
+  };
+}
+
+export function explainRoll(result: RollResult): ExplainedRoll {
+  switch (result.kind) {
+    case "test": {
+      const base = explainD20(result.d20);
+      const failure = result.automaticFailure;
+      return {
+        ...base,
+        title: testName(result.test),
+        notes: [
+          ...(failure.length ? [t.rolls.automaticFailure(names(failure))] : []),
+          ...base.notes,
+        ],
+      };
+    }
+    case "attack": {
+      const { attack, distance } = result;
+      const base = explainD20(attack.d20);
+      return {
+        ...base,
+        title: t.rolls.attack(result.name),
+        notes: [
+          ...(attack.criticalOnHit && !attack.critical ? [t.rolls.criticalOnHit] : []),
+          ...(distance === undefined ? [] : [t.rolls.distance(distance)]),
+          ...(attack.warnings.length ? [t.rolls.outOfRange] : []),
+          ...base.notes,
+        ],
+        ...(attack.critical ? { mark: "critical" as const } : {}),
+        ...(attack.automaticMiss ? { mark: "miss" as const } : {}),
+      };
+    }
+    case "damage":
+      return {
+        title: t.rolls.damage(result.name),
+        total: result.damage.total,
+        lines: result.damage.components.flatMap(({ type, parts, total }) => [
+          ...parts.map((part) => {
+            const line = partLine(part);
+            return part.source.kind === "base" ? { ...line, label: capitalize(t.damageTypes[type]) } : line;
+          }),
+          ...(result.damage.components.length > 1
+            ? [{ label: `= ${capitalize(t.damageTypes[type])}`, value: String(total) }]
+            : []),
+        ]),
+        notes:
+          result.damage.components.length === 1
+            ? result.damage.components.map(({ type }) => capitalize(t.damageTypes[type]))
+            : [],
+        ...(result.damage.critical ? { mark: "critical" as const } : {}),
+      };
+    case "healing":
+      return {
+        title: t.rolls.healing(result.name),
+        total: result.healing.total,
+        lines: result.healing.parts.map(partLine),
+        notes: [],
+      };
+    case "formula":
+      return {
+        title: result.name || t.rolls.free,
+        total: result.roll.total,
+        lines: result.roll.terms.map(({ term, rolls, value }) => ({
+          label: term.kind === "dice" ? `${term.count}d${term.sides}` : t.sources.base,
+          value: signed(value),
+          ...(rolls.length > 1 ? { detail: rolls.join(" · ") } : {}),
+        })),
+        notes: [],
+      };
+  }
+}
+
+/** What a number of the sheet is made of, before rolling it. */
+export function explainStat(stat: D20Stat): { text: string } & Pick<ExplainedRoll, "lines" | "notes"> {
+  const flat = signed(stat.parts.reduce((sum, { value }) => sum + value, 0));
+  return {
+    text: [flat, ...stat.dice.map(({ formula }) => formula)].join(" + "),
+    lines: [
+      ...stat.parts.map(partLine),
+      ...stat.dice.map(({ source, formula }) => ({
+        label: capitalize(sourceName(source)),
+        value: formula,
+      })),
+    ],
+    notes: [
+      ...(stat.automaticFailure.length
+        ? [t.rolls.automaticFailure(names(stat.automaticFailure))]
+        : []),
+      ...(stat.advantage.length ? [t.rolls.advantageFrom(names(stat.advantage))] : []),
+      ...(stat.disadvantage.length ? [t.rolls.disadvantageFrom(names(stat.disadvantage))] : []),
+    ],
+  };
+}
+
+export function explainParts(parts: readonly FlatPart[]): RollLine[] {
+  return parts.map(partLine);
+}

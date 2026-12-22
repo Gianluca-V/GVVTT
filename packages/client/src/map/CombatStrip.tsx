@@ -1,0 +1,136 @@
+import { useState } from "react";
+import { t } from "../i18n";
+import { combatOf } from "../table/model";
+import { useTable } from "../table/session";
+import { Button, CheckField } from "../ui/controls";
+import { Dialog } from "../ui/Dialog";
+
+/** The scene and, during a fight, one box for each turn. */
+export function CombatStrip() {
+  const { scenes, scene, openScene, entries, tokens, isGm, select, selected, run } = useTable();
+  const [choosing, setChoosing] = useState(false);
+  if (!scene) return null;
+  const combat = combatOf(entries, scene.id);
+  const byId = new Map(tokens.map((token) => [token.id, token]));
+
+  return (
+    <header className="strip paper">
+      <div className="strip-scene">
+        {scenes.length > 1 ? (
+          <select
+            aria-label={t.scenes.label}
+            value={scene.id}
+            onChange={({ target }) => openScene(target.value)}
+          >
+            {scenes.map(({ id, name, visible }) => (
+              <option key={id} value={id}>
+                {name} {visible === false ? t.scenes.notVisible : ""}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <h1>{scene.name}</h1>
+        )}
+      </div>
+      {combat ? (
+        <>
+          <span className="strip-round">{t.combat.round(combat.round)}</span>
+          <ol className="turns" aria-label={t.combat.label}>
+            {combat.currentTokenId === null ? (
+              <li>
+                <span className="turn turn-now" aria-current="step">
+                  {t.combat.hiddenTurn}
+                </span>
+              </li>
+            ) : null}
+            {combat.entries.map(({ tokenId, total }) => {
+              const token = byId.get(tokenId);
+              if (!token) return null;
+              const now = combat.currentTokenId === tokenId;
+              const classes = [
+                "turn",
+                now ? "turn-now" : "",
+                token.hidden ? "turn-hidden" : "",
+                token.health === "down" ? "turn-down" : "",
+                selected?.id === tokenId ? "turn-selected" : "",
+              ];
+              return (
+                <li key={tokenId}>
+                  <button
+                    type="button"
+                    className={classes.join(" ")}
+                    onClick={() => select(tokenId)}
+                    {...(now ? { "aria-current": "step" as const } : {})}
+                  >
+                    <span className="turn-total">{total}</span>
+                    <span className="turn-name">{token.name}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      ) : null}
+      {isGm ? (
+        <div className="strip-actions">
+          {combat ? (
+            <>
+              <Button
+                kind="gm"
+                onClick={() => run({ type: "combat.next", sceneId: scene.id })}
+              >
+                {t.combat.next}
+              </Button>
+              <Button kind="quiet" onClick={() => run({ type: "combat.end", sceneId: scene.id })}>
+                {t.combat.end}
+              </Button>
+            </>
+          ) : tokens.some(({ actor }) => actor) ? (
+            <Button kind="gm" onClick={() => setChoosing(true)}>
+              {t.combat.start}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {choosing ? <StartCombat onClose={() => setChoosing(false)} /> : null}
+    </header>
+  );
+}
+
+function StartCombat({ onClose }: { onClose(): void }) {
+  const { tokens, scene, run } = useTable();
+  const fighters = tokens.filter(({ actor }) => actor);
+  const [out, setOut] = useState<string[]>([]);
+  const chosen = fighters.filter(({ id }) => !out.includes(id));
+
+  return (
+    <Dialog title={t.combat.start} onClose={onClose} narrow>
+      <form
+        className="form"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!scene) return;
+          const tokenIds = chosen.map(({ id }) => id);
+          if (await run({ type: "combat.start", sceneId: scene.id, tokenIds })) onClose();
+        }}
+      >
+        <div className="form-body check-list">
+          {fighters.map(({ id, name, hidden }) => (
+            <CheckField
+              key={id}
+              label={hidden ? `${name} (${t.map.hidden})` : name}
+              checked={!out.includes(id)}
+              onChange={(on) => setOut(on ? out.filter((other) => other !== id) : [...out, id])}
+            />
+          ))}
+        </div>
+        <footer className="form-foot">
+          <Button onClick={onClose}>{t.cancel}</Button>
+          <Button type="submit" kind="gm" disabled={chosen.length === 0}>
+            {t.combat.start}
+          </Button>
+        </footer>
+      </form>
+    </Dialog>
+  );
+}
