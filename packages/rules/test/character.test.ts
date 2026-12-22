@@ -200,6 +200,26 @@ describe("speed", () => {
     expect(derive({ exhaustion: 2 }).speed).toBe(20);
     expect(derive({ conditions: ["grappled"] }).speed).toBe(0);
   });
+
+  it("explains the speed and the passive perception with parts that add up", () => {
+    const weak = { str: 8, dex: 14, con: 14, int: 10, wis: 12, cha: 8 };
+    const plate = [{ id: "p", itemId: "plate", equipped: true }];
+    const slowed = derive({ abilities: weak, inventory: plate, exhaustion: 1 });
+    expect(slowed.speedParts).toEqual([
+      { source: { kind: "base" }, value: 30 },
+      { source: { kind: "exhaustion" }, value: -5 },
+      { source: { kind: "situation", id: "heavy-armor" }, value: -10 },
+    ]);
+    const held = derive({ conditions: ["grappled"] });
+    expect(held.speedParts.at(-1)).toEqual({
+      source: { kind: "condition", id: "grappled" },
+      value: -30,
+    });
+    for (const sheet of [slowed, held, derive({ conditions: ["poisoned"] })]) {
+      expect(totalOf(sheet.speedParts)).toBe(sheet.speed);
+      expect(totalOf(sheet.passiveParts)).toBe(sheet.passivePerception);
+    }
+  });
 });
 
 describe("spellcasting", () => {

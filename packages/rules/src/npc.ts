@@ -6,12 +6,13 @@ import {
   fixed,
   fixedParts,
   modifiersOf,
+  passiveScore,
   proficiencyBonusAt,
   resolveAbilities,
   type Sheet,
+  speedOf,
 } from "./derive";
-import { conditionEffects, expandConditions, resolveEffect, SPEED_ZERO } from "./effects";
-import { sumOf } from "./dice";
+import { conditionEffects, expandConditions, resolveEffect } from "./effects";
 import {
   type Ability,
   AbilitySchema,
@@ -146,15 +147,17 @@ export function deriveNpc(npc: Npc): NpcSheet {
   for (const [skill, total] of entriesOf<Skill, number>(npc.skills)) {
     const extra = beyond(total, SKILL_ABILITY[skill]);
     shared.skills[skill].parts.push(...extra);
-    if (skill === "perception") shared.passivePerception += sumOf(extra.map((p) => p.value));
   }
+  const passive = passiveScore(shared.skills.perception);
   if (npc.initiative !== undefined) shared.initiative.parts.push(...beyond(npc.initiative, "dex"));
 
   const base = (value: number): FlatPart => ({ source: { kind: "base" }, value });
   const rawMaxHp = fixed([base(npc.maxHp), ...fixedParts(effects, "max-hp", facts)]);
   const maxHp = { ...rawMaxHp, total: Math.max(1, rawMaxHp.total) };
-  const immobilized = npc.conditions.some((condition) => SPEED_ZERO.has(condition));
-  const speed = npc.speed + sumOf(fixedParts(effects, "speed", facts).map((part) => part.value));
+  const speed = speedOf(
+    [base(npc.speed), ...fixedParts(effects, "speed", facts)],
+    npc.conditions,
+  );
 
   return {
     id: npc.id,
@@ -168,7 +171,10 @@ export function deriveNpc(npc: Npc): NpcSheet {
     maxHp,
     currentHp: Math.max(0, maxHp.total - npc.damageTaken),
     temporaryHp: npc.temporaryHp,
-    speed: immobilized ? 0 : Math.max(0, speed),
+    speed: speed.total,
+    speedParts: speed.parts,
+    passivePerception: passive.total,
+    passiveParts: passive.parts,
     darkvision: npc.darkvision,
     conditions: expandConditions(npc.conditions),
     effects,

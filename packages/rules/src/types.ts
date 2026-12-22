@@ -90,6 +90,7 @@ export type Situation =
   | "long-range"
   | "enemy-adjacent"
   | "heavy-weapon"
+  | "heavy-armor"
   | "untrained-armor"
   | "noisy-armor"
   | "magic-weapon"

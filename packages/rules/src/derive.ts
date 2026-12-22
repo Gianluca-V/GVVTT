@@ -86,7 +86,10 @@ export interface Sheet {
   currentHp: number;
   temporaryHp: number;
   speed: number;
+  /** What the speed is made of. It adds up to `speed`. */
+  speedParts: FlatPart[];
   passivePerception: number;
+  passiveParts: FlatPart[];
   darkvision: number;
   conditions: Condition[];
   effects: ResolvedEffect[];
@@ -263,14 +266,16 @@ export function deriveCharacter(
   const maxHp = { ...rawMaxHp, total: Math.max(1, rawMaxHp.total) };
 
   const tooWeak = (body?.armor?.strength ?? 0) > abilities.str.score;
-  const speed = isImmobilized(character.conditions)
-    ? 0
-    : Math.max(
-        0,
-        (species?.speed ?? 30) +
-          sumOf(fixedParts(effects, "speed", facts).map((part) => part.value)) -
-          (tooWeak ? 10 : 0),
-      );
+  const speed = speedOf(
+    [
+      { source: { kind: "base" }, value: species?.speed ?? 30 },
+      ...fixedParts(effects, "speed", facts),
+      ...(tooWeak
+        ? [{ source: { kind: "situation", id: "heavy-armor" } as const, value: -10 }]
+        : []),
+    ],
+    character.conditions,
+  );
 
   const martialArts = leveled.find(({ feature }) => feature.martialArtsDie);
   const martialArtsDie =
@@ -294,7 +299,8 @@ export function deriveCharacter(
     maxHp,
     currentHp: Math.max(0, maxHp.total - character.damageTaken),
     temporaryHp: character.temporaryHp,
-    speed,
+    speed: speed.total,
+    speedParts: speed.parts,
     darkvision: species?.darkvision ?? 0,
     conditions: expandConditions(character.conditions),
     effects,
@@ -338,8 +344,26 @@ export function deriveCharacter(
   };
 }
 
-const isImmobilized = (conditions: readonly Condition[]) =>
-  conditions.some((condition) => SPEED_ZERO.has(condition));
+/** The parts always add up to the total, so whatever stops a creature is one more part. */
+export function speedOf(parts: FlatPart[], conditions: readonly Condition[]): FixedStat {
+  const { total } = fixed(parts);
+  const stopping = conditions.find((condition) => SPEED_ZERO.has(condition));
+  if (stopping && total > 0) {
+    return fixed([...parts, { source: { kind: "condition", id: stopping }, value: -total }]);
+  }
+  return { total: Math.max(0, total), parts };
+}
+
+/** The score of a skill that is used without rolling. */
+export function passiveScore({ parts, advantage, disadvantage }: D20Stat): FixedStat {
+  const [helping, hindering] = [advantage[0], disadvantage[0]];
+  return fixed([
+    { source: { kind: "base" }, value: 10 },
+    ...parts,
+    ...(helping && !hindering ? [{ source: helping, value: 5 }] : []),
+    ...(hindering && !helping ? [{ source: hindering, value: -5 }] : []),
+  ]);
+}
 
 function isItemActive(entry: InventoryEntry, item: Item): boolean {
   return entry.equipped && (!item.attunement || entry.attuned);
@@ -443,11 +467,17 @@ export function deriveShared(input: SharedInput) {
   });
   const deathSave = d20Stat([], effects, ["d20", "save"], facts);
 
-  const { perception } = skills;
-  const swing = Math.sign(perception.advantage.length) - Math.sign(perception.disadvantage.length);
-  const passivePerception = 10 + sumOf(perception.parts.map((part) => part.value)) + 5 * swing;
+  const passive = passiveScore(skills.perception);
 
-  return { checks, saves, skills, initiative, deathSave, passivePerception };
+  return {
+    checks,
+    saves,
+    skills,
+    initiative,
+    deathSave,
+    passivePerception: passive.total,
+    passiveParts: passive.parts,
+  };
 }
 
 export function d20Stat(
