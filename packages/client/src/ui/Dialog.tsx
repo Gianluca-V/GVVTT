@@ -28,8 +28,21 @@ export function Dialog({
       ref={dialog}
       className={narrow ? "dialog dialog-narrow" : "dialog"}
       aria-labelledby={titleId}
+      // The browser lets a page refuse only one close in a row, so Escape is handled before it.
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        onClose();
+      }}
       onCancel={(event) => {
         event.preventDefault();
+        onClose();
+      }}
+      onClose={() => {
+        const element = dialog.current;
+        if (!element || element.open) return;
+        // Closed by the browser, as the back gesture of a phone does: the form decides.
+        element.showModal();
         onClose();
       }}
     >
