@@ -73,6 +73,27 @@ describe("SRD content", () => {
     expect(items.filter(({ base }) => base && !content.items.has(base))).toEqual([]);
   });
 
+  it("contains the ordinary gear and tools, with weight, price and text", () => {
+    const item = (id: string) => content.items.get(id);
+    expect(item("rope")).toMatchObject({ name: "Cuerda", kind: "gear", weight: 5, cost: 1 });
+    expect(item("rope")?.description).toContain("nudo");
+    expect(item("spyglass")).toMatchObject({ name: "Catalejo", weight: 1, cost: 1000 });
+    expect(item("smiths-tools")).toMatchObject({ kind: "tool", weight: 8, cost: 20 });
+    expect(item("lute")).toMatchObject({ name: "Laúd", kind: "tool", weight: 2, cost: 35 });
+    expect(item("explorers-pack")).toMatchObject({ weight: 55, cost: 10 });
+    expect(item("sling-bullets")).toMatchObject({ weight: 1.5, cost: 0.04 });
+    // A staff that channels magic is also a weapon.
+    expect(item("arcane-staff")).toMatchObject({ base: "quarterstaff", cost: 5 });
+    expect(item("arcane-staff")?.weapon).toEqual(item("quarterstaff")?.weapon);
+    const ordinary = Object.keys(SPANISH_SRD.gear);
+    expect(ordinary).toHaveLength(128);
+    for (const id of ordinary) {
+      const description = item(id)?.description ?? "";
+      expect([id, description.length > 20]).toEqual([id, true]);
+      expect(description).not.toMatch(/\d (m|km|kg|l|ml)(?!\p{L})|la tabla/u);
+    }
+  });
+
   it("describes everything a class gives, level by level", () => {
     for (const { name, features, progression } of content.classes.values()) {
       expect(features.length, name).toBeGreaterThan(7);

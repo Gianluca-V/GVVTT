@@ -1,4 +1,5 @@
 import type { ContentPackInput } from "../content";
+import GEAR from "./data/gear.json" with { type: "json" };
 
 type ItemInput = NonNullable<ContentPackInput["items"]>[number];
 type WeaponInput = NonNullable<ItemInput["weapon"]>;
@@ -164,25 +165,16 @@ const ARMOR: Unnamed<ItemInput>[] = [
   armor("shield", "shield", 2, 6, 10),
 ];
 
-const gear = (
-  id: string,
-  weight: number,
-  cost: number,
-  kind: ItemInput["kind"] = "gear",
-): Unnamed<ItemInput> => ({ id, kind, weight, cost });
+/** The weapons and armor, which the magic items are also made from. */
+export const SRD_ITEMS = [...WEAPONS, ...ARMOR];
 
-const GEAR: Unnamed<ItemInput>[] = [
-  gear("arrows", 1, 1),
-  gear("bolts", 1.5, 1),
-  gear("backpack", 5, 2),
-  gear("bedroll", 7, 1),
-  gear("rations", 2, 0.5, "consumable"),
-  gear("rope", 5, 1),
-  gear("torch", 1, 0.01),
-  gear("tinderbox", 1, 0.5),
-  gear("waterskin", 5, 0.2),
-  gear("healers-kit", 3, 5, "consumable"),
-  gear("thieves-tools", 1, 25, "tool"),
-];
+/** These also work as an ordinary quarterstaff. */
+const STAFFS = ["arcane-staff", "druidic-staff"];
+const QUARTERSTAFF = WEAPONS.find(({ id }) => id === "quarterstaff");
 
-export const SRD_ITEMS = [...WEAPONS, ...ARMOR, ...GEAR];
+/** Everything else that can be bought: adventuring gear, ammunition, focuses and tools. */
+export const SRD_GEAR: Unnamed<ItemInput>[] = (GEAR as Unnamed<ItemInput>[]).map((item) =>
+  STAFFS.includes(item.id) && QUARTERSTAFF?.weapon
+    ? { ...item, kind: "weapon", base: QUARTERSTAFF.id, weapon: QUARTERSTAFF.weapon }
+    : item,
+);

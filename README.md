@@ -73,4 +73,4 @@ Creative Commons Attribution 4.0 International License, available at
 https://creativecommons.org/licenses/by/4.0/legalcode.
 
 The texts come from the official Spanish edition of the same document and were adapted for the table:
-measures are in feet, miles and pounds, and tables are plain text.
+measures are in feet, miles and pounds, and tables are plain text or separate entries.

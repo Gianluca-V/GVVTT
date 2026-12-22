@@ -2,7 +2,7 @@ import type { ContentPackInput } from "../content";
 import { SRD_CLASSES, SRD_SUBCLASSES } from "./classes";
 import FEATURES from "./data/features.json" with { type: "json" };
 import PROGRESSION from "./data/progression.json" with { type: "json" };
-import { SRD_ITEMS } from "./equipment";
+import { SRD_GEAR, SRD_ITEMS } from "./equipment";
 import { type MagicItem, SRD_MAGIC_ITEMS } from "./magic-items";
 import {
   SRD_BACKGROUNDS,
@@ -18,6 +18,8 @@ export type ContentNames = Readonly<Record<string, string>>;
 /** The texts of the SRD in one language. */
 export interface SrdLanguage {
   names: ContentNames;
+  /** Ordinary gear and tools, by item id. */
+  gear: Readonly<Record<string, { name: string; description: string }>>;
   /** By the id of their entry in the SRD. */
   magicItems: Readonly<Record<string, { name: string; description: string }>>;
   /** By spell id. */
@@ -29,7 +31,7 @@ export interface SrdLanguage {
 const LEVELS: Readonly<Record<string, readonly { id: string; level?: number }[]>> = FEATURES;
 
 /** Builds the SRD content in one language. */
-export function createSrdPack({ names, magicItems, spells, texts }: SrdLanguage): ContentPackInput {
+export function createSrdPack({ names, gear, magicItems, spells, texts }: SrdLanguage): ContentPackInput {
   const nameOf = (kind: string, id: string): string => {
     const name = names[`${kind}.${id}`];
     if (!name) throw new Error(`Missing content name: ${kind}.${id}`);
@@ -90,7 +92,15 @@ export function createSrdPack({ names, magicItems, spells, texts }: SrdLanguage)
     subclasses: SRD_SUBCLASSES.map(withFeatures("subclass")),
     backgrounds: SRD_BACKGROUNDS.map(explained("background")),
     feats: SRD_FEATS.map(explained("feat")),
-    items: [...SRD_ITEMS.map(named("item")), ...SRD_MAGIC_ITEMS.map(described)],
+    items: [
+      ...SRD_ITEMS.map(named("item")),
+      ...SRD_GEAR.map((item) => {
+        const text = gear[item.id];
+        if (!text) throw new Error(`Missing content text: item.${item.id}`);
+        return { ...item, ...text };
+      }),
+      ...SRD_MAGIC_ITEMS.map(described),
+    ],
     spells: SRD_SPELLS.map((spell) => {
       const text = spells[spell.id];
       if (!text) throw new Error(`Missing content text: spell.${spell.id}`);
