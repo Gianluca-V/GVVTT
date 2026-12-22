@@ -76,6 +76,8 @@ export interface RollRecord {
   actorName: string;
   tokenId?: string;
   targetTokenId?: string;
+  /** Players who had the target in sight at that moment. Older rolls do not tell. */
+  targetSeenBy?: string[];
   secret: boolean;
   result: RollResult;
 }
@@ -157,7 +159,7 @@ export class Table {
       const command = CommandSchema.parse(input);
       this.authorize(actor, command);
       const result = this.run(actor, command);
-      this.lookAround();
+      this.tryToRemember(() => this.watch.remember());
       this.notify();
       return result;
     } catch (error) {
@@ -166,9 +168,9 @@ export class Table {
   }
 
   /** The change is already saved, so a failing memory must not look like a failed command. */
-  private lookAround(): void {
+  private tryToRemember(update: () => void): void {
     try {
-      this.watch.remember();
+      update();
     } catch (error) {
       console.error("What the party sees cannot be remembered", error);
     }
@@ -638,7 +640,7 @@ export class Table {
       tx.put("scene", { ...scene, revealed: rows });
       return { sceneId };
     });
-    if (!revealed) this.watch.forget(scene, area);
+    if (!revealed) this.tryToRemember(() => this.watch.forget(scene, area));
     return result;
   }
 
@@ -886,12 +888,20 @@ export class Table {
           ? this.find(command.actor.kind, command.actor.id).name
           : this.nameOf(actor)),
       ...(token ? { tokenId: token.id } : {}),
-      ...(command.targetTokenId === undefined ? {} : { targetTokenId: command.targetTokenId }),
+      ...(command.targetTokenId === undefined ? {} : this.targetOf(command.targetTokenId)),
       // An NPC that is not on the map would reveal itself, so those rolls are secret by default.
       secret: command.secret ?? (command.actor?.kind === "npc" && !token),
       result,
     });
     return { rollId, ...result };
+  }
+
+  private targetOf(tokenId: string): Pick<RollRecord, "targetTokenId" | "targetSeenBy"> {
+    const token = this.find("token", tokenId);
+    const seers = this.store
+      .list("player")
+      .filter(({ id }) => this.canSee({ role: "player", playerId: id }, token));
+    return { targetTokenId: tokenId, targetSeenBy: seers.map(({ id }) => id) };
   }
 
   private log(record: RollRecord): { rollId: number } {

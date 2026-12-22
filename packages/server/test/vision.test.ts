@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Actor, type Command, Store, Table, TableError } from "../src/index";
 import { createEncounter, GM } from "./helpers";
 
@@ -171,6 +171,15 @@ describe("rolls of others", () => {
     expect(rollOf(table, beto)).toHaveProperty("result");
   });
 
+  it("stay reduced when a target that was out of sight is deleted", () => {
+    const { table, gm, ana, beto } = createDungeon({ walls: [] });
+    attack(table, ana);
+    gm({ type: "entity.delete", kind: "token", id: "t-goblin" });
+    expect(rollOf(table, ana)).toHaveProperty("result");
+    expect(rollOf(table, beto)).toMatchObject({ kind: "attack", total: expect.any(Number) });
+    expect(rollOf(table, beto)).not.toHaveProperty("result");
+  });
+
   it("do not name a token that is out of sight, even without its character", () => {
     const { table, gm, ana, beto } = createDungeon({ walls: [] });
     gm({ type: "entity.update", kind: "token", id: "t-aria", patch: { name: "SECRET-NAME" } });
@@ -279,6 +288,21 @@ describe("explored terrain", () => {
     gm(move("t-aria", 0));
     gm(scenePatch({ columns: 20 }));
     expect(visionOf(table, ana).explored[0]).toBe("1".repeat(20));
+  });
+
+  it("reports a saved cover as done, and tells everybody, when the memory fails", () => {
+    const { store, table, gm } = createDungeon();
+    const listener = vi.fn();
+    table.subscribe(listener);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(store, "explore").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    const area = { x: 0, y: 0, width: 20, height: 10 };
+    expect(() => gm({ type: "fog.set", sceneId: "cave", area, revealed: false })).not.toThrow();
+    expect(listener).toHaveBeenCalled();
+    expect(log).toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 
   it("starts when the scene is shown to the players", () => {

@@ -226,11 +226,13 @@ function publicRoll(
   const actorName = tokenIsGone ? (character ?? player)?.name ?? "" : record.actorName;
 
   const target = record.targetTokenId ? visible.get(record.targetTokenId)?.name : undefined;
-  // The distance and the conditions behind a roll describe its target.
+  // The distance and the conditions behind a roll describe its target. Once the target is gone,
+  // what counts is who saw it at that moment.
   const targetIsUnseen =
     record.targetTokenId !== undefined &&
     !visible.has(record.targetTokenId) &&
-    table.store.get("token", record.targetTokenId) !== undefined;
+    (table.store.get("token", record.targetTokenId) !== undefined ||
+      record.targetSeenBy?.includes(playerId) === false);
   const base = {
     id: roll.id,
     at: roll.at,
