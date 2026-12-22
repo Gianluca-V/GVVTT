@@ -28,7 +28,7 @@ Assumptions: only the SRD 5.2.1 is free to include, so the catalog and the creat
 - [x] T5 (S7, S8) States and legendary actions: rules, server. Inline.
 - [x] T6 (S6, S9) Variants, original creatures and props. Inline. beccbbf.
 - [x] T7 (S2-S10) Client: detail card, states, legendary actions, log, catalog and editors. Inline. b9db3b8.
-- [ ] T8 (S1-S10) Documents, check in a browser, independent verification. Verifier: items 1 and 2.
+- [x] T8 (S1-S10) Documents, check in a browser, independent verification. Verifier: items 1 and 2. 42e2288.
 
 ## Log
 
