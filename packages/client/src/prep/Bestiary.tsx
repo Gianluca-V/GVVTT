@@ -1,5 +1,6 @@
 import type { Monster } from "@gvvtt/rules/bestiary";
 import { useState } from "react";
+import { useWorkshop } from "../catalog/Details";
 import { t } from "../i18n";
 import { challengeText } from "../sheet/NpcView";
 import { byName } from "../table/model";
@@ -10,9 +11,10 @@ type Book = typeof import("@gvvtt/rules/bestiary");
 
 /** The creatures of the manual. They travel to the browser only when the GM opens them. */
 export function Bestiary() {
-  const { run, openSheet } = useTable();
   const [book, setBook] = useState<Book | "loading" | "failed">();
-  const [challenge, setChallenge] = useState<string>();
+  const { inspect } = useTable();
+  const workshop = useWorkshop(typeof book === "object");
+    const [challenge, setChallenge] = useState<string>();
 
   if (!book || typeof book === "string") {
     return (
@@ -31,13 +33,10 @@ export function Bestiary() {
     );
   }
 
-  const monsters = [...book.SPANISH_BESTIARY].sort(byName);
+  const monsters = [...book.SPANISH_BESTIARY, ...(workshop?.ORIGINAL_CREATURES ?? [])].sort(byName);
   const ratings = [...new Set(monsters.map(({ challengeRating }) => challengeRating))];
-  const add = async (monster: Monster) => {
-    const data = book.npcFromMonster(monster);
-    const created = await run<{ id: string }>({ type: "entity.create", kind: "npc", data });
-    if (created) openSheet({ kind: "npc", id: created.id });
-  };
+  // Its card offers the variants and puts it on the map.
+  const add = (creature: Monster) => inspect({ kind: "creature", creature });
 
   return (
     <div className="bestiary">

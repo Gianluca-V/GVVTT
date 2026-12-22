@@ -3,11 +3,12 @@ import type {
   CharacterSheet,
   Condition,
   Content,
+  Item,
   NpcSheet,
   Size,
 } from "@gvvtt/rules";
-import { createContent, createSrdPack, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
-import type { ActorRef, EntityOf, RollResult, Scene, SceneVision } from "@gvvtt/server";
+import { createContent, createSrdPack, publicItem, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
+import type { ActorRef, EntityOf, RollResult, Scene, SceneVision, TokenDetails } from "@gvvtt/server";
 
 export type Entries = ReadonlyMap<string, unknown>;
 export type Position = { x: number; y: number; elevation: number };
@@ -42,6 +43,15 @@ export interface SeenToken {
   /** Missing when it is only a marker, or when a player may not know who it is. */
   actor?: ActorRef;
   conditions: Condition[];
+  /** States that are not in the manual. */
+  statuses?: string[];
+  /** The drawing of a token without an image. */
+  emblem?: string;
+  /** What a player knows of it. The GM has the whole token instead. */
+  details?: TokenDetails;
+  description?: string;
+  gmNotes?: string;
+  shows?: EntityOf<"token">["shows"];
   health?: Health;
   /** Only for the GM and the owner. */
   hp?: { current: number; max: number };
@@ -53,6 +63,8 @@ export interface SeenCombat {
   entries: { tokenId: string; total: number }[];
   /** `null` when somebody hidden is acting. */
   currentTokenId: string | null;
+  /** Only for the GM: those that used a legendary action in this turn. */
+  acted?: string[];
 }
 
 export interface SeenRoll {
@@ -124,7 +136,9 @@ export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
       if (!isUsable(sheet)) return base;
       const [current, max] = [sheet.currentHp, sheet.maxHp.total];
       const health = current <= 0 ? "down" : current * 2 <= max ? "bloodied" : "healthy";
-      return { ...base, conditions: sheet.conditions, health, hp: { current, max } };
+      const own = actor && (entries.get(`${actor.kind}:${actor.id}`) as Partial<Character>);
+      const statuses = own?.statuses ?? token.statuses ?? [];
+      return { ...base, statuses, conditions: sheet.conditions, health, hp: { current, max } };
     });
 }
 
@@ -146,21 +160,22 @@ const CUSTOM_KINDS = ["species", "class", "subclass", "background", "feat", "ite
  * The manual plus the custom content that this person can see. Reading the manual is slow, so the
  * result is kept until the custom content changes.
  */
-export function createContentReader(): (entries: Entries) => Content {
-  let last: { custom: unknown[]; content: Content } | undefined;
-  return (entries) => {
+export function createContentReader(): (entries: Entries, isGm: boolean) => Content {
+  let last: { custom: unknown[]; isGm: boolean; content: Content } | undefined;
+  return (entries, isGm) => {
     const custom = CUSTOM_KINDS.flatMap((kind) => listOf<unknown>(entries, kind));
     const same =
-      last?.custom.length === custom.length &&
+      last?.isGm === isGm &&
+      last.custom.length === custom.length &&
       last.custom.every((entity, index) => entity === custom[index]);
-    if (!last || !same) last = { custom, content: readContent(entries) };
+    if (!last || !same) last = { custom, isGm, content: readContent(entries, isGm) };
     return last.content;
   };
 }
 
-function readContent(entries: Entries): Content {
+function readContent(entries: Entries, isGm: boolean): Content {
   try {
-    return createContent(SRD, {
+    const content = createContent(SRD, {
       species: listOf(entries, "species"),
       classes: listOf(entries, "class"),
       subclasses: listOf(entries, "subclass"),
@@ -169,11 +184,21 @@ function readContent(entries: Entries): Content {
       items: listOf(entries, "item"),
       spells: listOf(entries, "spell"),
     });
+    return isGm ? content : withoutRarities(content);
   } catch (error) {
     // Custom content from another version must not leave the table without a page.
     console.error("The custom content cannot be read", error);
-    return createContent(SRD);
+    const content = createContent(SRD);
+    return isGm ? content : withoutRarities(content);
   }
+}
+
+/** The page of a player must not even have at hand how rare the items of the manual are. */
+function withoutRarities(content: Content): Content {
+  return {
+    ...content,
+    items: new Map([...content.items].map(([id, item]) => [id, publicItem(item) as Item])),
+  };
 }
 
 interface Occupied {

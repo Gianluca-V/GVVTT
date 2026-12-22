@@ -31,6 +31,8 @@ const ON_SUCCESS = [
   ["none", t.npc.noDamage],
 ] as const;
 
+const LEGENDARY = ["uses", "lairUses", "resistances", "lairResistances"] as const;
+
 export function NpcEditor({ id, saved }: EditorProps<Npc>) {
   const { openSheet } = useTable();
   const { draft, set, changes } = useDraft<Npc>({
@@ -93,6 +95,27 @@ export function NpcEditor({ id, saved }: EditorProps<Npc>) {
           assetId={draft.portrait}
           onChange={(portrait) => set({ portrait })}
         />
+      </Group>
+
+      <Group title={t.legendary.title}>
+        <p className="field-hint">{t.legendary.hint}</p>
+        <div className="fields">
+          {LEGENDARY.map((field) => (
+            <NumberField
+              key={field}
+              label={t.legendary.fields[field]}
+              value={draft.legendary?.[field]}
+              onChange={(value) => {
+                const next = { ...draft.legendary, [field]: value };
+                if (value === undefined) delete next[field];
+                const { uses = 0, resistances = 0, ...lair } = next;
+                set({ legendary: Object.keys(next).length ? { uses, resistances, ...lair } : undefined });
+              }}
+              min={0}
+              max={10}
+            />
+          ))}
+        </div>
       </Group>
 
       <Group title={t.sheet.abilities}>
@@ -345,6 +368,15 @@ function ActionFields({
           onChange={setResolution}
           choices={RESOLUTIONS}
         />
+        {action.kind === "legendary" ? (
+          <NumberField
+            label={t.legendary.cost}
+            value={action.cost ?? 1}
+            onChange={(cost) => onChange({ ...action, cost: cost ?? 1 })}
+            min={1}
+            max={5}
+          />
+        ) : null}
         <RemoveRow label={action.name} onRemove={onRemove} />
       </div>
       {attack ? (

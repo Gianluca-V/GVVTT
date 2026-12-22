@@ -5,6 +5,7 @@ import { byName } from "../table/model";
 import { useTable } from "../table/session";
 import { Adder, CheckField, IconButton } from "../ui/controls";
 import { newId } from "../ui/ids";
+import { ItemName } from "../ui/ItemName";
 import { Section, useActorPatch } from "./parts";
 
 const COINS = ["pp", "gp", "ep", "sp", "cp"] as const;
@@ -16,7 +17,7 @@ export function Inventory({
   character: Character;
   sheet: CharacterSheet;
 }) {
-  const { content } = useTable();
+  const { content, inspect } = useTable();
   const patch = useActorPatch({ kind: "character", id: character.id });
   const { inventory, currency } = character;
   const change = (id: string, next: Partial<InventoryEntry>) =>
@@ -42,11 +43,14 @@ export function Inventory({
                   value={quantity}
                   onSave={(next) => change(id, { quantity: next })}
                 />
-                {item?.description ? (
-                  <details className="inventory-name">
-                    <summary>{name}</summary>
-                    <p className="prose">{item.description}</p>
-                  </details>
+                {item ? (
+                  <button
+                    type="button"
+                    className="inventory-name inventory-open"
+                    onClick={() => inspect({ kind: "item", id: itemId })}
+                  >
+                    <ItemName item={item} />
+                  </button>
                 ) : (
                   <span className="inventory-name">{name}</span>
                 )}

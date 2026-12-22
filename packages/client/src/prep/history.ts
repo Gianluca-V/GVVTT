@@ -2,7 +2,14 @@ import { t } from "../i18n";
 import { type Entries, type HistoryItem, listOf, newestFirst } from "../table/model";
 
 /** Labels are saved in English, for the AI agent as much as for people. */
-export function describeChange(item: HistoryItem, entries: Entries): string {
+/** `touched` gives the names of what is no longer at the table. */
+export function describeChange(
+  item: HistoryItem,
+  entries: Entries,
+  touched: readonly { kind: string; id: string; name: string }[] = [],
+): string {
+  const nameOf = (kind: string, id: string) =>
+    knownName(entries, kind, id) ?? touched.find((one) => one.kind === kind && one.id === id)?.name ?? id;
   const { label, undoes } = item;
   if (undoes !== null) {
     const undone = entries.get(`history:${undoes}`) as HistoryItem | undefined;
@@ -15,7 +22,12 @@ export function describeChange(item: HistoryItem, entries: Entries): string {
   const rest = words.join(" ");
   const kind = t.kinds[words[0] ?? ""] ?? "";
   const id = words.slice(1).join(" ");
-  const named = nameOf(entries, words[0] ?? "", id);
+  const actorName = (actorId: string) => {
+    const kinds = ["character", "npc"];
+    const found = kinds.find((one) => nameOf(one, actorId) !== actorId);
+    return found ? nameOf(found, actorId) : actorId;
+  };
+  const named = nameOf(words[0] ?? "", id);
   switch (verb) {
     case "create":
       return words[1] === "entities" ? t.history.createMany(words[0] ?? "") : t.history.create(kind, id);
@@ -41,19 +53,26 @@ export function describeChange(item: HistoryItem, entries: Entries): string {
       return t.history.cast(rest);
     case "adjust": {
       const actor = rest.replace(/^hit points of /, "");
-      const known = ["character", "npc"].find((candidate) => entries.has(`${candidate}:${actor}`));
-      return t.history.adjust(known ? nameOf(entries, known, actor) : actor);
+      return t.history.adjust(actorName(actor));
+    }
+    case "change":
+      return t.history.conditions(actorName(rest.replace(/^conditions of /, "")));
+    case "legendary": {
+      const [, what, npcId = "", action] = /^(action|resistance) of ([^:]+)(?:: (.*))?$/.exec(rest) ?? [];
+      return what === "resistance"
+        ? t.history.resistance(actorName(npcId))
+        : t.history.legendary(actorName(npcId), action);
     }
     default:
       return label;
   }
 }
 
-function nameOf(entries: Entries, kind: string, id: string): string {
+function knownName(entries: Entries, kind: string, id: string): string | undefined {
   const found = (entries.get(`${kind}:${id}`) ?? entries.get(`trash:${kind}:${id}`)) as
     | { name?: string; title?: string }
     | undefined;
-  return found?.name ?? found?.title ?? id;
+  return found?.name ?? found?.title;
 }
 
 export function latestUndoable(entries: Entries): HistoryItem | undefined {

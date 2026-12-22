@@ -1,4 +1,5 @@
-import type { Character, Npc, Size } from "@gvvtt/rules";
+import type { Character, Npc, NpcInput, Size } from "@gvvtt/rules";
+import type { Prop } from "@gvvtt/rules/workshop";
 import type { ActorRef, Command } from "@gvvtt/server";
 import { type Entries, freeSquare, listOf, type SeenScene, type SeenToken } from "../table/model";
 import { newId } from "../ui/ids";
@@ -59,5 +60,53 @@ export function placeCommand(
       },
       { kind: "token", data: { ...token, name, actor: { kind: "npc", id } } },
     ],
+  };
+}
+
+/** Creates a creature and its token as one change. It enters hidden, like the others. */
+export function newCreatureCommand(
+  scene: SeenScene,
+  tokens: readonly SeenToken[],
+  npc: NpcInput,
+  wanted: { x: number; y: number },
+): Command {
+  const { id, name, size = "medium", portrait } = npc;
+  const token = {
+    sceneId: scene.id,
+    name,
+    size,
+    position: { ...freeSquare(scene, tokens, wanted, size), elevation: 0 },
+    color: COLORS.npc,
+    hidden: true,
+    actor: { kind: "npc", id },
+    ...(portrait ? { image: portrait } : {}),
+  };
+  return {
+    type: "entity.create-many",
+    entities: [
+      { kind: "npc", data: { ...npc } },
+      { kind: "token", data: token },
+    ],
+  };
+}
+
+/** Furniture and the like. Only traps enter hidden. */
+export function propCommand(
+  scene: SeenScene,
+  tokens: readonly SeenToken[],
+  prop: Prop,
+  wanted: { x: number; y: number },
+): Command {
+  const { name, size, color, emblem, light, description, gmNotes, hidden = false } = prop;
+  return {
+    type: "entity.create",
+    kind: "token",
+    data: {
+      sceneId: scene.id,
+      position: { ...freeSquare(scene, tokens, wanted, size), elevation: 0 },
+      ...{ name, size, color, emblem, description, hidden },
+      ...(light ? { light } : {}),
+      ...(gmNotes ? { gmNotes } : {}),
+    },
   };
 }

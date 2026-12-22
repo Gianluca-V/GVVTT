@@ -54,7 +54,7 @@ const list = (text: string | undefined) =>
     .filter(Boolean);
 
 export function CharacterEditor({ id, saved }: EditorProps<Character>) {
-  const { content, openSheet } = useTable();
+  const { content, openSheet, isGm } = useTable();
   const { draft, set, changes } = useDraft<Character>({
     abilities: DEFAULT_SCORES,
     classes: [],
@@ -359,6 +359,14 @@ export function CharacterEditor({ id, saved }: EditorProps<Character>) {
             onChange={(value) => set({ [field]: value } as Draft<Character>)}
           />
         ))}
+        {isGm ? (
+          <AreaField
+            label={t.details.secret}
+            hint={t.details.secretHint}
+            value={draft.gmNotes}
+            onChange={(gmNotes) => set({ gmNotes })}
+          />
+        ) : null}
       </Group>
     </EntityForm>
   );

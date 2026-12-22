@@ -1,5 +1,7 @@
 import type { Content } from "@gvvtt/rules";
+import type { Monster } from "@gvvtt/rules/bestiary";
 import type { ActorRef, Command, EditableKind } from "@gvvtt/server";
+import type { LucideIcon } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -26,13 +28,21 @@ import {
   tokensOf,
 } from "./model";
 
-export type Tab = "sheet" | "rolls" | "journal" | "prepare";
+export type Tab = "sheet" | "rolls" | "journal" | "catalog" | "prepare" | "log";
 
 /** The form that is open. Without an id it creates something new. */
 export interface Editing {
-  kind: Extract<EditableKind, "campaign" | "character" | "item" | "journal" | "npc" | "scene" | "token">;
+  kind: Extract<EditableKind, "campaign" | "character" | "feat" | "item" | "journal" | "npc" | "scene" | "spell" | "token">;
   id?: string | undefined;
+  /** What something new starts from, such as an entry of the manual. */
+  template?: object | undefined;
 }
+
+/** What somebody is looking at closely. */
+export type Subject =
+  | { kind: "token" | "item" | "spell" | "feat"; id: string }
+  | { kind: "text"; title: string; facts: string; text: string; icon: LucideIcon }
+  | { kind: "creature"; creature: Monster };
 
 export interface TableSession {
   status: Snapshot["status"];
@@ -61,6 +71,8 @@ export interface TableSession {
   setPanelOpen(open: boolean): void;
   editing: Editing | undefined;
   edit(editing: Editing | undefined): void;
+  inspected: Subject | undefined;
+  inspect(subject: Subject | undefined): void;
 
   rollOptions: RollOptions;
   setRollOptions(change: Partial<RollOptions>): void;
@@ -101,7 +113,7 @@ export function TableProvider({
   );
   const isGm = role === "gm";
   const [readContent] = useState(createContentReader);
-  const content = readContent(entries);
+  const content = readContent(entries, isGm);
 
   const [sceneId, setSceneId] = useState<string>();
   const [selectedId, setSelectedId] = useState<string>();
@@ -110,6 +122,7 @@ export function TableProvider({
   const [tab, setTab] = useState<Tab>("sheet");
   const [panelOpen, setPanelOpen] = useState(true);
   const [editing, setEditing] = useState<Editing>();
+  const [inspected, setInspected] = useState<Subject>();
   const [rollOptions, setOptions] = useState(PLAIN_OPTIONS);
   const [failure, setFailure] = useState<string>();
   const center = useRef({ x: 0, y: 0 });
@@ -141,7 +154,8 @@ export function TableProvider({
     async <Result,>(command: Command): Promise<Result | undefined> => {
       try {
         const result = await connection.execute(command);
-        setFailure(undefined);
+        // The log asks on its own, so it must not clear what the person has not read yet.
+        if (command.type !== "log.query") setFailure(undefined);
         return (result ?? {}) as Result;
       } catch (error) {
         const { code, message } =
@@ -244,7 +258,12 @@ export function TableProvider({
     panelOpen,
     setPanelOpen,
     editing,
-    edit: setEditing,
+    edit: (next) => {
+      setEditing(next);
+      setInspected(undefined);
+    },
+    inspected,
+    inspect: setInspected,
     rollOptions,
     setRollOptions: (change) => setOptions((current) => ({ ...current, ...change })),
     roll,

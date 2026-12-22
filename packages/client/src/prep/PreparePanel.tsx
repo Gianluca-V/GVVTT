@@ -17,9 +17,11 @@ import {
 } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, IconButton, TextField, ToggleSet } from "../ui/controls";
+import { ItemName } from "../ui/ItemName";
 import { Bestiary } from "./Bestiary";
 import { describeChange, latestUndoable } from "./history";
 import { placeCommand } from "./place";
+import { OriginalItems, Props } from "./Props";
 
 interface Named {
   id: string;
@@ -34,6 +36,7 @@ export function PreparePanel() {
       <Actors kind="npc" />
       <Players />
       <Items />
+      <Props />
       <History />
       <Trash />
     </div>
@@ -229,20 +232,20 @@ function Invitation({ name, url }: { name: string; url: string }) {
 }
 
 function Items() {
-  const { entries, edit } = useTable();
+  const { entries, edit, inspect } = useTable();
   const items = listOf<Item>(entries, "item").sort(byName);
   return (
     <Section title={t.prepare.items} closed>
       {items.length ? (
         <ul className="rows">
-          {items.map(({ id, name }) => (
-            <li key={id}>
+          {items.map((item) => (
+            <li key={item.id}>
               <button
                 type="button"
                 className="row-name"
-                onClick={() => edit({ kind: "item", id })}
+                onClick={() => inspect({ kind: "item", id: item.id })}
               >
-                {name}
+                <ItemName item={item} />
               </button>
             </li>
           ))}
@@ -251,6 +254,7 @@ function Items() {
         <p className="empty">{t.prepare.noItems}</p>
       )}
       <Button onClick={() => edit({ kind: "item" })}>{t.prepare.newItem}</Button>
+      <OriginalItems />
     </Section>
   );
 }

@@ -91,8 +91,7 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
       {sheet.spells.length ? <Spells actor={actor} sheet={sheet} character={character} /> : null}
       <Conditions
         actor={actor}
-        conditions={character.conditions}
-        exhaustion={character.exhaustion}
+        states={character}
       />
       <Abilities actor={actor} sheet={sheet} />
       <Skills actor={actor} sheet={sheet} />
@@ -352,6 +351,7 @@ function Story({ character }: { character: Character }) {
     [t.character.flaws, character.flaws],
     [t.character.backstory, character.backstory],
     [t.character.notes, character.notes],
+    [t.details.secret, character.gmNotes],
   ].filter(([, text]) => text);
   if (!texts.length) return null;
   return (

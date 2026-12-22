@@ -1,6 +1,7 @@
 import { npcActionDamage, npcAttack, type Npc, type NpcSheet } from "@gvvtt/rules";
 import type { ActorRef } from "@gvvtt/server";
 import { t } from "../i18n";
+import { LegendaryActions } from "../map/LegendaryBar";
 import { explainStat } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { assetUrl } from "../ui/controls";
@@ -69,6 +70,11 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
           ))}
         </dl>
       ) : null}
+      {sheet.legendary ? (
+        <Section title={t.legendary.title}>
+          <LegendaryActions npcId={npc.id} />
+        </Section>
+      ) : null}
       {sheet.actions.length ? (
         <Section title={t.sheet.actions}>
           {sheet.actions.map((action) => {
@@ -106,7 +112,7 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
           })}
         </Section>
       ) : null}
-      <Conditions actor={actor} conditions={npc.conditions} exhaustion={npc.exhaustion} />
+      <Conditions actor={actor} states={npc} />
       {sheet.traits.length ? (
         <Section title={t.sheet.traits}>
           {sheet.traits.map(({ id, name, description }) => (

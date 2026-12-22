@@ -1,8 +1,10 @@
 import { TriangleAlert, X } from "lucide-react";
+import { Details } from "../catalog/Details";
 import { Editor } from "../editors/Editor";
 import { t } from "../i18n";
 import { CombatStrip } from "../map/CombatStrip";
 import { MapView } from "../map/MapView";
+import { LegendaryBar } from "../map/LegendaryBar";
 import { LatestRoll } from "../rolls/LatestRoll";
 import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
@@ -11,7 +13,7 @@ import { useTable } from "./session";
 import { Welcome } from "./Welcome";
 
 export function TableScreen() {
-  const { status, failure, clearFailure, editing, edit } = useTable();
+  const { status, failure, clearFailure, editing, edit, inspected, inspect } = useTable();
   if (status === "unauthorized") return <Welcome rejected />;
   if (status === "connecting") {
     return (
@@ -31,6 +33,9 @@ export function TableScreen() {
         <div className="board">
           <Guard>
             <MapView />
+          </Guard>
+          <Guard>
+            <LegendaryBar />
           </Guard>
           <Guard>
             <LatestRoll />
@@ -54,6 +59,9 @@ export function TableScreen() {
         </div>
       </main>
       <Panel />
+      <Guard key={`details:${inspected?.kind}`} onRetry={() => inspect(undefined)}>
+        <Details />
+      </Guard>
       <Guard key={`${editing?.kind}:${editing?.id}`} onRetry={() => edit(undefined)}>
         <Editor />
       </Guard>

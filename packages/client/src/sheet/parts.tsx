@@ -1,7 +1,6 @@
 import {
   ABILITIES,
   type DamageComponent,
-  type Condition,
   type Sheet,
   SKILL_ABILITY,
   SKILLS,
@@ -14,7 +13,8 @@ import { explainDamage, explainParts, explainStat, type RollLine, signed } from 
 import { useTable } from "../table/session";
 import { Box, Breakdown } from "../ui/Box";
 import { HealthIcon } from "../ui/HealthIcon";
-import { Button, choicesOf, IconButton, NumberField, ToggleSet } from "../ui/controls";
+import { Button, IconButton, NumberField } from "../ui/controls";
+import { type OwnStates, StatePicker } from "./States";
 
 /** A part of the sheet that folds. */
 export function Section({
@@ -280,33 +280,13 @@ export function Skills({ actor, sheet }: { actor: ActorRef; sheet: Sheet }) {
   );
 }
 
-export function Conditions({
-  actor,
-  conditions,
-  exhaustion,
-}: {
-  actor: ActorRef;
-  /** Those that somebody chose, without the ones they imply. */
-  conditions: readonly Condition[];
-  exhaustion: number;
-}) {
-  const patch = useActorPatch(actor);
-  const active = conditions.map((condition) => t.conditions[condition]);
+export function Conditions({ actor, states }: { actor: ActorRef; states: OwnStates }) {
+  const { conditions, statuses = [], exhaustion } = states;
+  const active = [...conditions.map((condition) => t.conditions[condition]), ...statuses];
   if (exhaustion) active.push(`${t.sheet.exhaustion} ${exhaustion}`);
   return (
     <Section title={t.sheet.conditions} extra={active.join(", ")} closed>
-      <ToggleSet
-        label={t.sheet.conditions}
-        choices={choicesOf(t.conditions)}
-        chosen={conditions}
-        onChange={(next) => patch({ conditions: next })}
-      />
-      <Tally
-        label={t.sheet.exhaustion}
-        max={6}
-        used={exhaustion}
-        onChange={(next) => patch({ exhaustion: next })}
-      />
+      <StatePicker actor={actor} states={states} />
     </Section>
   );
 }
