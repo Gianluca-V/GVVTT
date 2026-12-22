@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type LiveServer, startLiveServer } from "../src/index";
-import { createEncounter } from "./helpers";
+import { createEncounter, glb } from "./helpers";
 
 const PNG = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -104,6 +104,40 @@ describe("web server", () => {
       expect(answers.map(({ status }) => status)).toEqual(Array(8).fill(201));
       expect(readdirSync(join(folder, "assets"))).toHaveLength(round + 1);
     }
+  });
+
+  it("stores a model that Blender exported and serves it back", async () => {
+    const model = glb({ asset: { version: "2.0" }, scenes: [{}] });
+    const stored = await upload(model);
+    expect(stored.status).toBe(201);
+    const { assetId } = (await stored.json()) as { assetId: string };
+    expect(assetId).toMatch(/^[0-9a-f]{64}\.glb$/);
+    const served = await fetch(url(`/assets/${assetId}`));
+    expect(served.headers.get("content-type")).toBe("model/gltf-binary");
+    expect(Buffer.from(await served.arrayBuffer())).toEqual(model);
+  });
+
+  it("rejects models that are damaged, too old or cannot be shown, and models from players", async () => {
+    const asset = { version: "2.0" };
+    const good = glb({ asset });
+    const damaged = Buffer.from(good);
+    damaged.writeUInt32LE(9999, 12);
+    const old = Buffer.from(good);
+    old.writeUInt32LE(1, 4);
+    const notJson = Buffer.from(good);
+    notJson.write("}", 20, "latin1");
+    for (const model of [good.subarray(0, 24), good.subarray(0, 8), damaged, old, notJson, glb(7)]) {
+      expect((await upload(model)).status).toBe(415);
+    }
+    for (const model of [
+      { asset, extensionsRequired: ["KHR_draco_mesh_compression"] },
+      { asset, images: [{ uri: "https://example.com/wall.png" }] },
+      { asset, buffers: [{ uri: "walls.bin", byteLength: 4 }] },
+    ]) {
+      expect((await upload(glb(model))).status).toBe(422);
+    }
+    expect((await upload(good, playerKey)).status).toBe(403);
+    expect(readdirSync(folder)).not.toContain("assets");
   });
 
   it("accepts images only from people at the table", async () => {

@@ -3,12 +3,13 @@ import { createReadStream, readdirSync } from "node:fs";
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { extname, join, relative, sep } from "node:path";
+import { checkModel, isGlb } from "./glb";
 import type { Actor } from "./table";
 
 const MEGABYTE = 1024 * 1024;
 /** Milliseconds that a refused upload may keep sending. */
 const REFUSED_GRACE = 2000;
-const UPLOAD_LIMIT = { gm: 40 * MEGABYTE, player: 5 * MEGABYTE };
+const UPLOAD_LIMIT = { gm: 100 * MEGABYTE, player: 5 * MEGABYTE };
 
 const PAGE_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -34,13 +35,15 @@ const IMAGES = [
   },
 ];
 const hex = (buffer: Buffer, start: number, end: number) => buffer.toString("hex", start, end);
-const ASSET_PATH = /^\/assets\/([0-9a-f]{64}\.(png|jpg|webp))$/;
+const MODEL = { extension: "glb", type: "model/gltf-binary" };
+const ASSET_PATH = /^\/assets\/([0-9a-f]{64}\.(png|jpg|webp|glb))$/;
 
 const PAGE_POLICY = [
   "default-src 'self'",
   "img-src 'self' blob: data:",
   "style-src 'self' 'unsafe-inline'",
-  "connect-src 'self' ws: wss:",
+  // The loader of 3D models reads the textures that come inside them as blobs.
+  "connect-src 'self' ws: wss: blob:",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -79,7 +82,7 @@ export function createWebHandler(
     }
     const asset = ASSET_PATH.exec(path);
     if (reading && asset?.[1] && assetsFolder) {
-      const type = IMAGES.find(({ extension }) => extension === asset[2])?.type;
+      const type = [...IMAGES, MODEL].find(({ extension }) => extension === asset[2])?.type;
       response.setHeader("content-security-policy", "default-src 'none'");
       // The name is the hash of the content, so it can never change.
       response.setHeader("cache-control", "private, max-age=31536000, immutable");
@@ -119,9 +122,15 @@ async function upload(
   }
 
   const content = Buffer.concat(chunks);
-  const image = IMAGES.find(({ matches }) => matches(content));
-  if (!image) return finish(response, 415, "not an image");
-  const assetId = `${createHash("sha256").update(content).digest("hex")}.${image.extension}`;
+  const format = isGlb(content) ? MODEL : IMAGES.find(({ matches }) => matches(content));
+  if (!format) return finish(response, 415, "not an image or a model");
+  if (format === MODEL) {
+    if (actor.role !== "gm") return finish(response, 403, "only the GM uploads models");
+    const verdict = checkModel(content);
+    if (verdict === "damaged") return finish(response, 415, "damaged model");
+    if (verdict === "unsupported") return finish(response, 422, "compressed or incomplete model");
+  }
+  const assetId = `${createHash("sha256").update(content).digest("hex")}.${format.extension}`;
   await store(folder, assetId, content);
   response.writeHead(201, { "content-type": "application/json" });
   response.end(JSON.stringify({ assetId }));

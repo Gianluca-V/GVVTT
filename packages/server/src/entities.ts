@@ -19,6 +19,7 @@ const name = z.string().min(1).max(120);
 const longText = z.string().max(100_000).default("");
 
 export const MAX_SQUARES = 200;
+const distance = z.number().min(-10_000).max(10_000);
 
 export const PositionSchema = z.strictObject({
   x: z.int().min(0).max(MAX_SQUARES - 1),
@@ -62,13 +63,17 @@ export const SceneSchema = z
     rows: z.int().min(1).max(MAX_SQUARES).default(20),
     /** Image that covers the whole grid. */
     map2d: z.strictObject({ assetId: ImageFileSchema }).optional(),
-    /** GLB model, aligned to the grid with an offset in squares. */
+    /**
+     * GLB model. The scale is the squares that one unit of the model measures, and the rotation is
+     * in degrees. The offset is where the origin of the model stands, in squares: x is the column,
+     * y the row and z the height.
+     */
     map3d: z
       .strictObject({
         assetId: ModelFileSchema,
-        scale: z.number().positive().default(1),
-        rotation: z.number().default(0),
-        offset: z.strictObject({ x: z.number(), y: z.number(), z: z.number() }).default({
+        scale: z.number().positive().max(10_000).default(1),
+        rotation: z.number().min(-360).max(360).default(0),
+        offset: z.strictObject({ x: distance, y: distance, z: distance }).default({
           x: 0,
           y: 0,
           z: 0,

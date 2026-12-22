@@ -80,3 +80,16 @@ export function createEncounter(face = 10) {
 
   return { ...context, ana, beto, invite };
 }
+
+/** The smallest binary glTF file that carries this content. */
+export function glb(json: unknown): Buffer<ArrayBuffer> {
+  const text = Buffer.from(JSON.stringify(json));
+  const body = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, " ")]);
+  const head = Buffer.alloc(20);
+  head.write("glTF", 0, "latin1");
+  head.writeUInt32LE(2, 4);
+  head.writeUInt32LE(20 + body.length, 8);
+  head.writeUInt32LE(body.length, 12);
+  head.write("JSON", 16, "latin1");
+  return Buffer.concat([head, body]);
+}
