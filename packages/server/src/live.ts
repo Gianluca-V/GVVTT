@@ -21,6 +21,8 @@ export type ServerMessage =
 
 /** Close code for a missing, wrong or replaced key. */
 export const CLOSE_UNAUTHORIZED = 4001;
+/** Standard close code for a message that breaks the protocol. */
+const CLOSE_INVALID = 1008;
 
 const HELLO_TIMEOUT = 10_000;
 const HEARTBEAT = 30_000;
@@ -61,17 +63,17 @@ export async function startLiveServer(
     socket.on("close", () => connections.delete(connection));
   });
 
+  await new Promise<void>((resolve, reject) => {
+    http.once("error", reject);
+    http.listen(port, host, resolve);
+  });
+
   const unsubscribe = table.subscribe(() => {
     for (const connection of connections) connection.refresh();
   });
   const heartbeat = setInterval(() => {
     for (const connection of connections) connection.checkAlive();
   }, HEARTBEAT);
-
-  await new Promise<void>((resolve, reject) => {
-    http.once("error", reject);
-    http.listen(port, host, resolve);
-  });
 
   return {
     port: (http.address() as AddressInfo).port,
@@ -161,7 +163,18 @@ class Connection {
       this.refresh();
       return;
     }
-    if (message?.type === "command") this.execute(this.session.actor, message.id, message.command);
+    if (message?.type === "command") {
+      this.execute(this.session.actor, message.id, message.command);
+      return;
+    }
+    // Whoever sent it may be waiting for an answer.
+    const id = idOf(text);
+    if (id === undefined) {
+      this.socket.close(CLOSE_INVALID, "invalid message");
+      return;
+    }
+    const error = { code: "invalid", message: "That message is not valid" };
+    this.send({ type: "result", id, ok: false, error });
   }
 
   private execute(actor: Actor, id: number, command: unknown): void {
@@ -189,6 +202,15 @@ class Connection {
 function parseMessage(text: string) {
   try {
     return ClientMessageSchema.safeParse(JSON.parse(text)).data;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The id of a message that is not valid, if it has one. */
+function idOf(text: string): number | undefined {
+  try {
+    return z.object({ id: z.int().min(0) }).safeParse(JSON.parse(text)).data?.id;
   } catch {
     return undefined;
   }

@@ -138,9 +138,14 @@ export class Store {
       for (const { id, undoes } of undos) this.markUndone(undoes, id);
       this.db.exec("COMMIT");
     } catch (error) {
-      this.db.exec("ROLLBACK");
+      this.rollback();
       throw error;
     }
+  }
+
+  /** SQLite may have rolled back already, for example when the disk is full. */
+  private rollback(): void {
+    if (this.db.isTransaction) this.db.exec("ROLLBACK");
   }
 
   /**
@@ -336,7 +341,7 @@ export class Store {
       if (undoes !== null) this.markUndone(undoes, changeId);
       this.db.exec("COMMIT");
     } catch (error) {
-      this.db.exec("ROLLBACK");
+      this.rollback();
       throw error;
     }
     for (const { kind, id, after } of changes) this.remember(kind, id, after);

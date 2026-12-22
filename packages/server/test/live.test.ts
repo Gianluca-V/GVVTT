@@ -174,6 +174,25 @@ describe("live server", () => {
     ).rejects.toThrow("EADDRINUSE");
   });
 
+  it("answers malformed messages from people who already joined", async () => {
+    const [gm, broken] = [connect(), connect()];
+    await Promise.all([gm.join("gm-key"), broken.join("gm-key")]);
+    const command = { type: "roll.formula", formula: "1d20" };
+    await gm.send({ type: "command", id: 7, command, extra: true });
+    await gm.until(() => gm.received.some((message) => message.type === "result"));
+    expect(gm.received.at(-1)).toMatchObject({ id: 7, ok: false, error: { code: "invalid" } });
+    // Without an id there is nobody to answer to, so the connection starts over.
+    await broken.send("{");
+    await broken.until(() => broken.closeCode !== undefined);
+    expect(broken.closeCode).toBe(1008);
+  });
+
+  it("leaves nothing behind when the port is in use", async () => {
+    const subscribe = vi.spyOn(context.table, "subscribe");
+    await expect(startLiveServer(context.table, { gmKey: "x", port: server.port })).rejects.toThrow();
+    expect(subscribe).not.toHaveBeenCalled();
+  });
+
   it("rejects wrong keys and commands before joining", async () => {
     const wrong = connect();
     await wrong.join("not-a-key");

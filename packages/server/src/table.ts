@@ -385,7 +385,11 @@ export class Table {
       const sameActor =
         token.actor?.kind === before?.actor?.kind && token.actor?.id === before?.actor?.id;
       if (token.actor && !sameActor) require(token.actor.kind, token.actor.id);
-      this.assertInside(tx.get("scene", token.sceneId) as Scene, token.position);
+      // A smaller scene may leave tokens outside; they can still be edited without moving them.
+      const moved =
+        token.sceneId !== before?.sceneId ||
+        JSON.stringify(token.position) !== JSON.stringify(before.position);
+      if (moved) this.assertInside(tx.get("scene", token.sceneId) as Scene, token.position);
     }
     if (kind === "combat") require("scene", entity.id);
     if (kind === "subclass") require("class", (entity as EntityOf<"subclass">).classId);
@@ -469,7 +473,8 @@ export class Table {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-+|-+$/g, "")
-        .slice(0, 50) || kind;
+        .slice(0, 50)
+        .replace(/-$/, "") || kind;
     for (let suffix = 1; ; suffix++) {
       const id = suffix === 1 ? base : `${base}-${suffix}`;
       if (tx.get(kind, id) === undefined && !this.store.isTaken(kind, id)) return id;

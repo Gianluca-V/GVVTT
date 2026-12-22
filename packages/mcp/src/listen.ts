@@ -29,7 +29,12 @@ export async function listenMcp(table: Table, port: number): Promise<McpListener
       return;
     }
     // Node always sets the method and URL of a server request, although its types allow undefined.
-    void handle(request as Parameters<typeof handle>[0], response);
+    handle(request as Parameters<typeof handle>[0], response).catch((error: unknown) => {
+      // The players share this process, so a failure here must not stop it.
+      console.error("An MCP request failed", error);
+      if (!response.headersSent) response.writeHead(500);
+      response.end();
+    });
   });
   await new Promise<void>((resolve, reject) => {
     http.once("error", reject);
