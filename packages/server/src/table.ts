@@ -309,8 +309,11 @@ export class Table {
     actor: Actor,
     entities: { kind: EditableKind; data: Record<string, unknown> }[],
   ): { kind: EditableKind; id: string; changeId?: number; warnings: string[] }[] {
+    const [first] = entities;
     const label =
-      entities.length === 1 ? `create ${entities[0]?.kind}` : `create ${entities.length} entities`;
+      entities.length === 1 && first
+        ? `create ${first.kind} ${first.data.name ?? first.data.title ?? first.data.id ?? ""}`.trim()
+        : `create ${entities.length} entities`;
     const { result, changeId, warnings } = this.transact(actor, label, (tx) =>
       entities.map(({ kind, data }) => {
         const id = data.id ?? this.freeId(tx, kind, String(data.name ?? data.title ?? kind));

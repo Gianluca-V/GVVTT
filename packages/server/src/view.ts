@@ -45,7 +45,14 @@ function gmView(table: Table): View {
     view.set(`sheet:npc:${id}`, attempt(() => table.npcSheet(id)) ?? UNAVAILABLE);
   }
   for (const roll of table.rolls()) {
-    view.set(`roll:${roll.id}`, { id: roll.id, at: roll.at, ...(roll.data as RollRecord) });
+    const record = roll.data as RollRecord;
+    const target = record.targetTokenId && table.store.get("token", record.targetTokenId)?.name;
+    view.set(`roll:${roll.id}`, {
+      id: roll.id,
+      at: roll.at,
+      ...record,
+      ...(target ? { targetName: target } : {}),
+    });
   }
   for (const entry of table.store.historySummary(RECENT_CHANGES)) {
     view.set(`history:${entry.id}`, { ...entry });

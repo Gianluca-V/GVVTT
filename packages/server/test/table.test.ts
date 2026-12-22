@@ -340,6 +340,15 @@ describe("play", () => {
     expect(mode(ana)).toBe("disadvantage");
   });
 
+  it("tells the GM and the player who the target of a roll was", () => {
+    const { table, ana } = createEncounter();
+    table.execute(ana, { type: "roll.attack", ...bowAttack });
+    for (const actor of [GM, ana]) {
+      const rolls = [...table.view(actor)].filter(([key]) => key.startsWith("roll:"));
+      expect(rolls.map(([, roll]) => roll)).toMatchObject([{ targetName: "goblin" }]);
+    }
+  });
+
   it("never applies damage by itself", () => {
     const { table, gm, ana, store } = createEncounter();
     table.execute(ana, { type: "roll.damage", ...bowAttack, critical: false });
