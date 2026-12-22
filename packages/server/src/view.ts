@@ -17,6 +17,9 @@ export function buildView(table: Table, actor: Actor): View {
 /** Takes the place of a sheet that cannot be computed. */
 const UNAVAILABLE = { unavailable: true };
 
+/** How many changes and deleted entities the GM sees at once. */
+const RECENT_CHANGES = 50;
+
 /** One broken entity must not leave everybody without a view. */
 function attempt<T>(compute: () => T): T | undefined {
   try {
@@ -43,6 +46,13 @@ function gmView(table: Table): View {
   }
   for (const roll of table.rolls()) {
     view.set(`roll:${roll.id}`, { id: roll.id, at: roll.at, ...(roll.data as RollRecord) });
+  }
+  for (const entry of table.store.historySummary(RECENT_CHANGES)) {
+    view.set(`history:${entry.id}`, { ...entry });
+  }
+  for (const { kind, id, name, deletedAt } of table.store.trashSummary(RECENT_CHANGES)) {
+    // A removed player comes back by undoing the change, not from the trash.
+    if (kind !== "player") view.set(`trash:${kind}:${id}`, { kind, id, name, deletedAt });
   }
   return view;
 }

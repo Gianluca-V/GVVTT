@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createEncounter, createTable } from "./helpers";
+import { createEncounter, createTable, GM } from "./helpers";
 
 describe("edits that must not fail", () => {
   it("creates valid ids from long names", () => {
@@ -28,5 +28,22 @@ describe("edits that must not fail", () => {
     expect(store.get("token", id)?.hidden).toBe(true);
     const outside = { position: { x: 7, y: 0, elevation: 0 } };
     expect(() => gm({ type: "entity.update", kind: "token", id, patch: outside })).toThrow();
+  });
+});
+
+describe("history and trash for the GM", () => {
+  it("shows what changed, what was undone and what can be restored, only to the GM", () => {
+    const { table, gm, ana } = createEncounter();
+    const { changeId } = gm({ type: "entity.delete", kind: "npc", id: "assassin" }) as {
+      changeId: number;
+    };
+    const key = `history:${changeId}`;
+    expect(table.view(GM).get(key)).toMatchObject({ label: "delete npc assassin", undone: false });
+    expect(table.view(GM).get("trash:npc:assassin")).toMatchObject({ name: "SECRET-ASSASSIN" });
+    gm({ type: "history.undo", changeId });
+    expect(table.view(GM).get(key)).toMatchObject({ undone: true });
+    expect(table.view(GM).has("trash:npc:assassin")).toBe(false);
+    const keys = [...table.view(ana).keys()];
+    expect(keys.filter((entry) => /^(history|trash):/.test(entry))).toEqual([]);
   });
 });

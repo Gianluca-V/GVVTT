@@ -199,6 +199,24 @@ export class Store {
     }));
   }
 
+  /** The latest changes without their content, light enough to send after every change. */
+  historySummary(limit: number): Omit<HistoryEntry, "changes">[] {
+    const rows = this.db
+      .prepare("SELECT id, at, author, label, undoes, undone FROM history ORDER BY id DESC LIMIT ?")
+      .all(limit) as (Omit<HistoryEntry, "changes" | "undone"> & { undone: number })[];
+    return rows.map((row) => ({ ...row, undone: row.undone === 1 }));
+  }
+
+  trashSummary(limit: number): { kind: Kind; id: string; name: string; deletedAt: string }[] {
+    return this.db
+      .prepare(
+        `SELECT kind, id, deleted_at AS deletedAt,
+                coalesce(json_extract(data, '$.name'), json_extract(data, '$.title'), id) AS name
+         FROM entities WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT ?`,
+      )
+      .all(limit) as { kind: Kind; id: string; name: string; deletedAt: string }[];
+  }
+
   /** Saves an entity that must always exist, outside the history. */
   initialize(kind: Kind, entity: unknown): void {
     const { id, ...rest } = ENTITY_SCHEMAS[kind].parse(entity);

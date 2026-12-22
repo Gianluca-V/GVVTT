@@ -5,3 +5,4 @@ export * from "./live";
 export * from "./store";
 export * from "./table";
 export * from "./view";
+export * from "./web";

@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Command } from "./commands";
 import { TableError } from "./errors";
 import type { Actor, Table } from "./table";
+import { createWebHandler, type WebOptions } from "./web";
 
 const ClientMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("hello"), key: z.string().min(1).max(200) }),
@@ -28,7 +29,7 @@ const HELLO_TIMEOUT = 10_000;
 const HEARTBEAT = 30_000;
 const MAX_MESSAGE = 1024 * 1024;
 
-export interface LiveServerOptions {
+export interface LiveServerOptions extends WebOptions {
   gmKey: string;
   port: number;
   host?: string;
@@ -42,20 +43,15 @@ export interface LiveServer {
 
 export async function startLiveServer(
   table: Table,
-  { gmKey, port, host = "127.0.0.1" }: LiveServerOptions,
+  { gmKey, port, host = "127.0.0.1", ...web }: LiveServerOptions,
 ): Promise<LiveServer> {
-  const http = createServer((request, response) => {
-    const healthy = request.url === "/health";
-    response.writeHead(healthy ? 200 : 404, { "content-type": "text/plain" });
-    response.end(healthy ? "ok" : "not found");
-  });
+  const authenticate = (key: string): Actor | undefined =>
+    sameKey(key, gmKey) ? { role: "gm", name: "GM" } : table.authenticate(key);
+  const http = createServer(createWebHandler(web, authenticate));
   const sockets = new WebSocketServer({ server: http, path: "/live", maxPayload: MAX_MESSAGE });
   // The HTTP server reports its errors below; without this, they would also stop the process.
   sockets.on("error", () => {});
   const connections = new Set<Connection>();
-
-  const authenticate = (key: string): Actor | undefined =>
-    sameKey(key, gmKey) ? { role: "gm", name: "GM" } : table.authenticate(key);
 
   sockets.on("connection", (socket) => {
     const connection = new Connection(socket, table, authenticate);

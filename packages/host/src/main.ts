@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { listenMcp } from "@gvvtt/mcp";
 import { startLiveServer, Store, Table } from "@gvvtt/server";
 
@@ -18,12 +19,17 @@ mkdirSync(folder, { recursive: true });
 const store = new Store(join(folder, "campaign.sqlite"));
 const table = new Table(store);
 
+// `npm start` builds the page first.
+const page = fileURLToPath(new URL("../../client/dist", import.meta.url));
+
 // A new key on every start: it is never written to disk.
 const gmKey = randomBytes(24).toString("base64url");
 const live = await startLiveServer(table, {
   gmKey,
   port: ports.live,
   host: process.env.GVVTT_HOST ?? "127.0.0.1",
+  clientFolder: existsSync(join(page, "index.html")) ? page : undefined,
+  assetsFolder: join(folder, "assets"),
 });
 const mcp = await listenMcp(table, ports.mcp);
 

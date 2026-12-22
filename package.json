@@ -10,7 +10,8 @@
     "packages/*"
   ],
   "scripts": {
-    "start": "tsx packages/host/src/main.ts",
+    "start": "npm run build --silent && tsx packages/host/src/main.ts",
+    "build": "npm run build --silent -w @gvvtt/client",
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },

@@ -1,0 +1,127 @@
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type LiveServer, startLiveServer } from "../src/index";
+import { createEncounter } from "./helpers";
+
+const PNG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.from("rest of the image"),
+]);
+
+describe("web server", () => {
+  let folder: string;
+  let server: LiveServer;
+  let playerKey: string;
+  const url = (path: string) => `http://127.0.0.1:${server.port}${path}`;
+  const upload = (body: string | Buffer<ArrayBuffer>, key: string | undefined = "gm-key") =>
+    fetch(url("/assets"), {
+      method: "POST",
+      body,
+      ...(key === undefined ? {} : { headers: { authorization: `Bearer ${key}` } }),
+    });
+
+  beforeEach(async () => {
+    folder = mkdtempSync(join(tmpdir(), "gvvtt-web-"));
+    const client = mkdtempSync(join(folder, "client-"));
+    writeFileSync(join(client, "index.html"), "<!doctype html><title>mesa</title>");
+    writeFileSync(join(client, "app.js"), "start()");
+    writeFileSync(join(folder, "campaign.sqlite"), "PRIVATE");
+    const { table, invite } = createEncounter();
+    playerKey = invite.key;
+    server = await startLiveServer(table, {
+      gmKey: "gm-key",
+      port: 0,
+      clientFolder: client,
+      assetsFolder: join(folder, "assets"),
+    });
+  });
+  afterEach(async () => {
+    await server.close();
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it("serves the page with headers that keep it closed to other sites", async () => {
+    const page = await fetch(url("/"));
+    expect(await page.text()).toContain("mesa");
+    expect(page.headers.get("content-type")).toContain("text/html");
+    expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    const script = await fetch(url("/app.js"));
+    expect(script.headers.get("content-type")).toContain("javascript");
+    expect((await fetch(url("/missing.js"))).status).toBe(404);
+  });
+
+  it("never serves files outside the page and the images", async () => {
+    const raw = (path: string) =>
+      new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
+        request({ port: server.port, host: "127.0.0.1", path }, (response) => {
+          let body = "";
+          response.on("data", (chunk) => (body += String(chunk)));
+          response.on("end", () => resolve({ status: response.statusCode, body }));
+        })
+          .on("error", reject)
+          .end();
+      });
+    for (const path of [
+      "/../campaign.sqlite",
+      "/%2e%2e/campaign.sqlite",
+      "/..%5ccampaign.sqlite",
+      "/assets/../campaign.sqlite",
+      "/assets/..%2f..%2fcampaign.sqlite",
+      "/assets/campaign.sqlite",
+      "/assets/",
+      "//",
+      "/%",
+    ]) {
+      const { status, body } = await raw(path);
+      expect([path, status]).toEqual([path, 404]);
+      expect(body).not.toContain("PRIVATE");
+    }
+  });
+
+  it("stores an image once and serves it back", async () => {
+    const first = await upload(PNG);
+    expect(first.status).toBe(201);
+    const { assetId } = (await first.json()) as { assetId: string };
+    expect(assetId).toMatch(/^[0-9a-f]{64}\.png$/);
+    expect(((await (await upload(PNG)).json()) as { assetId: string }).assetId).toBe(assetId);
+    expect(readdirSync(join(folder, "assets"))).toEqual([assetId]);
+
+    const image = await fetch(url(`/assets/${assetId}`));
+    expect(image.headers.get("content-type")).toBe("image/png");
+    expect(image.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(Buffer.from(await image.arrayBuffer())).toEqual(PNG);
+  });
+
+  it("accepts images only from people at the table", async () => {
+    expect((await upload(PNG, "")).status).toBe(401);
+    expect((await upload(PNG, "wrong")).status).toBe(401);
+    expect((await upload(PNG, playerKey)).status).toBe(201);
+  });
+
+  it("rejects files that are not images and files that are too big", async () => {
+    expect((await upload("<svg onload='x()'/>")).status).toBe(415);
+    const big = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]);
+    expect((await upload(big, playerKey)).status).toBe(413);
+    expect((await upload(big)).status).toBe(201);
+    // The size is also checked while reading, because the declared one can be missing or false.
+    let sent = 0;
+    const undeclared = new ReadableStream({
+      pull(controller) {
+        if (sent++ < 8) controller.enqueue(new Uint8Array(1024 * 1024));
+        else controller.close();
+      },
+    });
+    const { status } = await fetch(url("/assets"), {
+      method: "POST",
+      body: undeclared,
+      duplex: "half",
+      headers: { authorization: `Bearer ${playerKey}` },
+    } as RequestInit);
+    expect(status).toBe(413);
+    expect(readdirSync(join(folder, "assets")).every((name) => name.endsWith(".png"))).toBe(true);
+  });
+});

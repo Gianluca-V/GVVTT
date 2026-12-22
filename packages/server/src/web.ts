@@ -1,0 +1,196 @@
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream, readdirSync } from "node:fs";
+import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
+import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
+import { extname, join, relative, sep } from "node:path";
+import type { Actor } from "./table";
+
+const MEGABYTE = 1024 * 1024;
+/** Milliseconds that a refused upload may keep sending. */
+const REFUSED_GRACE = 2000;
+const UPLOAD_LIMIT = { gm: 40 * MEGABYTE, player: 5 * MEGABYTE };
+
+const PAGE_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".wasm": "application/wasm",
+};
+
+/** Formats are recognized by their content. SVG is left out because it can carry scripts. */
+const IMAGES = [
+  { extension: "png", type: "image/png", matches: (b: Buffer) => hex(b, 0, 8) === "89504e470d0a1a0a" },
+  { extension: "jpg", type: "image/jpeg", matches: (b: Buffer) => hex(b, 0, 3) === "ffd8ff" },
+  {
+    extension: "webp",
+    type: "image/webp",
+    matches: (b: Buffer) =>
+      b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP",
+  },
+];
+const hex = (buffer: Buffer, start: number, end: number) => buffer.toString("hex", start, end);
+const ASSET_PATH = /^\/assets\/([0-9a-f]{64}\.(png|jpg|webp))$/;
+
+const PAGE_POLICY = [
+  "default-src 'self'",
+  "img-src 'self' blob: data:",
+  "style-src 'self' 'unsafe-inline'",
+  "connect-src 'self' ws: wss:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+export interface WebOptions {
+  /** The built page. Without it, only the live connection is available. */
+  clientFolder?: string | undefined;
+  /** Where uploaded images are kept. Without it, uploads are not available. */
+  assetsFolder?: string | undefined;
+}
+
+export function createWebHandler(
+  { clientFolder, assetsFolder }: WebOptions,
+  authenticate: (key: string) => Actor | undefined,
+): RequestListener {
+  // Requests only choose among these files, so no path can reach anything else.
+  const pages = clientFolder ? listFiles(clientFolder) : new Map<string, string>();
+
+  return (request, response) => {
+    response.setHeader("x-content-type-options", "nosniff");
+    response.setHeader("referrer-policy", "no-referrer");
+    const path = request.url?.split("?", 1)[0] ?? "/";
+    const reading = request.method === "GET" || request.method === "HEAD";
+
+    if (reading && path === "/health") return finish(response, 200, "ok");
+    if (request.method === "POST" && path === "/assets" && assetsFolder) {
+      upload(request, response, assetsFolder, authenticate).catch((error: unknown) => {
+        console.error("An upload failed", error);
+        if (!response.headersSent) finish(response, 500, "upload failed");
+      });
+      return;
+    }
+    const asset = ASSET_PATH.exec(path);
+    if (reading && asset?.[1] && assetsFolder) {
+      const type = IMAGES.find(({ extension }) => extension === asset[2])?.type;
+      response.setHeader("content-security-policy", "default-src 'none'");
+      // The name is the hash of the content, so it can never change.
+      response.setHeader("cache-control", "private, max-age=31536000, immutable");
+      return sendFile(request, response, join(assetsFolder, asset[1]), type);
+    }
+    const page = pages.get(path === "/" ? "/index.html" : path);
+    if (reading && page) {
+      response.setHeader("content-security-policy", PAGE_POLICY);
+      response.setHeader("cache-control", "no-cache");
+      return sendFile(request, response, page, PAGE_TYPES[extname(page)]);
+    }
+    return finish(response, 404, "not found");
+  };
+}
+
+async function upload(
+  request: IncomingMessage,
+  response: ServerResponse,
+  folder: string,
+  authenticate: (key: string) => Actor | undefined,
+): Promise<void> {
+  const key = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
+  const actor = key ? authenticate(key) : undefined;
+  if (!actor) return refuse(request, response, 401, "unauthorized");
+
+  const limit = UPLOAD_LIMIT[actor.role];
+  if (Number(request.headers["content-length"] ?? 0) > limit) {
+    return refuse(request, response, 413, "too large");
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  const body = request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>;
+  for await (const chunk of body) {
+    size += chunk.length;
+    if (size > limit) return refuse(request, response, 413, "too large");
+    chunks.push(chunk);
+  }
+
+  const content = Buffer.concat(chunks);
+  const image = IMAGES.find(({ matches }) => matches(content));
+  if (!image) return finish(response, 415, "not an image");
+  const assetId = `${createHash("sha256").update(content).digest("hex")}.${image.extension}`;
+  await mkdir(folder, { recursive: true });
+  if (!(await readdir(folder)).includes(assetId)) {
+    // Written apart first, so an interruption never leaves half an image under its final name.
+    const partial = join(folder, `${randomUUID()}.partial`);
+    try {
+      await writeFile(partial, content);
+      await rename(partial, join(folder, assetId));
+    } finally {
+      await rm(partial, { force: true });
+    }
+  }
+  response.writeHead(201, { "content-type": "application/json" });
+  response.end(JSON.stringify({ assetId }));
+}
+
+/**
+ * Answers and discards the rest of the body for a moment. Closing at once would lose the answer,
+ * because the browser is still sending.
+ */
+function refuse(
+  request: IncomingMessage,
+  response: ServerResponse,
+  status: number,
+  text: string,
+): void {
+  response.setHeader("connection", "close");
+  request.resume();
+  const timer = setTimeout(() => request.destroy(), REFUSED_GRACE);
+  request.once("close", () => clearTimeout(timer));
+  finish(response, status, text);
+}
+
+function finish(response: ServerResponse, status: number, text: string): void {
+  response.writeHead(status, { "content-type": "text/plain" });
+  response.end(text);
+}
+
+function sendFile(
+  request: IncomingMessage,
+  response: ServerResponse,
+  file: string,
+  type = "application/octet-stream",
+): void {
+  const stream = createReadStream(file);
+  stream.once("error", () => {
+    if (response.headersSent) {
+      response.destroy();
+      return;
+    }
+    response.removeHeader("cache-control");
+    finish(response, 404, "not found");
+  });
+  stream.once("open", () => {
+    response.writeHead(200, { "content-type": type });
+    if (request.method === "HEAD") {
+      stream.destroy();
+      response.end();
+    } else {
+      stream.pipe(response);
+    }
+  });
+  response.once("close", () => stream.destroy());
+}
+
+function listFiles(folder: string): Map<string, string> {
+  return new Map(
+    readdirSync(folder, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => {
+        const file = join(entry.parentPath, entry.name);
+        return [`/${relative(folder, file).split(sep).join("/")}`, file];
+      }),
+  );
+}
