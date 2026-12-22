@@ -1809,13 +1809,29 @@ button.box-main:hover,
   overflow-wrap: anywhere;
 }
 
-.inventory-name > summary {
+.inventory-name > summary,
+.described summary {
   padding: 0.25rem 0;
 }
 
-.inventory-name > .prose {
+.inventory-name > .prose,
+.described .prose {
   padding: 0.25rem 0 0.625rem;
   font-weight: 400;
+}
+
+.features {
+  border-top: 1px solid var(--rule);
+}
+
+.described {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 0.625rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 600;
 }
 
 .cell {

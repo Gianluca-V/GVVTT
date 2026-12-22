@@ -6,7 +6,7 @@ import {
   weaponAttack,
 } from "@gvvtt/rules";
 import type { ActorRef, AttackSpec } from "@gvvtt/server";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { t } from "../i18n";
 import { explainStat, signed } from "../rolls/explain";
 import { useTable } from "../table/session";
@@ -262,35 +262,80 @@ function Features({ character, sheet }: { character: Character; sheet: Character
     ...character.feats,
   ]);
   const feats = [...featIds].flatMap((id) => content.feats.get(id) ?? []);
-  if (!sheet.features.length && !feats.length) return null;
+  const progress = character.classes.flatMap(({ classId, level }) => {
+    const definition = content.classes.get(classId);
+    const columns = (definition?.progression ?? [])
+      .map(({ name, values }) => ({ name, value: values[level - 1] ?? "—" }))
+      .filter(({ value }) => value !== "—");
+    return definition && columns.length ? [{ id: classId, name: definition.name, columns }] : [];
+  });
+  if (!sheet.features.length && !feats.length && !background) return null;
   return (
     <Section title={t.sheet.features} closed>
-      {sheet.features.map(({ id, name, description, toggle }) => (
-        <article key={id} className="feature">
-          <h4>{name}</h4>
-          {toggle ? (
-            <CheckField
-              label={t.sheet.active}
-              checked={character.activeFeatures.includes(id)}
-              onChange={(on) =>
-                patch({
-                  activeFeatures: on
-                    ? [...character.activeFeatures, id]
-                    : character.activeFeatures.filter((other) => other !== id),
-                })
-              }
-            />
-          ) : null}
-          {description ? <p className="prose">{description}</p> : null}
-        </article>
+      {progress.map(({ id, name, columns }) => (
+        <p key={id} className="facts">
+          {name}: {columns.map((column) => `${column.name} ${column.value}`).join(" · ")}
+        </p>
       ))}
-      {feats.map(({ id, name, description }) => (
-        <article key={`feat-${id}`} className="feature">
-          <h4>{name}</h4>
-          {description ? <p className="prose">{description}</p> : null}
-        </article>
-      ))}
+      <div className="features">
+        {sheet.features.map(({ id, name, description, toggle }) => (
+          <Described key={id} name={name} description={description}>
+            {toggle ? (
+              <CheckField
+                label={t.sheet.active}
+                checked={character.activeFeatures.includes(id)}
+                onChange={(on) =>
+                  patch({
+                    activeFeatures: on
+                      ? [...character.activeFeatures, id]
+                      : character.activeFeatures.filter((other) => other !== id),
+                  })
+                }
+              />
+            ) : null}
+          </Described>
+        ))}
+        {feats.map(({ id, name, description }) => (
+          <Described key={`feat-${id}`} name={name} description={description} />
+        ))}
+        {background ? (
+          <Described
+            name={background.name}
+            description={[
+              background.description,
+              background.tool && t.sheet.backgroundTool(background.tool),
+            ]
+              .filter(Boolean)
+              .join("\n\n")}
+          />
+        ) : null}
+      </div>
     </Section>
+  );
+}
+
+/** A name that opens its text, which can be long. */
+function Described({
+  name,
+  description,
+  children,
+}: {
+  name: string;
+  description: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="described">
+      {description ? (
+        <details>
+          <summary>{name}</summary>
+          <p className="prose">{description}</p>
+        </details>
+      ) : (
+        <strong>{name}</strong>
+      )}
+      {children}
+    </div>
   );
 }
 

@@ -216,7 +216,15 @@ export function CharacterEditor({ id, saved }: EditorProps<Character>) {
         />
         <Adder
           label={t.character.addFeat}
-          choices={namesOf(content.feats, (feat) => !feats.includes(feat.id))}
+          choices={[...content.feats.values()]
+            .filter(({ id }) => !feats.includes(id))
+            .sort(byName)
+            .map(({ id, name, category }) => [
+              id,
+              category === "invocation" || category === "metamagic"
+                ? `${name} (${t.character.classOptions[category]})`
+                : name,
+            ])}
           onAdd={(feat) => set({ feats: [...feats, feat] })}
         />
       </Group>
