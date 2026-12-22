@@ -1,0 +1,135 @@
+import { Store, Table } from "@gvvtt/server";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createCampaignMcpHandler } from "../src/index";
+
+describe("campaign MCP server", () => {
+  let store: Store;
+  let table: Table;
+  let client: Client;
+
+  beforeEach(async () => {
+    store = new Store(":memory:");
+    table = new Table(store);
+    const handler = createCampaignMcpHandler(table);
+    client = new Client({ name: "test", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL("http://test.local/mcp"), {
+        fetch: (url, init) => handler.fetch(new Request(url, init)),
+      }),
+    );
+  });
+  afterEach(async () => {
+    await client.close();
+    store.close();
+  });
+
+  async function call(name: string, args: Record<string, unknown> = {}) {
+    const result = await client.callTool({ name, arguments: args });
+    const [block] = result.content as { type: string; text: string }[];
+    return { isError: result.isError === true, text: block?.text ?? "" };
+  }
+  const json = async (name: string, args?: Record<string, unknown>) => {
+    const { isError, text } = await call(name, args);
+    expect(isError, text).toBe(false);
+    return JSON.parse(text);
+  };
+
+  it("describes every tool", async () => {
+    const { tools } = await client.listTools();
+    expect(tools.map(({ name }) => name).sort()).toEqual([
+      "create_entities",
+      "delete_entity",
+      "describe_kind",
+      "get_campaign_overview",
+      "get_entity",
+      "list_entities",
+      "list_history",
+      "list_trash",
+      "restore_entity",
+      "undo_change",
+      "update_entity",
+    ]);
+    expect(tools.every(({ description }) => (description ?? "").length > 20)).toBe(true);
+  });
+
+  it("builds a campaign in one call that can be undone", async () => {
+    await json("create_entities", {
+      entities: [
+        { kind: "journal", data: { title: "Prólogo", content: "Llueve.", visibility: "players" } },
+        { kind: "npc", data: { id: "goblin", name: "Goblin", ac: 15, maxHp: 10 } },
+        { kind: "scene", data: { id: "cave", name: "Cueva" } },
+        {
+          kind: "token",
+          data: {
+            sceneId: "cave",
+            name: "Goblin",
+            actor: { kind: "npc", id: "goblin" },
+            position: { x: 1, y: 1 },
+          },
+        },
+      ],
+    });
+    const overview = await json("get_campaign_overview");
+    expect(overview.entities.npc).toEqual([{ id: "goblin", name: "Goblin" }]);
+    expect(overview.entities.journal).toEqual([{ id: "prologo", name: "Prólogo" }]);
+    expect((await json("list_history"))[0]).toMatchObject({ author: "IA" });
+
+    await json("undo_change");
+    expect(store.list("npc")).toEqual([]);
+  });
+
+  it("edits, deletes and restores", async () => {
+    await json("create_entities", {
+      entities: [{ kind: "npc", data: { id: "goblin", name: "Goblin", ac: 15, maxHp: 10 } }],
+    });
+    await json("update_entity", { kind: "npc", id: "goblin", patch: { maxHp: 12 } });
+    expect((await json("get_entity", { kind: "npc", id: "goblin" })).entity.maxHp).toBe(12);
+    await json("delete_entity", { kind: "npc", id: "goblin" });
+    expect(await json("list_trash")).toMatchObject([{ kind: "npc", id: "goblin" }]);
+    await json("restore_entity", { kind: "npc", id: "goblin" });
+    expect(store.get("npc", "goblin")?.maxHp).toBe(12);
+  });
+
+  it("explains mistakes so that the agent can correct them", async () => {
+    const missingFields = await call("create_entities", {
+      entities: [{ kind: "npc", data: { name: "Goblin" } }],
+    });
+    expect(missingFields.isError).toBe(true);
+    expect(missingFields.text).toContain("maxHp");
+    const unknown = await call("get_entity", { kind: "npc", id: "nobody" });
+    expect(unknown).toMatchObject({ isError: true });
+    expect(unknown.text).toContain("nobody");
+  });
+
+  it("finds built-in content and returns the derived sheet of a character", async () => {
+    const swords = await json("list_entities", { kind: "item", query: "espada" });
+    expect(swords).toContainEqual({ id: "longsword", name: "Espada larga", source: "srd" });
+    await json("create_entities", {
+      entities: [
+        {
+          kind: "character",
+          data: { id: "aria", name: "Aria", classes: [{ classId: "fighter", level: 1 }] },
+        },
+      ],
+    });
+    const { sheet } = await json("get_entity", { kind: "character", id: "aria" });
+    expect(sheet.maxHp.total).toBe(10);
+  });
+
+  it("documents the fields of each kind", async () => {
+    const schema = await json("describe_kind", { kind: "npc" });
+    expect(schema.properties).toHaveProperty("actions");
+    expect(schema.required).toEqual(expect.arrayContaining(["name", "ac", "maxHp"]));
+  });
+
+  it("never exposes player keys", async () => {
+    const { key } = table.execute(
+      { role: "gm", name: "GM" },
+      { type: "player.invite", name: "Ana" },
+    ) as { key: string };
+    const everything = [await call("get_campaign_overview"), await call("list_history")];
+    expect(JSON.stringify(everything)).not.toContain(key);
+    expect((await call("get_entity", { kind: "player", id: "ana" })).isError).toBe(true);
+  });
+});

@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
+    "start": "tsx packages/host/src/main.ts",
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },

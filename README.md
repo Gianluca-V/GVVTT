@@ -7,17 +7,47 @@ computer and players join from a browser.
 
 | Package | Purpose | Status |
 |---|---|---|
-| `packages/rules` | Pure rules engine: dice, characters, attacks, distances | In progress |
-| `packages/server` | Authoritative server, storage, undo history | Planned |
-| `packages/mcp` | MCP server so an AI agent can edit a campaign | Planned |
+| `packages/rules` | Pure rules engine: dice, characters, attacks, distances | Working |
+| `packages/server` | Authoritative server, storage, permissions, undo history | In progress |
+| `packages/mcp` | MCP server so an AI agent can edit a campaign | Working |
+| `packages/host` | Starts everything on the GM's computer | In progress |
 | `packages/web` | Browser client with 2D and 3D maps | Planned |
 
-## Development
+## Running
 
-Requires Node.js 22 or later.
+Requires Node.js 22.13 or later.
 
 ```sh
 npm install
+npm start
+```
+
+The campaign is saved in `data/campaign.sqlite`. Options, as environment variables:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GVVTT_DATA` | `data` | Folder of the campaign |
+| `GVVTT_HOST` | `127.0.0.1` | Use `0.0.0.0` to accept players from the local network |
+| `GVVTT_PORT` | `4000` | Port for players |
+| `GVVTT_MCP_PORT` | `4001` | Port for AI agents; it only accepts connections from this computer |
+
+If you use a tunnel to play over the internet, expose only `GVVTT_PORT`. Never expose the MCP port:
+whoever reaches it has the permissions of the GM.
+
+### Connecting an AI agent
+
+With the server running, for example in Claude Code:
+
+```sh
+claude mcp add --transport http gvvtt http://127.0.0.1:4001/mcp
+```
+
+The agent can create, edit, delete and restore everything in the campaign. Each change is recorded
+and can be undone.
+
+## Development
+
+```sh
 npm test
 npm run typecheck
 ```
