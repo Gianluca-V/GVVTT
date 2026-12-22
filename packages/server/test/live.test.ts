@@ -1,0 +1,185 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import WebSocket from "ws";
+import { type LiveServer, startLiveServer } from "../src/index";
+import { createEncounter } from "./helpers";
+
+type Message = Record<string, unknown> & { type: string };
+
+/** A client that keeps its own copy of the view, as the browser will. */
+class Client {
+  readonly state = new Map<string, unknown>();
+  readonly received: Message[] = [];
+  closeCode: number | undefined;
+  private readonly socket: WebSocket;
+  private waiting: (() => void)[] = [];
+  private nextId = 1;
+
+  constructor(url: string) {
+    this.socket = new WebSocket(url);
+    this.socket.on("message", (raw) => {
+      const message = JSON.parse(String(raw)) as Message;
+      this.received.push(message);
+      if (message.type === "patch") {
+        const { set, remove } = message as unknown as {
+          set: Record<string, unknown>;
+          remove: string[];
+        };
+        for (const [key, value] of Object.entries(set)) this.state.set(key, value);
+        for (const key of remove) this.state.delete(key);
+      }
+      this.wake();
+    });
+    this.socket.on("close", (code) => {
+      this.closeCode = code;
+      this.wake();
+    });
+    this.socket.on("error", () => this.wake());
+  }
+
+  async until(condition: () => boolean): Promise<void> {
+    const deadline = Date.now() + 2000;
+    while (!condition()) {
+      if (Date.now() > deadline) throw new Error("Timed out waiting for the server");
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 50);
+        this.waiting.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+  }
+
+  async send(message: unknown): Promise<void> {
+    await this.until(() => this.socket.readyState === WebSocket.OPEN);
+    this.socket.send(typeof message === "string" ? message : JSON.stringify(message));
+  }
+
+  async join(key: string): Promise<void> {
+    await this.send({ type: "hello", key });
+    await this.until(() => this.state.size > 0 || this.closeCode !== undefined);
+  }
+
+  async run(command: unknown): Promise<Message> {
+    const id = this.nextId++;
+    await this.send({ type: "command", id, command });
+    const find = () => this.received.find((m) => m.type === "result" && m.id === id);
+    await this.until(() => find() !== undefined);
+    return find() as Message;
+  }
+
+  close(): void {
+    this.socket.close();
+  }
+
+  private wake(): void {
+    const waiting = this.waiting;
+    this.waiting = [];
+    for (const resolve of waiting) resolve();
+  }
+}
+
+describe("live server", () => {
+  let server: LiveServer;
+  let context: ReturnType<typeof createEncounter>;
+  let clients: Client[];
+  const connect = () => {
+    const client = new Client(`ws://127.0.0.1:${server.port}/live`);
+    clients.push(client);
+    return client;
+  };
+
+  beforeEach(async () => {
+    clients = [];
+    context = createEncounter();
+    server = await startLiveServer(context.table, { gmKey: "gm-key", port: 0 });
+  });
+  afterEach(async () => {
+    for (const client of clients) client.close();
+    await server.close();
+  });
+
+  it("gives each person their own view and sends changes to everyone", async () => {
+    const [gm, ana] = [connect(), connect()];
+    await Promise.all([gm.join("gm-key"), ana.join(context.invite.key)]);
+    expect(gm.state.has("npc:goblin")).toBe(true);
+    expect(ana.state.has("npc:goblin")).toBe(false);
+
+    const move = { type: "token.move", tokenId: "t-aria", path: [{ x: 2, y: 2, elevation: 0 }] };
+    expect(await ana.run(move)).toMatchObject({ ok: true, result: { distance: 10 } });
+    const position = { x: 2, y: 2, elevation: 0 };
+    await gm.until(
+      () => JSON.stringify(gm.state.get("token:t-aria")).includes(JSON.stringify(position)),
+    );
+    expect(ana.state.get("token:t-aria")).toMatchObject({ position });
+  });
+
+  it("adds and removes a token when the GM shows or hides it", async () => {
+    const [gm, ana] = [connect(), connect()];
+    await Promise.all([gm.join("gm-key"), ana.join(context.invite.key)]);
+    const hide = (hidden: boolean) =>
+      gm.run({ type: "entity.update", kind: "token", id: "t-assassin", patch: { hidden } });
+    await hide(false);
+    await ana.until(() => ana.state.has("token:t-assassin"));
+    await hide(true);
+    await ana.until(() => !ana.state.has("token:t-assassin"));
+  });
+
+  it("never sends a secret to a player, not even in passing", async () => {
+    const [gm, ana] = [connect(), connect()];
+    await Promise.all([gm.join("gm-key"), ana.join(context.invite.key)]);
+    await gm.run({
+      type: "entity.update",
+      kind: "npc",
+      id: "goblin",
+      patch: { gmNotes: "SECRET-NEW", damageTaken: 7 },
+    });
+    await ana.until(() => JSON.stringify(ana.state.get("token:t-goblin")).includes("bloodied"));
+    expect(JSON.stringify(ana.received)).not.toMatch(/SECRET-(?!ARIA)/);
+  });
+
+  it("reports rejected commands without closing the connection", async () => {
+    const ana = connect();
+    await ana.join(context.invite.key);
+    expect(await ana.run({ type: "history.undo" })).toMatchObject({
+      ok: false,
+      error: { code: "forbidden" },
+    });
+    expect(await ana.run({ type: "nonsense" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid" },
+    });
+    expect(await ana.run({ type: "roll.formula", formula: "1d20" })).toMatchObject({ ok: true });
+  });
+
+  it("rejects wrong keys and commands before joining", async () => {
+    const wrong = connect();
+    await wrong.join("not-a-key");
+    expect(wrong.closeCode).toBe(4001);
+
+    const eager = connect();
+    await eager.send({ type: "command", id: 1, command: { type: "history.undo" } });
+    await eager.until(() => eager.closeCode !== undefined);
+    expect(eager.closeCode).toBe(4001);
+    expect(eager.received).toEqual([]);
+
+    const broken = connect();
+    await broken.send("{");
+    await broken.until(() => broken.closeCode !== undefined);
+    expect(broken.closeCode).toBe(4001);
+  });
+
+  it("lets a player come back with the same key and disconnects revoked ones", async () => {
+    const first = connect();
+    await first.join(context.invite.key);
+    first.close();
+    await first.until(() => first.closeCode !== undefined);
+    const again = connect();
+    await again.join(context.invite.key);
+    expect(again.state.get("character:aria")).toMatchObject({ backstory: "SECRET-ARIA" });
+
+    context.gm({ type: "player.new-key", playerId: context.invite.playerId });
+    await again.until(() => again.closeCode !== undefined);
+    expect(again.closeCode).toBe(4001);
+  });
+});

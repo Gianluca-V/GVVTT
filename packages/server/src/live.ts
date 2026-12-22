@@ -1,0 +1,190 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { type WebSocket, WebSocketServer } from "ws";
+import { z } from "zod";
+import type { Command } from "./commands";
+import { TableError } from "./errors";
+import type { Actor, Table } from "./table";
+
+const ClientMessageSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("hello"), key: z.string().min(1).max(200) }),
+  z.strictObject({ type: z.literal("command"), id: z.int().min(0), command: z.unknown() }),
+]);
+
+export type ServerMessage =
+  | { type: "welcome"; role: Actor["role"] }
+  /** Changes to the view of this person; the first one contains everything. */
+  | { type: "patch"; set: Record<string, unknown>; remove: string[] }
+  | { type: "result"; id: number; ok: true; result: unknown }
+  | { type: "result"; id: number; ok: false; error: { code: string; message: string } };
+
+/** Close code for a missing, wrong or replaced key. */
+export const CLOSE_UNAUTHORIZED = 4001;
+
+const HELLO_TIMEOUT = 10_000;
+const HEARTBEAT = 30_000;
+const MAX_MESSAGE = 1024 * 1024;
+
+export interface LiveServerOptions {
+  gmKey: string;
+  port: number;
+  host?: string;
+}
+
+export interface LiveServer {
+  port: number;
+  http: Server;
+  close(): Promise<void>;
+}
+
+export async function startLiveServer(
+  table: Table,
+  { gmKey, port, host = "127.0.0.1" }: LiveServerOptions,
+): Promise<LiveServer> {
+  const http = createServer((request, response) => {
+    const healthy = request.url === "/health";
+    response.writeHead(healthy ? 200 : 404, { "content-type": "text/plain" });
+    response.end(healthy ? "ok" : "not found");
+  });
+  const sockets = new WebSocketServer({ server: http, path: "/live", maxPayload: MAX_MESSAGE });
+  const connections = new Set<Connection>();
+
+  const authenticate = (key: string): Actor | undefined =>
+    sameKey(key, gmKey) ? { role: "gm", name: "GM" } : table.authenticate(key);
+
+  sockets.on("connection", (socket) => {
+    const connection = new Connection(socket, table, authenticate);
+    connections.add(connection);
+    socket.on("close", () => connections.delete(connection));
+  });
+
+  const unsubscribe = table.subscribe(() => {
+    for (const connection of connections) connection.refresh();
+  });
+  const heartbeat = setInterval(() => {
+    for (const connection of connections) connection.checkAlive();
+  }, HEARTBEAT);
+
+  await new Promise<void>((resolve, reject) => {
+    http.once("error", reject);
+    http.listen(port, host, resolve);
+  });
+
+  return {
+    port: (http.address() as AddressInfo).port,
+    http,
+    async close() {
+      clearInterval(heartbeat);
+      unsubscribe();
+      for (const socket of sockets.clients) socket.terminate();
+      await new Promise((resolve) => sockets.close(resolve));
+      await new Promise((resolve) => http.close(resolve));
+    },
+  };
+}
+
+class Connection {
+  private session: { key: string; actor: Actor } | undefined;
+  /** What the client already has, serialized, to send only the differences. */
+  private sent = new Map<string, string>();
+  private alive = true;
+  private readonly helloTimer: NodeJS.Timeout;
+
+  constructor(
+    private readonly socket: WebSocket,
+    private readonly table: Table,
+    private readonly authenticate: (key: string) => Actor | undefined,
+  ) {
+    this.helloTimer = setTimeout(() => this.reject(), HELLO_TIMEOUT);
+    socket.on("message", (raw) => this.receive(String(raw)));
+    socket.on("pong", () => {
+      this.alive = true;
+    });
+    socket.on("error", () => socket.terminate());
+    socket.on("close", () => clearTimeout(this.helloTimer));
+  }
+
+  checkAlive(): void {
+    if (!this.alive) {
+      this.socket.terminate();
+      return;
+    }
+    this.alive = false;
+    this.socket.ping();
+  }
+
+  refresh(): void {
+    if (!this.session || this.socket.readyState !== this.socket.OPEN) return;
+    // The key may have been replaced, or the player removed, since the last change.
+    const actor = this.authenticate(this.session.key);
+    if (!actor) {
+      this.reject();
+      return;
+    }
+
+    const next = new Map<string, string>();
+    const set: Record<string, unknown> = {};
+    for (const [key, value] of this.table.view(actor)) {
+      const text = JSON.stringify(value);
+      next.set(key, text);
+      if (this.sent.get(key) !== text) set[key] = value;
+    }
+    const remove = [...this.sent.keys()].filter((key) => !next.has(key));
+    this.sent = next;
+    if (Object.keys(set).length > 0 || remove.length > 0) {
+      this.send({ type: "patch", set, remove });
+    }
+  }
+
+  private receive(text: string): void {
+    const message = parseMessage(text);
+    if (!this.session) {
+      const actor = message?.type === "hello" ? this.authenticate(message.key) : undefined;
+      if (message?.type !== "hello" || !actor) {
+        this.reject();
+        return;
+      }
+      clearTimeout(this.helloTimer);
+      this.session = { key: message.key, actor };
+      this.send({ type: "welcome", role: actor.role });
+      this.refresh();
+      return;
+    }
+    if (message?.type === "command") this.execute(this.session.actor, message.id, message.command);
+  }
+
+  private execute(actor: Actor, id: number, command: unknown): void {
+    try {
+      const result = this.table.execute(actor, command as Command);
+      this.send({ type: "result", id, ok: true, result });
+    } catch (error) {
+      if (!(error instanceof TableError)) console.error("Unexpected command failure", error);
+      const { code, message } =
+        error instanceof TableError ? error : { code: "internal", message: "Unexpected error" };
+      this.send({ type: "result", id, ok: false, error: { code, message } });
+    }
+  }
+
+  private reject(): void {
+    this.session = undefined;
+    this.socket.close(CLOSE_UNAUTHORIZED, "unauthorized");
+  }
+
+  private send(message: ServerMessage): void {
+    if (this.socket.readyState === this.socket.OPEN) this.socket.send(JSON.stringify(message));
+  }
+}
+
+function parseMessage(text: string) {
+  try {
+    return ClientMessageSchema.safeParse(JSON.parse(text)).data;
+  } catch {
+    return undefined;
+  }
+}
+
+function sameKey(a: string, b: string): boolean {
+  const digest = (text: string) => createHash("sha256").update(text).digest();
+  return timingSafeEqual(digest(a), digest(b));
+}
