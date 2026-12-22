@@ -26,8 +26,8 @@ Assumptions: only the SRD 5.2.1 is free to include, so the catalog and the creat
 - [x] T3 (S2, S3, S10) Details, secrets and rarity: rules, server. Inline. Risk: item 2.
 - [x] T4 (S4) Log: storage and query. Inline. Risk: items 1 and 2.
 - [x] T5 (S7, S8) States and legendary actions: rules, server. Inline.
-- [ ] T6 (S6, S9) Variants, original creatures and props. Inline.
-- [ ] T7 (S2-S10) Client: detail card, states, legendary actions, log, catalog and editors. Inline.
+- [x] T6 (S6, S9) Variants, original creatures and props. Inline. beccbbf.
+- [x] T7 (S2-S10) Client: detail card, states, legendary actions, log, catalog and editors. Inline. b9db3b8.
 - [ ] T8 (S1-S10) Documents, check in a browser, independent verification. Verifier: items 1 and 2.
 
 ## Log
@@ -61,3 +61,6 @@ Assumptions: only the SRD 5.2.1 is free to include, so the catalog and the creat
 
 - L2 (2026-12-22), evidence. T1 and T2: 4 tests RED, then 303 passed; the three fogs checked in a browser in 2D and 3D. T3, T4 and T5: 23 of 24 new tests RED, then the whole suite GREEN; rules in 266b3a4, server in 2e6a970. They share `table.ts` and `view.ts`, so they went in together.
 - L3 (2026-12-22), decision. The rarity never leaves the server for players, but the SRD is public and travels inside the client, so the client must not display it either.
+- L4 (2026-12-22), evidence. T6 and T7: 342 tests, typecheck and build passed. Checked in a browser as GM and as player: details, secrets, states, legendary actions, log, catalog, variants, props and the narrow layout. The MCP offers originals and variants (cf55836).
+- L5 (2026-12-22), independent verification of cf55836. The migration has no defects. Four blockers, all fixed with 7 tests RED, then 349 passed: the notes of a spell reached who knew it (S2), hidden effects left the magic bonus and extra damage visible (S2, S6), new spells, feats, items and NPCs were rejected with the values the form starts with (S5), and copies of a creature inherited states and legendary uses (S7-S9).
+- L6 (2026-12-22), known limits. An equipped item with hidden effects still adds them to the rolls, whose breakdown names them; the form says so. Changes made before the migration by a player who was later renamed count as those of the GM in the log. Editing again an entry of the manual whose copy is in the trash keeps the old secret notes and colors.
