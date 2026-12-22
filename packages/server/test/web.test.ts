@@ -1,3 +1,4 @@
+import { connect } from "node:net";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -123,5 +124,31 @@ describe("web server", () => {
     } as RequestInit);
     expect(status).toBe(413);
     expect(readdirSync(join(folder, "assets")).every((name) => name.endsWith(".png"))).toBe(true);
+  });
+
+  it("keeps listening after a refusal, so the answer is never lost", async () => {
+    const size = 6 * 1024 * 1024;
+    const { hostname, port } = new URL(url("/"));
+    const { answer, sent } = await new Promise<{ answer: string; sent: boolean }>(
+      (resolve, reject) => {
+        const socket = connect(Number(port), hostname);
+        let answer = "";
+        let sent = false;
+        socket.once("error", reject);
+        socket.once("close", () => resolve({ answer, sent }));
+        socket.on("data", (chunk) => {
+          // The body starts only now, when the server has already answered.
+          if (!answer) {
+            setTimeout(() => socket.write(Buffer.alloc(size), (error) => (sent = !error)), 100);
+          }
+          answer += chunk.toString();
+        });
+        socket.write(
+          `POST /assets HTTP/1.1\r\nhost: table\r\nauthorization: Bearer ${playerKey}\r\ncontent-length: ${size}\r\n\r\n`,
+        );
+      },
+    );
+    expect(answer).toMatch(/^HTTP\/1\.1 413 /);
+    expect(sent).toBe(true);
   });
 });

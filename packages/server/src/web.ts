@@ -136,8 +136,8 @@ async function upload(
 }
 
 /**
- * Answers and discards the rest of the body for a moment. Closing at once would lose the answer,
- * because the browser is still sending.
+ * Answers at once, but keeps the connection until the rest of the body has arrived or the grace is
+ * over. Closing while the browser is still sending would lose the answer.
  */
 function refuse(
   request: IncomingMessage,
@@ -145,11 +145,20 @@ function refuse(
   status: number,
   text: string,
 ): void {
-  response.setHeader("connection", "close");
-  request.resume();
+  response.writeHead(status, {
+    "content-type": "text/plain",
+    "content-length": Buffer.byteLength(text),
+    connection: "close",
+  });
+  response.write(text);
   const timer = setTimeout(() => request.destroy(), REFUSED_GRACE);
-  request.once("close", () => clearTimeout(timer));
-  finish(response, status, text);
+  const end = () => {
+    clearTimeout(timer);
+    response.end();
+  };
+  request.once("end", end);
+  request.once("close", end);
+  request.resume();
 }
 
 function finish(response: ServerResponse, status: number, text: string): void {
