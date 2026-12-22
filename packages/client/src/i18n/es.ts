@@ -93,6 +93,7 @@ const situations: Record<Situation, string> = {
   "untrained-armor": "armadura sin entrenamiento",
   "noisy-armor": "armadura ruidosa",
   "magic-weapon": "arma mágica",
+  minimum: "mínimo de 0",
   statblock: "perfil de la criatura",
 };
 const masteries: Record<(typeof WEAPON_MASTERIES)[number], string> = {
@@ -176,6 +177,7 @@ export const es = {
     upload: "No se pudo subir el archivo.",
     "upload-type": "La imagen tiene que ser PNG, JPG o WebP.",
     "upload-size": "El archivo es demasiado grande.",
+    "upload-quota": "Ya subiste muchas imágenes en esta sesión. El GM puede subir esta.",
     "upload-model": "El archivo no es un modelo GLB válido.",
     "upload-unsupported":
       "Ese modelo usa compresión o archivos aparte. En Blender, exportalo como glTF binario (.glb) y sin compresión.",

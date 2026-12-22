@@ -351,7 +351,10 @@ export function speedOf(parts: FlatPart[], conditions: readonly Condition[]): Fi
   if (stopping && total > 0) {
     return fixed([...parts, { source: { kind: "condition", id: stopping }, value: -total }]);
   }
-  return { total: Math.max(0, total), parts };
+  if (total < 0) {
+    return fixed([...parts, { source: { kind: "situation", id: "minimum" }, value: -total }]);
+  }
+  return { total, parts };
 }
 
 /** The score of a skill that is used without rolling. */

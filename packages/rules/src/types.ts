@@ -94,6 +94,7 @@ export type Situation =
   | "untrained-armor"
   | "noisy-armor"
   | "magic-weapon"
+  | "minimum"
   | "statblock";
 
 export interface FlatPart {

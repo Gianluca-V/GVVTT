@@ -215,7 +215,13 @@ describe("speed", () => {
       source: { kind: "condition", id: "grappled" },
       value: -30,
     });
-    for (const sheet of [slowed, held, derive({ conditions: ["poisoned"] })]) {
+    const stuck = derive({ abilities: weak, inventory: plate, exhaustion: 5 });
+    expect(stuck.speed).toBe(0);
+    expect(stuck.speedParts.at(-1)).toEqual({
+      source: { kind: "situation", id: "minimum" },
+      value: 5,
+    });
+    for (const sheet of [slowed, held, stuck, derive({ conditions: ["poisoned"] })]) {
       expect(totalOf(sheet.speedParts)).toBe(sheet.speed);
       expect(totalOf(sheet.passiveParts)).toBe(sheet.passivePerception);
     }
