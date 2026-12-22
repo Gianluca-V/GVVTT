@@ -16,6 +16,7 @@ import {
 } from "../ui/controls";
 import { useDraft } from "../ui/draft";
 import { type EditorProps, EntityForm } from "./EntityForm";
+import { ModelField } from "./ModelField";
 
 export function CampaignEditor({ id, saved }: EditorProps<EntityOf<"campaign">>) {
   const { draft, set, changes } = useDraft(saved);
@@ -121,6 +122,12 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
               : {}),
           })
         }
+      />
+      <ModelField
+        value={draft.map3d}
+        columns={columns ?? 30}
+        // The image of the scene, when there is one, already decides its shape.
+        onChange={(map3d, rows) => set({ map3d, ...(rows && !draft.map2d ? { rows } : {}) })}
       />
       <div className="fields">
         <NumberField

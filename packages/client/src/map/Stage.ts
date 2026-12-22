@@ -1,0 +1,333 @@
+import { squaresOf } from "@gvvtt/rules";
+import {
+  AmbientLight,
+  Box3,
+  Color,
+  CylinderGeometry,
+  DataTexture,
+  DirectionalLight,
+  DoubleSide,
+  Group,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshDepthMaterial,
+  MeshStandardMaterial,
+  type Material,
+  NeutralToneMapping,
+  NearestFilter,
+  type Object3D,
+  PerspectiveCamera,
+  PlaneGeometry,
+  PMREMGenerator,
+  RedFormat,
+  RGBADepthPacking,
+  Scene,
+  SRGBColorSpace,
+  Texture,
+  TextureLoader,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+} from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import type { SeenScene, SeenToken } from "../table/model";
+import { isRevealed } from "./fog";
+import type { Bounds } from "./model3d";
+import { axesOf, FIELD_OF_VIEW, type Orbit, type Place } from "./orbit";
+
+const INK = "#0f3d3a";
+const STOCK = "#dcebe2";
+const COVER = "#0b302e";
+const LIGHT = "#f7fbf8";
+const FEET_PER_SQUARE = 5;
+
+/** The grid has its rows towards the viewer and its heights upwards, as three.js expects. */
+const toWorld = ({ x, y, z }: Place) => new Vector3(x, z, y);
+
+export async function loadModel(url: string): Promise<Object3D> {
+  const { scene } = await new GLTFLoader().loadAsync(url);
+  // The table brings its own light and its own point of view.
+  const extras: Object3D[] = [];
+  scene.traverse((part) => {
+    if ("isLight" in part || "isCamera" in part) extras.push(part);
+  });
+  for (const part of extras) part.removeFromParent();
+  return scene;
+}
+
+export function boundsOf(model: Object3D): Bounds | undefined {
+  const box = new Box3().setFromObject(model);
+  if (box.isEmpty()) return undefined;
+  const { min, max } = box;
+  return { min: { x: min.x, y: min.z, z: min.y }, max: { x: max.x, y: max.z, z: max.y } };
+}
+
+/** Frees the memory that a part of the scene uses in the graphics card. */
+export function disposeOf(root: Object3D): void {
+  root.traverse((part) => {
+    if (!(part instanceof Mesh)) return;
+    part.geometry.dispose();
+    part.customDepthMaterial?.dispose();
+    for (const material of [part.material].flat() as Material[]) {
+      for (const value of Object.values(material)) if (value instanceof Texture) value.dispose();
+      material.dispose();
+    }
+  });
+}
+
+/** The three-dimensional drawing of a scene. It draws only when it is told to. */
+export class Stage {
+  private readonly renderer: WebGLRenderer;
+  private readonly scene = new Scene();
+  private readonly camera = new PerspectiveCamera(FIELD_OF_VIEW);
+  private readonly sun = new DirectionalLight("#fff4e2", 2.2);
+  private readonly surroundings: Texture;
+  private readonly table = new Group();
+  private readonly bases = new Group();
+  private readonly model = new Group();
+  private lowest = 0;
+  private floors = 0;
+  private readonly fog = {
+    fogMap: { value: new DataTexture(new Uint8Array([255]), 1, 1, RedFormat) },
+    fogSize: { value: new Vector2(1, 1) },
+    fogColor: { value: new Color(COVER) },
+    /** How much of a covered square is hidden: everything for players, a part for the GM. */
+    fogStrength: { value: 0 },
+  };
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new WebGLRenderer({ canvas, antialias: true });
+    this.renderer.toneMapping = NeutralToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false;
+    const generator = new PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    this.surroundings = generator.fromScene(room, 0.04).texture;
+    room.dispose();
+    generator.dispose();
+    this.scene.background = new Color(INK);
+    this.scene.environment = this.surroundings;
+    this.scene.environmentIntensity = 0.45;
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.normalBias = 0.03;
+    this.scene.add(new AmbientLight("#dcebe2", 0.5), this.sun, this.sun.target);
+    this.scene.add(this.table, this.bases, this.model);
+  }
+
+  /** The floor of the scene: its image, or plain paper. */
+  async setFloor({ columns, rows }: SeenScene, imageUrl: string | undefined): Promise<void> {
+    const turn = ++this.floors;
+    const image = imageUrl ? await new TextureLoader().loadAsync(imageUrl) : undefined;
+    // Another floor was asked for while the image was loading.
+    if (turn !== this.floors) return image?.dispose();
+    if (image) {
+      image.colorSpace = SRGBColorSpace;
+      image.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    }
+    disposeOf(this.table);
+    this.table.clear();
+
+    const plane = new PlaneGeometry(columns, rows).rotateX(-Math.PI / 2);
+    const paper = new MeshBasicMaterial({
+      ...(image ? { map: image } : { color: STOCK }),
+      toneMapped: false,
+      side: DoubleSide,
+    });
+    this.cover(paper, "paint");
+    const floor = new Mesh(plane, paper);
+    floor.name = "floor";
+    floor.position.set(columns / 2, 0, rows / 2);
+    this.table.add(floor);
+
+    const size = Math.max(columns, rows);
+    this.sun.target.position.set(columns / 2, 0, rows / 2);
+    this.sun.position.set(columns / 2 - size * 0.5, size, rows / 2 + size * 0.35);
+    const { camera } = this.sun.shadow;
+    [camera.left, camera.right, camera.top, camera.bottom] = [-size, size, size, -size];
+    [camera.near, camera.far] = [0.1, size * 3];
+    camera.updateProjectionMatrix();
+    this.layDown();
+  }
+
+  setFog({ columns, rows, fog, revealed }: SeenScene, seeThrough: boolean): void {
+    const squares = new Uint8Array(columns * rows);
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < columns; x++) {
+        squares[y * columns + x] = !fog || isRevealed(revealed, x, y) ? 255 : 0;
+      }
+    }
+    const map = new DataTexture(squares, columns, rows, RedFormat);
+    map.minFilter = map.magFilter = NearestFilter;
+    // Rows of any length: by default, each one has to measure a multiple of four.
+    map.unpackAlignment = 1;
+    map.needsUpdate = true;
+    this.fog.fogMap.value.dispose();
+    this.fog.fogMap.value = map;
+    this.fog.fogSize.value.set(columns, rows);
+    this.fog.fogStrength.value = fog ? (seeThrough ? 0.62 : 1) : 0;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  setModel(model: Object3D | undefined): void {
+    for (const part of [...this.model.children]) {
+      disposeOf(part);
+      part.removeFromParent();
+    }
+    if (!model) return;
+    model.traverse((part) => {
+      if (!(part instanceof Mesh)) return;
+      part.castShadow = part.receiveShadow = true;
+      const materials = [part.material].flat() as MeshStandardMaterial[];
+      for (const material of materials) this.cover(material, "cut");
+      // Without this, the shadow of a covered wall would tell players that it is there.
+      const { map, alphaTest, side } = materials[0] ?? new MeshStandardMaterial();
+      const shadow = new MeshDepthMaterial({
+        depthPacking: RGBADepthPacking,
+        map: map ?? null,
+        alphaTest,
+        side,
+      });
+      this.cover(shadow, "cut");
+      part.customDepthMaterial = shadow;
+    });
+    this.model.add(model);
+  }
+
+  placeModel({ map3d }: SeenScene): void {
+    if (map3d) {
+      const { scale, rotation, offset } = map3d;
+      this.model.scale.setScalar(scale);
+      this.model.rotation.y = (-rotation * Math.PI) / 180;
+      this.model.position.copy(toWorld(offset));
+    }
+    this.layDown();
+  }
+
+  /** The floor goes under the model, so that it never shows through it. */
+  private layDown(): void {
+    this.model.updateMatrixWorld(true);
+    const bounds = this.model.children.length ? boundsOf(this.model) : undefined;
+    this.lowest = bounds ? Math.min(0, bounds.min.z) - 0.02 : 0;
+    const floor = this.table.getObjectByName("floor");
+    if (floor) floor.position.y = this.lowest;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** What stands on the grid under each token; its face is drawn by the page. */
+  setTokens(tokens: readonly SeenToken[]): void {
+    disposeOf(this.bases);
+    this.bases.clear();
+    for (const { position, size, color, hidden } of tokens) {
+      const side = squaresOf(size);
+      const height = position.elevation / FEET_PER_SQUARE;
+      const [x, y] = [position.x + side / 2, position.y + side / 2];
+      const add = (radius: number, thick: number, z: number, tint: string) => {
+        const base = new Mesh(
+          new CylinderGeometry(radius, radius, thick, 48),
+          new MeshBasicMaterial({
+            color: tint,
+            toneMapped: false,
+            transparent: hidden,
+            opacity: hidden ? 0.5 : 1,
+          }),
+        );
+        base.position.copy(toWorld({ x, y, z: z + thick / 2 }));
+        this.bases.add(base);
+      };
+      add(side * 0.46, 0.06, height, INK);
+      add(side * 0.4, 0.08, height, color);
+      if (height === 0) continue;
+      // Off the ground, a post and a mark tell which squares are under it.
+      add(0.035, Math.abs(height), Math.min(0, height), LIGHT);
+      add(side * 0.2, 0.05, 0, LIGHT);
+    }
+  }
+
+  render(orbit: Orbit, { width, height }: { width: number; height: number }): void {
+    if (width === 0 || height === 0) return;
+    const { eye, forward, right, up } = axesOf(orbit);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.near = Math.max(0.05, orbit.distance / 100);
+    this.camera.far = orbit.distance * 10 + 500;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(toWorld(eye));
+    const back = toWorld(forward).negate();
+    this.camera.setRotationFromMatrix(new Matrix4().makeBasis(toWorld(right), toWorld(up), back));
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  dispose(): void {
+    disposeOf(this.scene);
+    this.fog.fogMap.value.dispose();
+    this.surroundings.dispose();
+    this.sun.dispose();
+    this.renderer.dispose();
+  }
+
+  /**
+   * Draws the grid and the fog on a material. The grid follows every surface that looks upwards,
+   * whatever its height. A covered floor is painted with the color of the fog, and anything that
+   * stands on a covered square is cut away, so players cannot see what is there.
+   */
+  private cover(material: Material, how: "paint" | "cut"): void {
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.fog);
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vTable;")
+        .replace("#include <project_vertex>", `#include <project_vertex>\n${ON_TABLE}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\n${FOG_INPUTS}`)
+        .replace(
+          "#include <clipping_planes_fragment>",
+          `#include <clipping_planes_fragment>
+          ${HIDDEN_PART}
+          ${how === "cut" ? "if (hiddenPart > 0.99) discard;" : ""}`,
+        )
+        .replace("#include <colorspace_fragment>", `#include <colorspace_fragment>\n${GRID_AND_FOG}`);
+    };
+    material.customProgramCacheKey = () => `table-${how}`;
+  }
+}
+
+const ON_TABLE = /* glsl */ `
+  vec4 onTable = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+    onTable = instanceMatrix * onTable;
+  #endif
+  vTable = (modelMatrix * onTable).xyz;
+`;
+
+const FOG_INPUTS = /* glsl */ `
+  varying vec3 vTable;
+  uniform sampler2D fogMap;
+  uniform vec2 fogSize;
+  uniform vec3 fogColor;
+  uniform float fogStrength;
+`;
+
+const HIDDEN_PART = /* glsl */ `
+  vec2 fogAt = vTable.xz / fogSize;
+  bool outside = any(lessThan(fogAt, vec2(0.0))) || any(greaterThan(fogAt, vec2(1.0)));
+  float shown = outside ? 0.0 : texture2D(fogMap, clamp(fogAt, 0.0, 0.9999)).r;
+  float hiddenPart = fogStrength * (1.0 - shown);
+`;
+
+/** Lines keep their width on the screen, and fade where the squares are too small to count. */
+const GRID_AND_FOG = /* glsl */ `
+  vec2 squareStep = max(fwidth(vTable.xz), vec2(0.00001));
+  vec2 toLine = abs(fract(vTable.xz - 0.5) - 0.5) / squareStep;
+  float gridLine = 1.0 - smoothstep(0.6, 1.6, min(toLine.x, toLine.y));
+  gridLine *= 1.0 - smoothstep(0.08, 0.2, max(squareStep.x, squareStep.y));
+  vec3 surface = normalize(cross(dFdx(vTable), dFdy(vTable)));
+  if (outside || abs(surface.y) < 0.7) gridLine = 0.0;
+  float brightness = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  vec3 gridColor = brightness > 0.3 ? vec3(0.059, 0.239, 0.227) : vec3(0.863, 0.922, 0.886);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, gridColor, gridLine * 0.6);
+  vec3 veil = linearToOutputTexel(vec4(fogColor, 1.0)).rgb;
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, veil, hiddenPart);
+`;

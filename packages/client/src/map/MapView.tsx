@@ -1,11 +1,24 @@
 import { distanceBetween, pathLength, squaresOf } from "@gvvtt/rules";
-import { CloudFog, Eraser, Maximize, Minus, MousePointer2, Plus, Ruler } from "lucide-react";
+import {
+  Box as BoxIcon,
+  CloudFog,
+  Eraser,
+  Maximize,
+  Minus,
+  MousePointer2,
+  Plus,
+  RotateCw,
+  Ruler,
+} from "lucide-react";
 import {
   type KeyboardEvent,
+  lazy,
   type PointerEvent,
   type ReactNode,
+  Suspense,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -13,16 +26,21 @@ import { t } from "../i18n";
 import { combatOf, type Position, type SeenScene, type SeenToken } from "../table/model";
 import { useTable } from "../table/session";
 import { assetUrl, Button, IconButton } from "../ui/controls";
-import { type Camera, fit, moveBy, open, type Point, SQUARE, squareAt, zoomAt } from "./camera";
+import { type Point, SQUARE } from "./camera";
 import { type Area, areaBetween } from "./fog";
 import { FogLayer } from "./FogLayer";
+import { type Lens, useFlatLens, useOrbitLens } from "./lens";
+import type { Place, Seen } from "./orbit";
 import { SelectedToken } from "./SelectedToken";
 import { TokenMark } from "./TokenMark";
+
+const Stage3D = lazy(() => import("./Stage3D"));
 
 type Tool = "move" | "measure" | "reveal" | "cover";
 
 type Gesture =
   | { kind: "pan"; last: Point; moved: boolean }
+  | { kind: "turn"; last: Point }
   | { kind: "token"; token: SeenToken; grabbed: Point; moved: boolean }
   | { kind: "measure"; from: Point }
   | { kind: "fog"; from: Point; revealed: boolean };
@@ -33,9 +51,16 @@ const SHAKE = 4;
 const FINGER = 22;
 /** Squares smaller than this have no room for the names of every token. */
 const NAMES_FIT = 26;
+/** Radians that the 3D view turns for each pixel. */
+const TURN = 0.008;
+const FEET_PER_SQUARE = 5;
+
+const heightOf = ({ elevation }: Position) => elevation / FEET_PER_SQUARE;
 
 export function MapView() {
-  const { scene, isGm, edit } = useTable();
+  const { scene, isGm, edit, warn } = useTable();
+  // A scene opens in 3D when it has a model. Each person can change it for themselves.
+  const [chosen, setChosen] = useState<Record<string, boolean>>({});
   if (!scene) {
     return (
       <div className="map-empty">
@@ -49,10 +74,32 @@ export function MapView() {
       </div>
     );
   }
-  return <SceneMap key={scene.id} scene={scene} />;
+  const show = (solid: boolean) => setChosen({ ...chosen, [scene.id]: solid });
+  return (
+    <SceneMap
+      key={scene.id}
+      scene={scene}
+      solid={chosen[scene.id] ?? scene.map3d !== undefined}
+      onSolid={show}
+      onFail={(reason) => {
+        show(false);
+        warn(reason === "model" ? t.map.modelFailed : t.map.stageFailed);
+      }}
+    />
+  );
 }
 
-function SceneMap({ scene }: { scene: SeenScene }) {
+function SceneMap({
+  scene,
+  solid,
+  onSolid,
+  onFail,
+}: {
+  scene: SeenScene;
+  solid: boolean;
+  onSolid(solid: boolean): void;
+  onFail(reason: "stage" | "model"): void;
+}) {
   const { isGm, entries, tokens, selected, select, target, aim, controls, run, center } =
     useTable();
   const viewport = useRef<HTMLDivElement>(null);
@@ -73,13 +120,10 @@ function SceneMap({ scene }: { scene: SeenScene }) {
     const half = squaresOf(token.size) / 2;
     return { x: token.position.x + half, y: token.position.y + half };
   });
-  // Until somebody moves the view, it follows the size of the window.
-  const [camera, setCamera] = useState<Camera | "whole">();
   const [box, setBox] = useState({ width: 0, height: 0 });
-  const view =
-    camera === "whole" ? fit(scene, box) : (camera ?? open(scene, box, focus));
-  const changeView = (change: (view: Camera) => Camera) =>
-    setCamera((current) => change(typeof current === "object" ? current : view));
+  const flat = useFlatLens(scene, box, focus);
+  const orbit = useOrbitLens(scene, box, focus);
+  const lens: Lens = solid ? orbit : flat;
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -97,7 +141,7 @@ function SceneMap({ scene }: { scene: SeenScene }) {
   const middle = { x: box.width / 2, y: box.height / 2 };
 
   useEffect(() => {
-    center.current = squareAt(view, middle);
+    center.current = squareUnder(lens, middle) ?? { x: 0, y: 0 };
   });
 
   useEffect(() => {
@@ -108,14 +152,20 @@ function SceneMap({ scene }: { scene: SeenScene }) {
       event.preventDefault();
       const point = pointIn(element, event);
       const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : 1;
-      changeView((current) => zoomAt(current, point, Math.exp(-event.deltaY * lines * 0.0015)));
+      lens.zoom(point, Math.exp(-event.deltaY * lines * 0.0015));
     };
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
   });
 
-  const zoomFromCenter = (factor: number) =>
-    changeView((current) => zoomAt(current, middle, factor));
+  const zoomFromCenter = (factor: number) => lens.zoom(middle, factor);
+
+  /** Where the middle of a token is drawn. In 3D it stands on its squares. */
+  const faceOf = ({ position, size }: Pick<SeenToken, "position" | "size">): Place => {
+    const half = squaresOf(size) / 2;
+    const z = solid ? heightOf(position) + half : 0;
+    return { x: position.x + half, y: position.y + half, z };
+  };
 
   const clampFor = (token: SeenToken, { x, y }: Point): Position => {
     const side = squaresOf(token.size);
@@ -129,10 +179,9 @@ function SceneMap({ scene }: { scene: SeenScene }) {
     run({ type: "token.move", tokenId: token.id, path: [to] });
 
   const closestTo = (point: Point) => {
-    const reach = ({ position, size }: SeenToken) => {
-      const { x, y } = middleOf(position, squaresOf(size));
-      const away = Math.hypot(view.x + x * view.zoom - point.x, view.y + y * view.zoom - point.y);
-      return away - (squaresOf(size) * SQUARE * view.zoom) / 2;
+    const reach = (token: SeenToken) => {
+      const { x, y, square } = lens.seen(faceOf(token));
+      return Math.hypot(x - point.x, y - point.y) - (squaresOf(token.size) * square) / 2;
     };
     const [closest] = [...tokens].sort((a, b) => reach(a) - reach(b));
     return closest && reach(closest) <= FINGER ? closest : undefined;
@@ -146,13 +195,17 @@ function SceneMap({ scene }: { scene: SeenScene }) {
   };
 
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button > 1) return;
+    if (event.button > (solid ? 2 : 1)) return;
     const point = pointIn(event.currentTarget, event);
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, point);
     if (pointers.current.size > 1) return cancelGesture();
 
-    const square = squareAt(view, point);
+    if (event.button === 2) {
+      gesture.current = { kind: "turn", last: point };
+      return;
+    }
+    const square = squareUnder(lens, point);
     const id = (event.target as Element).closest<HTMLElement>("[data-token]")?.dataset.token;
     const token =
       tokens.find((candidate) => candidate.id === id) ??
@@ -163,6 +216,8 @@ function SceneMap({ scene }: { scene: SeenScene }) {
       gesture.current = { kind: "pan", last: point, moved: false };
     } else if (tool === "move" && token) {
       gesture.current = { kind: "token", token, grabbed: point, moved: false };
+    } else if (!square) {
+      return;
     } else if (tool === "measure") {
       gesture.current = { kind: "measure", from: square };
       setRuler({ from: square, to: square });
@@ -185,24 +240,32 @@ function SceneMap({ scene }: { scene: SeenScene }) {
       if (!other) return;
       const spread = (a: Point) => Math.max(1, Math.hypot(a.x - other.x, a.y - other.y));
       const between = { x: (point.x + other.x) / 2, y: (point.y + other.y) / 2 };
-      changeView((current) =>
-        moveBy(
-          zoomAt(current, between, spread(point) / spread(before)),
-          (point.x - before.x) / 2,
-          (point.y - before.y) / 2,
-        ),
-      );
+      lens.zoom(between, spread(point) / spread(before));
+      const half = { x: (point.x - before.x) / 2, y: (point.y - before.y) / 2 };
+      lens.pan({ x: between.x - half.x, y: between.y - half.y }, between);
+      if (solid) {
+        const angle = (a: Point) => Math.atan2(a.y - other.y, a.x - other.x);
+        const twist = angle(point) - angle(before);
+        // Across the half turn, the angle jumps from one end to the other.
+        orbit.turn(Math.atan2(Math.sin(twist), Math.cos(twist)), 0);
+      }
       return;
     }
 
     const current = gesture.current;
-    const square = squareAt(view, point);
+    const square = squareUnder(lens, point);
     switch (current?.kind) {
       case "pan": {
         const { last } = current;
         if (!current.moved && Math.hypot(point.x - last.x, point.y - last.y) < SHAKE) return;
         gesture.current = { kind: "pan", last: point, moved: true };
-        changeView((current) => moveBy(current, point.x - last.x, point.y - last.y));
+        lens.pan(last, point);
+        return;
+      }
+      case "turn": {
+        const { last } = current;
+        gesture.current = { kind: "turn", last: point };
+        orbit.turn((last.x - point.x) * TURN, (point.y - last.y) * TURN);
         return;
       }
       case "token": {
@@ -211,18 +274,22 @@ function SceneMap({ scene }: { scene: SeenScene }) {
         if (!current.moved && distance < SHAKE) return;
         current.moved = true;
         if (!controls(token.actor)) return;
-        const from = squareAt(view, grabbed);
+        // The face is grabbed at its own height, not where it covers the floor.
+        const { z } = faceOf(token);
+        const [from, to] = [lens.at(grabbed, z), lens.at(point, z)];
+        if (!from || !to) return;
         const { x, y } = token.position;
         setDrag({
           token,
-          to: clampFor(token, { x: x + square.x - from.x, y: y + square.y - from.y }),
+          to: clampFor(token, { x: x + Math.round(to.x - from.x), y: y + Math.round(to.y - from.y) }),
         });
         return;
       }
       case "measure":
-        setRuler({ from: current.from, to: square });
+        if (square) setRuler({ from: current.from, to: square });
         return;
       case "fog": {
+        if (!square) return;
         const covered = areaBetween(current.from, square, scene);
         setArea(covered && { area: covered, revealed: current.revealed });
       }
@@ -277,13 +344,15 @@ function SceneMap({ scene }: { scene: SeenScene }) {
     }[event.key] as [number, number] | undefined;
     if (step) {
       event.preventDefault();
-      const [x, y] = step;
+      if (solid && event.shiftKey) return orbit.turn(-step[0] * 0.2, -step[1] * 0.1);
+      const [x, y] = lens.step(...step);
       if (selected && controls(selected.actor)) {
         const { position } = selected;
         const to = clampFor(selected, { x: position.x + x, y: position.y + y });
         if (to.x !== position.x || to.y !== position.y) void moveToken(selected, to);
       } else {
-        changeView((current) => moveBy(current, -x * SQUARE, -y * SQUARE));
+        const to = { x: middle.x - step[0] * SQUARE, y: middle.y - step[1] * SQUARE };
+        lens.pan(middle, to);
       }
     } else if (event.key === "Escape") {
       cancelGesture();
@@ -293,37 +362,41 @@ function SceneMap({ scene }: { scene: SeenScene }) {
     else if (event.key === "-") zoomFromCenter(0.8);
   };
 
-  const shown = tokens.map((token) =>
-    drag?.token.id === token.id ? { ...token, position: drag.to } : token,
+  const shown = useMemo(
+    () =>
+      tokens.map((token) =>
+        drag?.token.id === token.id ? { ...token, position: drag.to } : token,
+      ),
+    [tokens, drag],
   );
   const line = lineFor();
 
   /** At most one distance shows at a time: a drag, then the ruler, then the target. */
   function lineFor(): Line | undefined {
+    const end = (token: Pick<SeenToken, "position" | "size">) => {
+      const { x, y } = faceOf(token);
+      return { x, y, z: solid ? heightOf(token.position) : 0 };
+    };
     if (drag) {
-      const side = squaresOf(drag.token.size);
+      const { token, to } = drag;
       return {
-        from: middleOf(drag.token.position, side),
-        to: middleOf(drag.to, side),
-        gap: { from: 0, to: side / 2 },
-        feet: pathLength([drag.token.position, drag.to]),
+        from: end(token),
+        to: end({ position: to, size: token.size }),
+        gap: { from: 0, to: squaresOf(token.size) / 2 },
+        feet: pathLength([token.position, to]),
       };
     }
     if (ruler) {
-      const end = (point: Point) => ({
+      const [from, to] = [ruler.from, ruler.to].map((point) => ({
         size: "medium" as const,
         position: { ...point, elevation: tokenAt(tokens, point)?.position.elevation ?? 0 },
-      });
-      return {
-        from: middleOf(ruler.from, 1),
-        to: middleOf(ruler.to, 1),
-        feet: distanceBetween(end(ruler.from), end(ruler.to)),
-      };
+      })) as [Pick<SeenToken, "position" | "size">, Pick<SeenToken, "position" | "size">];
+      return { from: end(from), to: end(to), feet: distanceBetween(from, to) };
     }
     if (selected && target && selected !== target) {
       return {
-        from: middleOf(selected.position, squaresOf(selected.size)),
-        to: middleOf(target.position, squaresOf(target.size)),
+        from: end(selected),
+        to: end(target),
         gap: { from: squaresOf(selected.size) / 2, to: squaresOf(target.size) / 2 },
         feet: distanceBetween(selected, target),
       };
@@ -332,6 +405,8 @@ function SceneMap({ scene }: { scene: SeenScene }) {
   }
 
   const [width, height] = [columns * SQUARE, rows * SQUARE];
+  const { camera } = flat;
+  const onSheet = ({ x, y }: Place): Seen => ({ x: x * SQUARE, y: y * SQUARE, square: SQUARE });
   return (
     <div className="map">
       <div
@@ -339,7 +414,7 @@ function SceneMap({ scene }: { scene: SeenScene }) {
         className={`map-view map-tool-${tool}`}
         role="application"
         aria-label={t.map.label(scene.name)}
-        aria-description={t.map.help}
+        aria-description={solid ? `${t.map.help} ${t.map.help3d}` : t.map.help}
         tabIndex={0}
         onPointerDown={pointerDown}
         onPointerMove={pointerMove}
@@ -349,45 +424,92 @@ function SceneMap({ scene }: { scene: SeenScene }) {
           cancelGesture();
         }}
         onKeyDown={keyDown}
+        onContextMenu={(event) => {
+          if (solid) event.preventDefault();
+        }}
       >
-        <div
-          className={SQUARE * view.zoom < NAMES_FIT ? "world world-far" : "world"}
-          style={{
-            width,
-            height,
-            transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
-            ["--unzoom" as string]: 1 / view.zoom,
-          }}
-        >
-          {scene.map2d ? (
-            <img className="world-image" src={assetUrl(scene.map2d.assetId)} alt="" draggable={false} />
-          ) : null}
-          <div className={scene.map2d ? "world-grid world-grid-over" : "world-grid"} />
-          {scene.fog ? <FogLayer scene={scene} seeThrough={isGm} /> : null}
-          {line ? <DistanceLine {...line} width={width} height={height} /> : null}
-          {shown.map((token) => (
-            <TokenMark key={token.id} token={token} moving={drag?.token.id === token.id} />
-          ))}
-          {area ? (
-            <div
-              className={area.revealed ? "fog-area fog-area-reveal" : "fog-area"}
-              style={{
-                left: area.area.x * SQUARE,
-                top: area.area.y * SQUARE,
-                width: area.area.width * SQUARE,
-                height: area.area.height * SQUARE,
-              }}
-            />
-          ) : null}
-          {line ? (
-            <output
-              className="distance-label"
-              style={{ left: (line.from.x + line.to.x) / 2, top: (line.from.y + line.to.y) / 2 }}
+        {solid ? (
+          <div className="solid">
+            <Suspense
+              fallback={
+                <p className="stage-wait" role="status">
+                  {t.map.loadingStage}
+                </p>
+              }
             >
-              {t.feet(line.feet)}
-            </output>
-          ) : null}
-        </div>
+              <Stage3D
+                scene={scene}
+                tokens={shown}
+                orbit={orbit.orbit}
+                box={box}
+                seeThrough={isGm}
+                onFail={onFail}
+              />
+            </Suspense>
+            {area ? <AreaOutline {...area} lens={lens} box={box} /> : null}
+            {line ? <DistanceLine {...line} place={lens.seen} {...box} /> : null}
+            {shown.map((token) => {
+              const { x, y, square } = lens.seen(faceOf(token));
+              const scale = square / SQUARE;
+              const half = (squaresOf(token.size) * square) / 2;
+              return (
+                <div
+                  key={token.id}
+                  className={square < NAMES_FIT ? "mark world-far" : "mark"}
+                  style={{
+                    transform: `translate(${x - half}px, ${y - half}px) scale(${scale})`,
+                    // What is nearer covers what is farther.
+                    zIndex: Math.round(square * 10),
+                    ["--unzoom" as string]: 1 / scale,
+                  }}
+                >
+                  <TokenMark
+                    token={{ ...token, position: { ...token.position, x: 0, y: 0 } }}
+                    moving={drag?.token.id === token.id}
+                  />
+                </div>
+              );
+            })}
+            {line ? <DistanceLabel {...line} place={lens.seen} /> : null}
+          </div>
+        ) : (
+          <div
+            className={SQUARE * camera.zoom < NAMES_FIT ? "world world-far" : "world"}
+            style={{
+              width,
+              height,
+              transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`,
+              ["--unzoom" as string]: 1 / camera.zoom,
+            }}
+          >
+            {scene.map2d ? (
+              <img
+                className="world-image"
+                src={assetUrl(scene.map2d.assetId)}
+                alt=""
+                draggable={false}
+              />
+            ) : null}
+            <div className={scene.map2d ? "world-grid world-grid-over" : "world-grid"} />
+            {scene.fog ? <FogLayer scene={scene} seeThrough={isGm} /> : null}
+            {line ? <DistanceLine {...line} place={onSheet} width={width} height={height} /> : null}
+            {shown.map((token) => (
+              <TokenMark key={token.id} token={token} moving={drag?.token.id === token.id} />
+            ))}
+            {area ? (
+              <div
+                className={area.revealed ? "fog-area fog-area-reveal" : "fog-area"}
+                style={{
+                  left: area.area.x * SQUARE,
+                  top: area.area.y * SQUARE,
+                  width: area.area.width * SQUARE,
+                  height: area.area.height * SQUARE,
+                }}
+              />
+            ) : null}
+            {line ? <DistanceLabel {...line} place={onSheet} /> : null}
+          </div>
+        )}
       </div>
 
       <div className="tools paper" role="toolbar" aria-label={t.tools.label}>
@@ -414,8 +536,16 @@ function SceneMap({ scene }: { scene: SeenScene }) {
         <IconButton label={t.tools.zoomOut} onClick={() => zoomFromCenter(1 / 1.3)}>
           <Minus aria-hidden />
         </IconButton>
-        <IconButton label={t.tools.fit} onClick={() => setCamera("whole")}>
+        <IconButton label={t.tools.fit} onClick={lens.whole}>
           <Maximize aria-hidden />
+        </IconButton>
+        {solid ? (
+          <IconButton label={t.tools.turn} onClick={() => orbit.turn(Math.PI / 4, 0)}>
+            <RotateCw aria-hidden />
+          </IconButton>
+        ) : null}
+        <IconButton label={t.tools.solid} aria-pressed={solid} onClick={() => onSolid(!solid)}>
+          <BoxIcon aria-hidden />
         </IconButton>
       </div>
       <SelectedToken />
@@ -444,20 +574,30 @@ function ToolButton({
 }
 
 interface Line {
-  from: Point;
-  to: Point;
+  from: Place;
+  to: Place;
   feet: number;
   /** Squares left free at each end, so the line touches the tokens without crossing them. */
   gap?: { from: number; to: number };
 }
 
-function DistanceLine({ from, to, gap, width, height }: Line & { width: number; height: number }) {
-  const length = Math.hypot(to.x - from.x, to.y - from.y);
-  const [start, end] = [(gap?.from ?? 0) * SQUARE, length - (gap?.to ?? 0) * SQUARE];
+type Placing = (place: Place) => Seen;
+
+function DistanceLine({
+  from,
+  to,
+  gap,
+  place,
+  width,
+  height,
+}: Line & { place: Placing; width: number; height: number }) {
+  const [a, b] = [place(from), place(to)];
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const [start, end] = [(gap?.from ?? 0) * a.square, length - (gap?.to ?? 0) * b.square];
   if (start >= end) return null;
   const at = (distance: number) => ({
-    x: from.x + ((to.x - from.x) * distance) / length,
-    y: from.y + ((to.y - from.y) * distance) / length,
+    x: a.x + ((b.x - a.x) * distance) / length,
+    y: a.y + ((b.y - a.y) * distance) / length,
   });
   const ends = { x1: at(start).x, y1: at(start).y, x2: at(end).x, y2: at(end).y };
   return (
@@ -468,13 +608,52 @@ function DistanceLine({ from, to, gap, width, height }: Line & { width: number; 
   );
 }
 
+function DistanceLabel({ from, to, feet, place }: Line & { place: Placing }) {
+  const [a, b] = [place(from), place(to)];
+  return (
+    <output className="distance-label" style={{ left: (a.x + b.x) / 2, top: (a.y + b.y) / 2 }}>
+      {t.feet(feet)}
+    </output>
+  );
+}
+
+/** The squares that are about to be covered or revealed, seen in perspective. */
+function AreaOutline({
+  area: { x, y, width, height },
+  revealed,
+  lens,
+  box,
+}: {
+  area: Area;
+  revealed: boolean;
+  lens: Lens;
+  box: { width: number; height: number };
+}) {
+  const corners = [
+    [x, y],
+    [x + width, y],
+    [x + width, y + height],
+    [x, y + height],
+  ].map(([x = 0, y = 0]) => lens.seen({ x, y, z: 0 }));
+  return (
+    <svg className="distance-line" {...box} aria-hidden>
+      <polygon
+        className={revealed ? "area-outline area-outline-reveal" : "area-outline"}
+        points={corners.map(({ x, y }) => `${x},${y}`).join(" ")}
+      />
+    </svg>
+  );
+}
+
+/** The square under a point of the screen. It can be outside the scene. */
+function squareUnder(lens: Lens, point: Point): Point | undefined {
+  const at = lens.at(point);
+  return at && { x: Math.floor(at.x), y: Math.floor(at.y) };
+}
+
 function pointIn(element: Element, event: { clientX: number; clientY: number }): Point {
   const { left, top } = element.getBoundingClientRect();
   return { x: event.clientX - left, y: event.clientY - top };
-}
-
-function middleOf({ x, y }: Point, side: number): Point {
-  return { x: (x + side / 2) * SQUARE, y: (y + side / 2) * SQUARE };
 }
 
 function tokenAt(tokens: readonly SeenToken[], { x, y }: Point): SeenToken | undefined {

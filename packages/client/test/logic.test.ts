@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fit, moveBy, open, SQUARE, squareAt, zoomAt } from "../src/map/camera";
+import { fit, moveBy, open, positionAt, SQUARE, zoomAt } from "../src/map/camera";
 import { areaBetween, isRevealed } from "../src/map/fog";
 import { explainDamage, explainParts, explainRoll, explainStat, shortSum, signed } from "../src/rolls/explain";
 import { buildRoll, isBonus, PLAIN_OPTIONS } from "../src/rolls/request";
@@ -12,10 +12,11 @@ describe("camera", () => {
   it("keeps the point under the cursor in place while zooming", () => {
     const camera = { x: 40, y: -20, zoom: 1 };
     const point = { x: 300, y: 200 };
-    const before = squareAt(camera, point);
+    const before = positionAt(camera, point);
     const zoomed = zoomAt(camera, point, 1.7);
     expect(zoomed.zoom).toBeCloseTo(1.7);
-    expect(squareAt(zoomed, point)).toEqual(before);
+    expect(positionAt(zoomed, point).x).toBeCloseTo(before.x);
+    expect(positionAt(zoomed, point).y).toBeCloseTo(before.y);
     expect(zoomAt(camera, point, 1000).zoom).toBeLessThanOrEqual(4);
     expect(zoomAt(camera, point, 0.00001).zoom).toBeGreaterThan(0);
   });
@@ -34,7 +35,7 @@ describe("camera", () => {
     const phone = { width: 390, height: 330 };
     const camera = open(scene, phone, { x: 15.5, y: 10.5 });
     expect(camera.zoom * SQUARE).toBeGreaterThanOrEqual(32);
-    expect(squareAt(camera, { x: 195, y: 165 })).toEqual({ x: 15, y: 10 });
+    expect(positionAt(camera, { x: 195, y: 165 })).toEqual({ x: 15.5, y: 10.5 });
     // Near a corner it shows the scene, not the emptiness around it.
     expect(open(scene, phone, { x: 0.5, y: 0.5 })).toMatchObject({ x: 0, y: 0 });
     const desktop = { width: 1100, height: 800 };

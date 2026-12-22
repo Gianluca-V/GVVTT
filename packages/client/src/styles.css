@@ -407,6 +407,11 @@ input[type="color"] {
   gap: 0.5rem;
 }
 
+.model-field {
+  display: grid;
+  gap: 0.5rem;
+}
+
 .image-field-row {
   display: flex;
   align-items: center;
@@ -777,6 +782,55 @@ button.turn:hover {
 .fog-area-reveal {
   border-style: dashed;
   background: rgb(247 251 248 / 45%);
+}
+
+.solid,
+.stage-3d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.solid {
+  --unzoom: 1;
+  isolation: isolate;
+}
+
+.mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.stage-wait {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 0.5rem 1rem;
+  border: 1.5px solid var(--ink);
+  background: var(--stock);
+  font-weight: 600;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.area-outline {
+  fill: rgb(11 48 46 / 45%);
+  stroke: var(--red);
+  stroke-width: 3;
+}
+
+.area-outline-reveal {
+  fill: rgb(247 251 248 / 45%);
+  stroke-dasharray: 9 7;
+}
+
+.solid .distance-label {
+  z-index: 100000;
 }
 
 /* Strokes keep the same width on screen when the map is seen from far away. */

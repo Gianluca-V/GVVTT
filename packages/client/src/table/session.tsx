@@ -65,9 +65,12 @@ export interface TableSession {
 
   /** Resolves to undefined after telling the person what went wrong. */
   run<Result = unknown>(command: Command): Promise<Result | undefined>;
-  upload(file: File): Promise<string | undefined>;
+  /** Resolves to undefined after telling the person what went wrong. */
+  upload(file: File, tell?: (failure: string) => void): Promise<string | undefined>;
   failure: string | undefined;
   clearFailure(): void;
+  /** Tells this person that something of their own page went wrong. */
+  warn(message: string): void;
   /** The square in the middle of the map, where new tokens appear. */
   center: RefObject<{ x: number; y: number }>;
 }
@@ -147,7 +150,8 @@ export function TableProvider({
   );
 
   const upload = useCallback(
-    async (file: File): Promise<string | undefined> => {
+    async (file: File, tell: (failure: string) => void = setFailure): Promise<string | undefined> => {
+      const model = /\.glb$/i.test(file.name);
       try {
         const response = await fetch("/assets", {
           method: "POST",
@@ -155,10 +159,15 @@ export function TableProvider({
           headers: { authorization: `Bearer ${accessKey}` },
         });
         if (response.ok) return ((await response.json()) as { assetId: string }).assetId;
-        const reason = { 413: "upload-size", 415: "upload-type" }[response.status] ?? "upload";
-        setFailure(failureText(reason, ""));
+        const reason =
+          {
+            413: "upload-size",
+            415: model ? "upload-model" : "upload-type",
+            422: "upload-unsupported",
+          }[response.status] ?? "upload";
+        tell(failureText(reason, ""));
       } catch {
-        setFailure(t.failures.upload);
+        tell(failureText("upload", ""));
       }
       return undefined;
     },
@@ -231,6 +240,7 @@ export function TableProvider({
     upload,
     failure,
     clearFailure: () => setFailure(undefined),
+    warn: setFailure,
     center,
   };
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;

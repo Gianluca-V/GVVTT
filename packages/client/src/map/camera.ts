@@ -38,12 +38,10 @@ export function fit(
   return { zoom, x: (view.width - width * zoom) / 2, y: (view.height - height * zoom) / 2 };
 }
 
-/** The square under a point of the screen. It can be outside the scene. */
-export function squareAt(camera: Camera, point: Point): Point {
-  return {
-    x: Math.floor((point.x - camera.x) / (SQUARE * camera.zoom)),
-    y: Math.floor((point.y - camera.y) / (SQUARE * camera.zoom)),
-  };
+/** The position in squares under a point of the screen. It can be outside the scene. */
+export function positionAt(camera: Camera, point: Point): Point {
+  const square = SQUARE * camera.zoom;
+  return { x: (point.x - camera.x) / square, y: (point.y - camera.y) / square };
 }
 
 /** Side of a square, in pixels, that can be read and touched. */
