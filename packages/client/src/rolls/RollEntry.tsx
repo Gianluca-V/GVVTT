@@ -1,11 +1,12 @@
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import type { SeenRoll } from "../table/model";
 import { Breakdown } from "../ui/Box";
 import { type ExplainedRoll, explainRoll } from "./explain";
 
-/** Players only receive the total of what the GM rolls for creatures. */
-export function summarize(roll: SeenRoll): Pick<ExplainedRoll, "title" | "total" | "mark" | "warning"> {
+/** Players only receive the total of what the GM rolls for creatures, so it has no lines. */
+export function summarize(roll: SeenRoll): ExplainedRoll {
   if (roll.result) return explainRoll(roll.result);
   const titles = {
     test: t.rolls.free,
@@ -14,13 +15,13 @@ export function summarize(roll: SeenRoll): Pick<ExplainedRoll, "title" | "total"
     healing: t.rolls.healing(""),
     formula: t.rolls.free,
   };
-  return { title: titles[roll.kind ?? "formula"], total: roll.total ?? 0 };
+  return { title: titles[roll.kind ?? "formula"], total: roll.total ?? 0, lines: [], notes: [] };
 }
 
 export function RollEntry({ roll }: { roll: SeenRoll }) {
   const [open, setOpen] = useState(false);
-  const explained = roll.result ? explainRoll(roll.result) : undefined;
-  const { title, total, mark, warning } = summarize(roll);
+  const { title, total, mark, warning, lines, notes } = summarize(roll);
+  const explained = lines.length > 0;
   const content = (
     <>
       <span className="roll-text">
@@ -35,6 +36,7 @@ export function RollEntry({ roll }: { roll: SeenRoll }) {
           {roll.secret ? <em> · {t.rolls.secret}</em> : null}
         </span>
       </span>
+      {explained ? <ChevronDown className="box-arrow" aria-hidden /> : null}
       <span className="roll-total">{total}</span>
     </>
   );
@@ -52,7 +54,7 @@ export function RollEntry({ roll }: { roll: SeenRoll }) {
       ) : (
         <div className="roll-main">{content}</div>
       )}
-      {open && explained ? <Breakdown lines={explained.lines} notes={explained.notes} /> : null}
+      {open && explained ? <Breakdown lines={lines} notes={notes} /> : null}
     </li>
   );
 }

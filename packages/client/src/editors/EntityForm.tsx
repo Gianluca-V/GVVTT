@@ -31,7 +31,9 @@ export function EntityForm({
 }) {
   const { run, edit, isGm, failure } = useTable();
   const [saving, setSaving] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const close = () => edit(undefined);
+  const leave = () => (changes() ? setLeaving(true) : close());
 
   const save = async () => {
     const change = changes();
@@ -48,7 +50,7 @@ export function EntityForm({
   };
 
   return (
-    <Dialog title={title} onClose={close} narrow={narrow}>
+    <Dialog title={title} onClose={leave} narrow={narrow}>
       <form
         className="form"
         onSubmit={(event) => {
@@ -62,24 +64,34 @@ export function EntityForm({
             {failure}
           </p>
         ) : null}
-        <footer className="form-foot">
-          {id && isGm && kind !== "campaign" ? (
-            <Button
-              kind="gm"
-              className="form-delete"
-              onClick={async () => {
-                // Everything deleted stays in the trash, so there is nothing to confirm.
-                if (await run({ type: "entity.delete", kind, id })) close();
-              }}
-            >
-              {t.delete}
+        {leaving ? (
+          <footer className="form-foot form-leaving" role="alert">
+            <p>{t.unsaved}</p>
+            <Button onClick={close}>{t.discard}</Button>
+            <Button kind="primary" autoFocus onClick={() => setLeaving(false)}>
+              {t.keepEditing}
             </Button>
-          ) : null}
-          <Button onClick={close}>{t.cancel}</Button>
-          <Button type="submit" kind="primary" disabled={saving}>
-            {id ? t.save : t.create}
-          </Button>
-        </footer>
+          </footer>
+        ) : (
+          <footer className="form-foot">
+            {id && isGm && kind !== "campaign" ? (
+              <Button
+                kind="gm"
+                className="form-delete"
+                onClick={async () => {
+                  // Everything deleted stays in the trash, so there is nothing to confirm.
+                  if (await run({ type: "entity.delete", kind, id })) close();
+                }}
+              >
+                {t.delete}
+              </Button>
+            ) : null}
+            <Button onClick={leave}>{t.cancel}</Button>
+            <Button type="submit" kind="primary" disabled={saving}>
+              {id ? t.save : t.create}
+            </Button>
+          </footer>
+        )}
       </form>
     </Dialog>
   );

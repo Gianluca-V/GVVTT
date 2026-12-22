@@ -296,7 +296,7 @@ textarea {
   border-radius: 2px;
   background: var(--light);
   color: var(--pencil);
-  caret-color: var(--red);
+  caret-color: var(--pencil);
   font-family: var(--written);
   font-weight: 500;
   font-size: 1rem;
@@ -321,7 +321,7 @@ textarea {
 }
 
 [aria-invalid="true"] {
-  border-color: var(--red-text) !important;
+  border-color: var(--ink) !important;
   border-style: dashed !important;
 }
 
@@ -344,8 +344,8 @@ input[type="color"] {
 
 .field-error,
 .form-failure {
-  color: var(--red-text);
-  font-weight: 600;
+  color: var(--ink);
+  font-weight: 700;
   font-size: 0.9375rem;
 }
 
@@ -488,8 +488,7 @@ input[type="color"] {
 }
 
 .notice-failure {
-  border: 1.5px solid var(--red-text);
-  color: var(--red-text);
+  border-width: 2.5px;
 }
 
 /* Initiative */
@@ -596,7 +595,38 @@ button.turn:hover {
   padding: 0 0.75rem;
 }
 
+.stage {
+  container: stage / inline-size;
+}
+
+.strip-end svg {
+  display: none;
+}
+
+/* The order of the turns matters more than the words of this button. */
+@container stage (max-width: 58rem) {
+  .strip-scene {
+    max-width: 10rem;
+  }
+
+  .strip-end svg {
+    display: block;
+  }
+
+  .strip-end span {
+    display: none;
+  }
+}
+
 /* Map */
+
+.board {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  container: board / inline-size;
+}
 
 .map {
   position: relative;
@@ -609,7 +639,6 @@ button.turn:hover {
   gap: 0.75rem;
   place-content: center;
   justify-items: center;
-  grid-row: 2;
   padding: 2rem;
   color: var(--light);
   text-align: center;
@@ -726,7 +755,9 @@ button.turn:hover {
   background: rgb(247 251 248 / 45%);
 }
 
+/* Strokes keep the same width on screen when the map is seen from far away. */
 .token {
+  --stroke: clamp(1, var(--unzoom), 2.5);
   position: absolute;
   top: 0;
   left: 0;
@@ -749,7 +780,7 @@ button.turn:hover {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border: 4px solid var(--ink);
+  border: calc(4px * var(--stroke)) solid var(--ink);
   border-radius: 50%;
   background: var(--token);
   box-shadow: 0 2px 5px rgb(10 30 28 / 45%);
@@ -768,13 +799,6 @@ button.turn:hover {
   background-clip: border-box;
 }
 
-.token-bloodied .token-face::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  z-index: -1;
-}
-
 .token-down .token-face {
   filter: grayscale(1) brightness(0.8);
 }
@@ -789,14 +813,27 @@ button.turn:hover {
   filter: drop-shadow(0 0 1px var(--ink)) drop-shadow(0 0 1px var(--ink));
 }
 
+/* A ring of its own, so a hidden creature can also be bloodied or acting. */
+.token-hidden::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1.5px * var(--stroke));
+  border: calc(3.5px * var(--stroke)) dotted #ff8a8d;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
 .token-hidden .token-face {
-  border: 4px dotted var(--red);
   opacity: 0.75;
 }
 
 .token-acting .token-face {
-  outline: 8px double var(--light);
+  outline: calc(6px * var(--stroke)) double var(--light);
   outline-offset: 1px;
+}
+
+.token-acting.token-hidden .token-face {
+  outline-offset: calc(5px * var(--stroke));
 }
 
 .token-selected {
@@ -818,21 +855,24 @@ button.turn:hover {
 }
 
 .token-corners {
-  --arm: 14px;
-  --stroke: 5px;
+  --arm: calc(13px * var(--stroke));
+  --line: calc(4px * var(--stroke));
   position: absolute;
-  inset: -3px;
+  z-index: 1;
+  inset: calc(-5px * var(--stroke));
   background:
-    linear-gradient(var(--red) 0 0) 0 0 / var(--arm) var(--stroke),
-    linear-gradient(var(--red) 0 0) 0 0 / var(--stroke) var(--arm),
-    linear-gradient(var(--red) 0 0) 100% 0 / var(--arm) var(--stroke),
-    linear-gradient(var(--red) 0 0) 100% 0 / var(--stroke) var(--arm),
-    linear-gradient(var(--red) 0 0) 0 100% / var(--arm) var(--stroke),
-    linear-gradient(var(--red) 0 0) 0 100% / var(--stroke) var(--arm),
-    linear-gradient(var(--red) 0 0) 100% 100% / var(--arm) var(--stroke),
-    linear-gradient(var(--red) 0 0) 100% 100% / var(--stroke) var(--arm);
+    linear-gradient(var(--ink) 0 0) 0 0 / var(--arm) var(--line),
+    linear-gradient(var(--ink) 0 0) 0 0 / var(--line) var(--arm),
+    linear-gradient(var(--ink) 0 0) 100% 0 / var(--arm) var(--line),
+    linear-gradient(var(--ink) 0 0) 100% 0 / var(--line) var(--arm),
+    linear-gradient(var(--ink) 0 0) 0 100% / var(--arm) var(--line),
+    linear-gradient(var(--ink) 0 0) 0 100% / var(--line) var(--arm),
+    linear-gradient(var(--ink) 0 0) 100% 100% / var(--arm) var(--line),
+    linear-gradient(var(--ink) 0 0) 100% 100% / var(--line) var(--arm);
   background-repeat: no-repeat;
-  filter: drop-shadow(0 1px 1px rgb(10 30 28 / 60%));
+  filter: drop-shadow(0 0 calc(1px * var(--stroke)) var(--light))
+    drop-shadow(0 0 calc(1px * var(--stroke)) var(--light));
+  pointer-events: none;
 }
 
 .token-name {
@@ -846,8 +886,21 @@ button.turn:hover {
   color: var(--ink);
   font: 600 0.875rem/1.35 var(--printed);
   white-space: nowrap;
-  transform: translateX(-50%) scale(clamp(1, var(--unzoom), 2.2));
+  transform: translateX(-50%) scale(clamp(1, var(--unzoom), 2.5));
   transform-origin: 50% 0;
+}
+
+:is(.token-target, .token-hidden, .token-acting) .token-name {
+  top: calc(100% + 5px * var(--stroke));
+}
+
+.world-far .token-name {
+  display: none;
+}
+
+.world-far :is(.token-target, .token-selected, .token-acting) .token-name {
+  display: flex;
+  transform: translateX(-50%) scale(min(var(--unzoom), 6));
 }
 
 .token-name b {
@@ -860,7 +913,6 @@ button.turn:hover {
 }
 
 .distance-line {
-  z-index: 3;
   pointer-events: none;
 }
 
@@ -972,7 +1024,7 @@ button.turn:hover {
 .slip {
   position: relative;
   min-width: 12rem;
-  max-width: 18rem;
+  max-width: 19rem;
   padding: 0.75rem 1rem;
   border: 1.5px solid var(--ink);
   background: var(--light);
@@ -986,6 +1038,15 @@ button.turn:hover {
 
 .slip-miss {
   border-style: dashed;
+}
+
+.slip-secret {
+  border: 2px dotted var(--red-text);
+}
+
+.slip-secret em {
+  color: var(--red-text);
+  font-style: normal;
 }
 
 .slip .icon-button {
@@ -1017,7 +1078,31 @@ button.turn:hover {
 }
 
 .slip-warning {
-  color: var(--red-text);
+  margin-top: 0.25rem;
+  padding: 0 0.375rem;
+  border: 1.5px dashed var(--ink);
+  font-size: 1.0625rem;
+}
+
+.slip-sum {
+  margin-top: 0.25rem;
+  color: var(--pencil);
+  font-family: var(--written);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.slip-note {
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+
+/* The slip must not cover the bar of the chosen token. */
+@container board (max-width: 66rem) {
+  .latest {
+    bottom: 5.75rem;
+  }
 }
 
 @keyframes write {
@@ -1257,6 +1342,27 @@ button.box-main:hover,
   text-underline-offset: 4px;
 }
 
+.box-arrow {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  transition: rotate 200ms var(--ease);
+}
+
+.box-main .box-arrow {
+  position: absolute;
+  top: 0.3125rem;
+  right: 0.3125rem;
+}
+
+.box-main:has(.box-arrow) .box-label {
+  padding-right: 1rem;
+}
+
+[aria-expanded="true"] > .box-arrow {
+  rotate: 180deg;
+}
+
 .box-more {
   display: grid;
   flex: none;
@@ -1321,6 +1427,21 @@ button.box-main:hover,
 .breakdown small {
   margin-right: 0.625rem;
   font-weight: 500;
+}
+
+.attack-sums {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.attack-sums .breakdown {
+  padding-inline: 0;
+}
+
+.attack-sums h5 {
+  margin: 0;
+  font-size: 0.9375rem;
 }
 
 .breakdown p {
@@ -1769,6 +1890,12 @@ button.roll-main:hover {
   font-weight: 600;
 }
 
+.next-error {
+  grid-column: 1 / -1;
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+
 .next-target {
   display: flex;
   grid-column: 1 / -1;
@@ -1983,6 +2110,16 @@ button.row-name:hover {
   border-top: 1.5px solid var(--ink);
 }
 
+.form-leaving {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.form-leaving p {
+  flex: 1 1 12rem;
+  font-weight: 700;
+}
+
 .form-delete {
   margin-right: auto;
 }
@@ -2114,27 +2251,38 @@ button.row-name:hover {
   }
 
   .next-roll {
-    grid-template-columns: minmax(0, 1fr) 6.5rem;
+    grid-template-columns: minmax(8rem, 1fr) auto;
     padding: 0.5rem 0.75rem;
   }
 
-  .next-roll .modes {
-    grid-column: 1;
-  }
-
-  .next-bonus {
-    gap: 0.25rem;
-    font-size: 0.875rem;
-  }
-
-  .next-roll .mode-secret {
+  /* Without the button of the GM, the target fits beside the bonus. */
+  .next-roll:not(:has(.mode-secret)) .next-target {
     grid-column: 2;
-    grid-row: 2;
+    max-width: 48vw;
   }
 
-  .next-target {
-    grid-row: 2;
-    grid-column: 1;
+  .next-roll:has(.next-target-none):not(:has(.mode-secret)) .next-bonus {
+    grid-column: 1 / -1;
+  }
+
+  .next-roll:not(:has(.mode-secret)) .next-error {
+    grid-row: 3;
+  }
+
+  .mode,
+  .stat-roll,
+  .next-target .icon-button {
+    min-height: 2.5rem;
+  }
+
+  .box-more,
+  .next-target .icon-button {
+    width: 2.5rem;
+  }
+
+  .tick {
+    width: 2.25rem;
+    height: 2.25rem;
   }
 
   .next-target-none {
@@ -2166,7 +2314,7 @@ button.row-name:hover {
   }
 
   .latest {
-    top: 0.375rem;
+    top: 3.75rem;
     right: 0.375rem;
     bottom: auto;
   }

@@ -59,6 +59,7 @@ export function Box({
     <>
       <span className="box-label">{label}</span>
       <span className="box-value">{value}</span>
+      {sum && !onRoll ? <ChevronDown className="box-arrow" aria-hidden /> : null}
     </>
   );
   return (

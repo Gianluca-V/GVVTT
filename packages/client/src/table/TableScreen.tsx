@@ -25,8 +25,10 @@ export function TableScreen() {
     <div className="screen">
       <main className="stage">
         <CombatStrip />
-        <MapView />
-        <LatestRoll />
+        <div className="board">
+          <MapView />
+          <LatestRoll />
+        </div>
         <div className="notices">
           {status === "reconnecting" ? (
             <p className="notice" role="status">

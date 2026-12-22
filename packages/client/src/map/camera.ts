@@ -45,3 +45,32 @@ export function squareAt(camera: Camera, point: Point): Point {
     y: Math.floor((point.y - camera.y) / (SQUARE * camera.zoom)),
   };
 }
+
+/** Side of a square, in pixels, that can be read and touched. */
+const TOUCHABLE = 36;
+/** Below this side the whole scene is too small to play on. */
+const TOO_SMALL = 24;
+
+/**
+ * How a scene opens: whole when its squares are big enough, or closer and around the token that
+ * matters to this person.
+ */
+export function open(
+  scene: { columns: number; rows: number },
+  view: { width: number; height: number },
+  focus: Point,
+): Camera {
+  const whole = fit(scene, view);
+  if (whole.zoom * SQUARE >= TOO_SMALL || view.width === 0) return whole;
+  const zoom = TOUCHABLE / SQUARE;
+  const place = (squares: number, size: number, at: number) => {
+    const length = squares * TOUCHABLE;
+    if (length <= size) return (size - length) / 2;
+    return Math.min(0, Math.max(size - length, size / 2 - at * TOUCHABLE));
+  };
+  return {
+    zoom,
+    x: place(scene.columns, view.width, focus.x),
+    y: place(scene.rows, view.height, focus.y),
+  };
+}

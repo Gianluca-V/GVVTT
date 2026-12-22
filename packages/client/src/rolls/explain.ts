@@ -1,4 +1,4 @@
-import type { D20Roll, D20Stat, FlatPart, RollPart, Source, Test } from "@gvvtt/rules";
+import type { D20Roll, D20Stat, DamageComponent, FlatPart, RollPart, Source, Test } from "@gvvtt/rules";
 import type { RollResult } from "@gvvtt/server";
 import { t } from "../i18n";
 
@@ -62,7 +62,7 @@ function partLine({ source, value, formula, rolls }: RollPart): RollLine {
   const label = capitalize(sourceName(source));
   return {
     label,
-    value: signed(value),
+    value: source.kind === "base" && value >= 0 ? String(value) : signed(value),
     ...(rolls?.length ? { detail: `${formula ?? ""}: ${rolls.join(" · ")}` } : {}),
   };
 }
@@ -166,6 +166,30 @@ export function explainRoll(result: RollResult): ExplainedRoll {
         notes: [],
       };
   }
+}
+
+/** The whole sum in one line, to read it next to the total. */
+export function shortSum(lines: readonly RollLine[]): string {
+  return lines.map(({ label, value }) => `${label} ${value}`).join(" · ");
+}
+
+/** What the damage is made of, before rolling it. */
+export function explainDamage(damage: readonly DamageComponent[]): RollLine[] {
+  return damage.flatMap(({ source, type, formula, parts }, index) => [
+    ...(formula
+      ? [
+          {
+            label: t.rolls.damageOf(t.damageTypes[type]),
+            value: formula,
+            // The first one is the attack itself.
+            ...(index === 0 || source.kind === "base"
+              ? {}
+              : { detail: capitalize(sourceName(source)) }),
+          },
+        ]
+      : []),
+    ...parts.map(partLine),
+  ]);
 }
 
 /** What a number of the sheet is made of, before rolling it. */

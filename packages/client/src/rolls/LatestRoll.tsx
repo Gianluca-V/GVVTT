@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import { listOf, newestFirst, type SeenRoll } from "../table/model";
 import { useTable } from "../table/session";
 import { IconButton } from "../ui/controls";
+import { shortSum } from "./explain";
 import { summarize } from "./RollEntry";
 
 const SHOWN_FOR = 12_000;
@@ -30,17 +31,26 @@ export function LatestRoll() {
 }
 
 function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
-  const { title, total, mark, warning } = summarize(roll);
+  const { title, total, mark, warning, lines, notes } = summarize(roll);
   return (
-    <div className={`slip paper ${mark ? `slip-${mark}` : ""}`}>
+    <div className={`slip paper ${mark ? `slip-${mark}` : ""} ${roll.secret ? "slip-secret" : ""}`}>
       <p className="slip-who">
         <strong>{roll.actorName}</strong>
         {roll.targetName ? ` ${t.rolls.against(roll.targetName)}` : null}
       </p>
-      <p className="slip-title">{title}</p>
+      <p className="slip-title">
+        {title}
+        {roll.secret ? <em> · {t.rolls.secret}</em> : null}
+      </p>
       <p className="slip-total">{total}</p>
       {mark ? <p className="slip-mark">{t.rolls[mark]}</p> : null}
       {warning ? <p className="slip-warning">{warning}</p> : null}
+      {lines.length ? <p className="slip-sum">{shortSum(lines)}</p> : null}
+      {notes.map((note) => (
+        <p key={note} className="slip-note">
+          {note}
+        </p>
+      ))}
       <IconButton label={t.close} onClick={onClose}>
         <X aria-hidden />
       </IconButton>

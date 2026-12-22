@@ -10,10 +10,10 @@ import {
   useState,
 } from "react";
 import { t } from "../i18n";
-import type { Position, SeenScene, SeenToken } from "../table/model";
+import { combatOf, type Position, type SeenScene, type SeenToken } from "../table/model";
 import { useTable } from "../table/session";
 import { assetUrl, Button, IconButton } from "../ui/controls";
-import { type Camera, fit, moveBy, type Point, SQUARE, squareAt, zoomAt } from "./camera";
+import { type Camera, fit, moveBy, open, type Point, SQUARE, squareAt, zoomAt } from "./camera";
 import { type Area, areaBetween } from "./fog";
 import { FogLayer } from "./FogLayer";
 import { SelectedToken } from "./SelectedToken";
@@ -29,6 +29,10 @@ type Gesture =
 
 /** Pixels that the pointer can shake before a press becomes a drag. */
 const SHAKE = 4;
+/** Pixels around a finger where it still touches a small token. */
+const FINGER = 22;
+/** Squares smaller than this have no room for the names of every token. */
+const NAMES_FIT = 26;
 
 export function MapView() {
   const { scene, isGm, edit } = useTable();
@@ -49,7 +53,8 @@ export function MapView() {
 }
 
 function SceneMap({ scene }: { scene: SeenScene }) {
-  const { isGm, tokens, selected, select, target, aim, controls, run, center } = useTable();
+  const { isGm, entries, tokens, selected, select, target, aim, controls, run, center } =
+    useTable();
   const viewport = useRef<HTMLDivElement>(null);
   const [tool, setTool] = useState<Tool>("move");
   const gesture = useRef<Gesture>(undefined);
@@ -59,12 +64,22 @@ function SceneMap({ scene }: { scene: SeenScene }) {
   const [area, setArea] = useState<{ area: Area; revealed: boolean }>();
 
   const { columns, rows } = scene;
-  // The whole scene stays in view until somebody chooses another one.
-  const [camera, setCamera] = useState<Camera>();
+  // Chosen once: the map must not move by itself when the token or the turn change.
+  const [focus] = useState((): Point => {
+    const own = isGm ? undefined : tokens.find(({ actor }) => controls(actor));
+    const acting = combatOf(entries, scene.id)?.currentTokenId;
+    const token = own ?? tokens.find(({ id }) => id === acting) ?? tokens[0];
+    if (!token) return { x: columns / 2, y: rows / 2 };
+    const half = squaresOf(token.size) / 2;
+    return { x: token.position.x + half, y: token.position.y + half };
+  });
+  // Until somebody moves the view, it follows the size of the window.
+  const [camera, setCamera] = useState<Camera | "whole">();
   const [box, setBox] = useState({ width: 0, height: 0 });
-  const view = camera ?? fit(scene, box);
+  const view =
+    camera === "whole" ? fit(scene, box) : (camera ?? open(scene, box, focus));
   const changeView = (change: (view: Camera) => Camera) =>
-    setCamera((current) => change(current ?? view));
+    setCamera((current) => change(typeof current === "object" ? current : view));
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -113,6 +128,16 @@ function SceneMap({ scene }: { scene: SeenScene }) {
   const moveToken = (token: SeenToken, to: Position) =>
     run({ type: "token.move", tokenId: token.id, path: [to] });
 
+  const closestTo = (point: Point) => {
+    const reach = ({ position, size }: SeenToken) => {
+      const { x, y } = middleOf(position, squaresOf(size));
+      const away = Math.hypot(view.x + x * view.zoom - point.x, view.y + y * view.zoom - point.y);
+      return away - (squaresOf(size) * SQUARE * view.zoom) / 2;
+    };
+    const [closest] = [...tokens].sort((a, b) => reach(a) - reach(b));
+    return closest && reach(closest) <= FINGER ? closest : undefined;
+  };
+
   const cancelGesture = () => {
     gesture.current = undefined;
     setDrag(undefined);
@@ -129,7 +154,9 @@ function SceneMap({ scene }: { scene: SeenScene }) {
 
     const square = squareAt(view, point);
     const id = (event.target as Element).closest<HTMLElement>("[data-token]")?.dataset.token;
-    const token = tokens.find((candidate) => candidate.id === id);
+    const token =
+      tokens.find((candidate) => candidate.id === id) ??
+      (event.pointerType === "touch" ? closestTo(point) : undefined);
     if (event.button === 1 || (tool === "move" && !token)) {
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
@@ -272,12 +299,13 @@ function SceneMap({ scene }: { scene: SeenScene }) {
   const line = lineFor();
 
   /** At most one distance shows at a time: a drag, then the ruler, then the target. */
-  function lineFor(): { from: Point; to: Point; feet: number } | undefined {
+  function lineFor(): Line | undefined {
     if (drag) {
       const side = squaresOf(drag.token.size);
       return {
         from: middleOf(drag.token.position, side),
         to: middleOf(drag.to, side),
+        gap: { from: 0, to: side / 2 },
         feet: pathLength([drag.token.position, drag.to]),
       };
     }
@@ -296,6 +324,7 @@ function SceneMap({ scene }: { scene: SeenScene }) {
       return {
         from: middleOf(selected.position, squaresOf(selected.size)),
         to: middleOf(target.position, squaresOf(target.size)),
+        gap: { from: squaresOf(selected.size) / 2, to: squaresOf(target.size) / 2 },
         feet: distanceBetween(selected, target),
       };
     }
@@ -322,7 +351,7 @@ function SceneMap({ scene }: { scene: SeenScene }) {
         onKeyDown={keyDown}
       >
         <div
-          className="world"
+          className={SQUARE * view.zoom < NAMES_FIT ? "world world-far" : "world"}
           style={{
             width,
             height,
@@ -335,6 +364,7 @@ function SceneMap({ scene }: { scene: SeenScene }) {
           ) : null}
           <div className={scene.map2d ? "world-grid world-grid-over" : "world-grid"} />
           {scene.fog ? <FogLayer scene={scene} seeThrough={isGm} /> : null}
+          {line ? <DistanceLine {...line} width={width} height={height} /> : null}
           {shown.map((token) => (
             <TokenMark key={token.id} token={token} moving={drag?.token.id === token.id} />
           ))}
@@ -349,7 +379,14 @@ function SceneMap({ scene }: { scene: SeenScene }) {
               }}
             />
           ) : null}
-          {line ? <DistanceLine {...line} width={width} height={height} /> : null}
+          {line ? (
+            <output
+              className="distance-label"
+              style={{ left: (line.from.x + line.to.x) / 2, top: (line.from.y + line.to.y) / 2 }}
+            >
+              {t.feet(line.feet)}
+            </output>
+          ) : null}
         </div>
       </div>
 
@@ -377,7 +414,7 @@ function SceneMap({ scene }: { scene: SeenScene }) {
         <IconButton label={t.tools.zoomOut} onClick={() => zoomFromCenter(1 / 1.3)}>
           <Minus aria-hidden />
         </IconButton>
-        <IconButton label={t.tools.fit} onClick={() => setCamera(undefined)}>
+        <IconButton label={t.tools.fit} onClick={() => setCamera("whole")}>
           <Maximize aria-hidden />
         </IconButton>
       </div>
@@ -406,32 +443,28 @@ function ToolButton({
   );
 }
 
-function DistanceLine({
-  from,
-  to,
-  feet,
-  width,
-  height,
-}: {
+interface Line {
   from: Point;
   to: Point;
   feet: number;
-  width: number;
-  height: number;
-}) {
+  /** Squares left free at each end, so the line touches the tokens without crossing them. */
+  gap?: { from: number; to: number };
+}
+
+function DistanceLine({ from, to, gap, width, height }: Line & { width: number; height: number }) {
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  const [start, end] = [(gap?.from ?? 0) * SQUARE, length - (gap?.to ?? 0) * SQUARE];
+  if (start >= end) return null;
+  const at = (distance: number) => ({
+    x: from.x + ((to.x - from.x) * distance) / length,
+    y: from.y + ((to.y - from.y) * distance) / length,
+  });
+  const ends = { x1: at(start).x, y1: at(start).y, x2: at(end).x, y2: at(end).y };
   return (
-    <>
-      <svg className="distance-line" width={width} height={height} aria-hidden>
-        <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} />
-        <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} />
-      </svg>
-      <output
-        className="distance-label"
-        style={{ left: (from.x + to.x) / 2, top: (from.y + to.y) / 2 }}
-      >
-        {t.feet(feet)}
-      </output>
-    </>
+    <svg className="distance-line" width={width} height={height} aria-hidden>
+      <line {...ends} />
+      <line {...ends} />
+    </svg>
   );
 }
 

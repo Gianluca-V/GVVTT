@@ -1,10 +1,9 @@
-import { isFormula } from "@gvvtt/rules";
 import { X } from "lucide-react";
 import { useId } from "react";
 import { t } from "../i18n";
 import { useTable } from "../table/session";
 import { IconButton } from "../ui/controls";
-import type { RollOptions } from "./request";
+import { isBonus, type RollOptions } from "./request";
 
 const MODES: RollOptions["mode"][] = ["disadvantage", "normal", "advantage"];
 
@@ -13,7 +12,7 @@ export function NextRoll() {
   const { rollOptions, setRollOptions, target, aim, isGm } = useTable();
   const { mode, bonus, secret } = rollOptions;
   const bonusId = useId();
-  const invalid = bonus.trim() !== "" && !isFormula(bonus.trim());
+  const invalid = !isBonus(bonus);
 
   return (
     <section className="next-roll" aria-label={t.options.label}>
@@ -38,6 +37,7 @@ export function NextRoll() {
           placeholder={t.options.bonusHint}
           maxLength={100}
           aria-invalid={invalid}
+          aria-describedby={invalid ? `${bonusId}-error` : undefined}
           onChange={(event) => setRollOptions({ bonus: event.target.value })}
         />
       </label>
@@ -50,6 +50,11 @@ export function NextRoll() {
         >
           {t.options.secret}
         </button>
+      ) : null}
+      {invalid ? (
+        <p id={`${bonusId}-error`} className="next-error">
+          {t.options.bonusInvalid}
+        </p>
       ) : null}
       <p className={target ? "next-target" : "next-target next-target-none"}>
         {t.options.target}: <strong>{target?.name ?? t.options.noTarget}</strong>

@@ -10,7 +10,7 @@ import type { ActorRef, EditableKind } from "@gvvtt/server";
 import { ChevronDown, Pencil } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { t } from "../i18n";
-import { explainParts, explainStat, signed } from "../rolls/explain";
+import { explainDamage, explainParts, explainStat, type RollLine, signed } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { Box, Breakdown } from "../ui/Box";
 import { Button, choicesOf, IconButton, NumberField, ToggleSet } from "../ui/controls";
@@ -73,7 +73,16 @@ export function useActorPatch({ kind, id }: ActorRef) {
     run({ type: "entity.update", kind: kind as EditableKind, id, patch });
 }
 
-export function Vitals({ actor, sheet }: { actor: ActorRef; sheet: Sheet }) {
+export function Vitals({
+  actor,
+  sheet,
+  origin,
+}: {
+  actor: ActorRef;
+  sheet: Sheet;
+  /** Where the proficiency bonus and the darkvision come from. */
+  origin: { proficiency: string; darkvision: string };
+}) {
   const { roll } = useTable();
   const initiative = explainStat(sheet.initiative);
   return (
@@ -89,11 +98,27 @@ export function Vitals({ actor, sheet }: { actor: ActorRef; sheet: Sheet }) {
         sum={initiative}
         onRoll={() => roll({ type: "roll.test", actor, test: { kind: "initiative" } })}
       />
-      <Box label={t.sheet.speed} value={t.feet(sheet.speed)} />
-      <Box label={t.sheet.proficiency} value={signed(sheet.proficiencyBonus)} />
-      <Box label={t.sheet.passive} value={sheet.passivePerception} />
+      <Box
+        label={t.sheet.speed}
+        value={t.feet(sheet.speed)}
+        sum={{ lines: explainParts(sheet.speedParts) }}
+      />
+      <Box
+        label={t.sheet.proficiency}
+        value={signed(sheet.proficiencyBonus)}
+        sum={{ lines: [{ label: origin.proficiency, value: signed(sheet.proficiencyBonus) }] }}
+      />
+      <Box
+        label={t.sheet.passive}
+        value={sheet.passivePerception}
+        sum={{ lines: explainParts(sheet.passiveParts) }}
+      />
       {sheet.darkvision ? (
-        <Box label={t.sheet.darkvision} value={t.feet(sheet.darkvision)} />
+        <Box
+          label={t.sheet.darkvision}
+          value={t.feet(sheet.darkvision)}
+          sum={{ lines: [{ label: origin.darkvision, value: t.feet(sheet.darkvision) }] }}
+        />
       ) : null}
     </div>
   );
@@ -342,7 +367,7 @@ export function damageFacts(damage: readonly DamageComponent[]): string[] {
 }
 
 /** The dice of the damage, with their types only when they are different. */
-export function damageText(damage: readonly DamageComponent[]): string {
+function damageText(damage: readonly DamageComponent[]): string {
   return damage
     .map(({ formula, parts, type }) => {
       const flat = parts.reduce((sum, { value }) => sum + value, 0);
@@ -354,25 +379,93 @@ export function damageText(damage: readonly DamageComponent[]): string {
     .join(" + ");
 }
 
-/** One way to attack: what it adds to the roll, its damage and the buttons to roll them. */
+type Stat = ReturnType<typeof explainStat>;
+
+/** The buttons to roll an attack, its damage or its healing, and the sums behind them. */
+export function RollButtons({
+  name,
+  toHit,
+  damage = [],
+  healing,
+  onAttack,
+  onDamage,
+  onHeal,
+}: {
+  name: string;
+  toHit?: Stat | undefined;
+  damage?: readonly DamageComponent[];
+  healing?: { text: string; lines: RollLine[] } | undefined;
+  onAttack?: (() => void) | undefined;
+  onDamage?(critical: boolean): void;
+  onHeal?(): void;
+}) {
+  const [open, setOpen] = useState(false);
+  const attacks = Boolean(toHit && onAttack);
+  if (!attacks && !damage.length && !healing) return null;
+  return (
+    <>
+      <div className="attack-actions">
+        {toHit && onAttack ? (
+          <Button kind="primary" onClick={onAttack}>
+            {t.sheet.attack} <span className="pencil">{toHit.text}</span>
+          </Button>
+        ) : null}
+        {damage.length ? (
+          <Button onClick={() => onDamage?.(false)}>
+            {t.sheet.damage} <span className="pencil">{damageText(damage)}</span>
+          </Button>
+        ) : null}
+        {attacks && damage.length ? (
+          <Button onClick={() => onDamage?.(true)}>{t.sheet.critical}</Button>
+        ) : null}
+        {healing ? (
+          <Button onClick={onHeal}>
+            {t.sheet.heal} <span className="pencil">{healing.text}</span>
+          </Button>
+        ) : null}
+        <button
+          type="button"
+          className="box-more"
+          aria-label={`${t.rolls.explain}: ${name}`}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <ChevronDown aria-hidden />
+        </button>
+      </div>
+      {open ? (
+        <div className="attack-sums">
+          {toHit ? <TitledSum title={t.sheet.attack} {...toHit} /> : null}
+          {damage.length ? (
+            <TitledSum title={t.sheet.damage} lines={explainDamage(damage)} />
+          ) : null}
+          {healing ? <TitledSum title={t.sheet.heal} lines={healing.lines} /> : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function TitledSum({ title, lines, notes }: { title: string; lines: RollLine[]; notes?: string[] }) {
+  return (
+    <section>
+      <h5>{title}</h5>
+      <Breakdown lines={lines} {...(notes ? { notes } : {})} />
+    </section>
+  );
+}
+
+/** One way to attack: what it is and the buttons to roll it. */
 export function AttackCard({
   name,
   facts,
-  toHit,
-  damage,
-  onAttack,
-  onDamage,
   children,
+  ...rolls
 }: {
   name: string;
   facts: string[];
-  toHit?: ReturnType<typeof explainStat> | undefined;
-  damage: string;
-  onAttack?: (() => void) | undefined;
-  onDamage(critical: boolean): void;
   children?: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
+} & Parameters<typeof RollButtons>[0]) {
   return (
     <article className="attack">
       <header>
@@ -380,34 +473,7 @@ export function AttackCard({
         {facts.length ? <p>{facts.join(" · ")}</p> : null}
       </header>
       {children}
-      <div className="attack-actions">
-        {onAttack && toHit ? (
-          <Button kind="primary" onClick={onAttack}>
-            {t.sheet.attack} <span className="pencil">{toHit.text}</span>
-          </Button>
-        ) : null}
-        {damage ? (
-          <>
-            <Button onClick={() => onDamage(false)}>
-              {t.sheet.damage} <span className="pencil">{damage}</span>
-            </Button>
-            {onAttack ? <Button onClick={() => onDamage(true)}>{t.sheet.critical}</Button> : null}
-          </>
-        ) : null}
-        {toHit ? (
-          <button
-            type="button"
-            className="box-more"
-            aria-label={`${t.rolls.explain}: ${name}`}
-            aria-expanded={open}
-            onClick={() => setOpen(!open)}
-          >
-            <ChevronDown aria-hidden />
-          </button>
-        ) : null}
-      </div>
-      {open && toHit ? <Breakdown {...toHit} /> : null}
+      <RollButtons name={name} {...rolls} />
     </article>
   );
 }
-

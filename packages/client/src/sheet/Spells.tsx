@@ -12,7 +12,7 @@ import { explainParts, explainStat } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { Box } from "../ui/Box";
 import { Button, SelectField } from "../ui/controls";
-import { damageFacts, damageText, Section, Tally, useActorPatch } from "./parts";
+import { damageFacts, RollButtons, Section, Tally, useActorPatch } from "./parts";
 
 export function Spells({
   actor,
@@ -103,6 +103,7 @@ function SpellCard({
   const upcast = slotLevel === undefined ? {} : { slotLevel };
   const prepared = tryPrepare(sheet, spell.id, upcast);
   const spec = { kind: "spell", spellId: spell.id, ...upcast } as const;
+  const healing = prepared?.healing;
   const toHit = prepared?.attack && explainStat(prepared.attack.toHit);
 
   const cast = () =>
@@ -151,35 +152,23 @@ function SpellCard({
           </Button>
         </div>
       ) : null}
-      <div className="attack-actions">
-        {toHit ? (
-          <Button
-            kind="primary"
-            onClick={() => roll({ type: "roll.attack", actor, attack: spec })}
-          >
-            {t.sheet.attack} <span className="pencil">{toHit.text}</span>
-          </Button>
-        ) : null}
-        {prepared?.damage.length ? (
-          <Button
-            onClick={() => roll({ type: "roll.damage", actor, attack: spec, critical: false })}
-          >
-            {t.sheet.damage} <span className="pencil">{damageText(prepared.damage)}</span>
-          </Button>
-        ) : null}
-        {toHit && prepared?.damage.length ? (
-          <Button onClick={() => roll({ type: "roll.damage", actor, attack: spec, critical: true })}>
-            {t.sheet.critical}
-          </Button>
-        ) : null}
-        {prepared?.healing ? (
-          <Button
-            onClick={() => roll({ type: "roll.healing", actor, spellId: spell.id, ...upcast })}
-          >
-            {t.sheet.heal} <span className="pencil">{prepared.healing.formula}</span>
-          </Button>
-        ) : null}
-      </div>
+      <RollButtons
+        name={spell.name}
+        toHit={toHit}
+        damage={prepared?.damage ?? []}
+        healing={
+          healing && {
+            text: healing.formula,
+            lines: [
+              { label: t.sheet.heal, value: healing.formula },
+              ...explainParts(healing.parts),
+            ],
+          }
+        }
+        onAttack={() => roll({ type: "roll.attack", actor, attack: spec })}
+        onDamage={(critical) => roll({ type: "roll.damage", actor, attack: spec, critical })}
+        onHeal={() => roll({ type: "roll.healing", actor, spellId: spell.id, ...upcast })}
+      />
     </details>
   );
 }

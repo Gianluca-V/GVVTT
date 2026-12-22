@@ -17,7 +17,6 @@ import {
   AttackCard,
   Conditions,
   damageFacts,
-  damageText,
   HitPoints,
   Section,
   SheetHead,
@@ -40,8 +39,9 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
     const subclass = subclassId && (content.subclasses.get(subclassId)?.name ?? subclassId);
     return `${name}${subclass ? ` (${subclass})` : ""} ${level}`;
   });
+  const species = character.species ? content.species.get(character.species) : undefined;
   const origin = [
-    character.species && content.species.get(character.species)?.name,
+    species?.name,
     character.background && content.backgrounds.get(character.background)?.name,
   ].filter(Boolean);
 
@@ -79,7 +79,14 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
           ))}
         </section>
       ) : null}
-      <Vitals actor={actor} sheet={sheet} />
+      <Vitals
+        actor={actor}
+        sheet={sheet}
+        origin={{
+          proficiency: t.sheet.level(sheet.level),
+          darkvision: species?.name ?? t.sources.base,
+        }}
+      />
       <Attacks actor={actor} sheet={sheet} />
       {sheet.spells.length ? <Spells actor={actor} sheet={sheet} character={character} /> : null}
       <Conditions
@@ -168,7 +175,7 @@ function WeaponCard({
         ...(equipped && !equipped.trained ? [t.sheet.untrained] : []),
       ]}
       toHit={explainStat(attack.toHit)}
-      damage={damageText(attack.damage)}
+      damage={attack.damage}
       onAttack={() => roll({ type: "roll.attack", actor, attack: spec })}
       onDamage={(critical) => roll({ type: "roll.damage", actor, attack: spec, critical })}
     >

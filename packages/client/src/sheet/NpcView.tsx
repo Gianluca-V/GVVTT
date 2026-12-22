@@ -9,7 +9,6 @@ import {
   AttackCard,
   Conditions,
   damageFacts,
-  damageText,
   HitPoints,
   Section,
   SheetHead,
@@ -36,7 +35,14 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
         onEdit={() => edit({ kind: "npc", id: npc.id })}
       />
       <HitPoints actor={actor} sheet={sheet} />
-      <Vitals actor={actor} sheet={sheet} />
+      <Vitals
+        actor={actor}
+        sheet={sheet}
+        origin={{
+          proficiency: t.sheet.challenge(challengeText(npc.challengeRating)),
+          darkvision: t.situations.statblock,
+        }}
+      />
       {sheet.actions.length ? (
         <Section title={t.sheet.actions}>
           {sheet.actions.map((action) => {
@@ -59,7 +65,7 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
                   ...(save ? [t.sheet.dc(save.dc, t.abilities[save.ability])] : []),
                   ...damageFacts(damage),
                 ]}
-                damage={damageText(damage)}
+                damage={damage}
                 {...(attack
                   ? {
                       toHit: explainStat(npcAttack(sheet, id).toHit),

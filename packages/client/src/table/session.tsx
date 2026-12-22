@@ -14,7 +14,7 @@ import {
 } from "react";
 import { failureText, t } from "../i18n";
 import { CommandFailure, type LiveConnection, type Snapshot } from "../live/connection";
-import { buildRoll, PLAIN_OPTIONS, type RollOptions, type RollRequest } from "../rolls/request";
+import { buildRoll, isBonus, PLAIN_OPTIONS, type RollOptions, type RollRequest } from "../rolls/request";
 import {
   byName,
   createContentReader,
@@ -166,6 +166,10 @@ export function TableProvider({
   );
 
   const roll = async (request: RollRequest): Promise<boolean> => {
+    if (!isBonus(rollOptions.bonus)) {
+      setFailure(`${t.options.bonus}: ${t.options.bonusInvalid}`);
+      return false;
+    }
     const isActor = ({ actor: other }: SeenToken) =>
       other?.kind === request.actor.kind && other.id === request.actor.id;
     const token = selected && isActor(selected) ? selected : tokens.find(isActor);

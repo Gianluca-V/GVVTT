@@ -1,4 +1,4 @@
-import type { Test } from "@gvvtt/rules";
+import { isFormula, type Test } from "@gvvtt/rules";
 import type { ActorRef, AttackSpec, Command } from "@gvvtt/server";
 
 /** What the person chose for the next roll. */
@@ -16,6 +16,11 @@ export const PLAIN_OPTIONS: RollOptions = {
   secret: false,
   activate: [],
 };
+
+/** An empty bonus is a good one. */
+export function isBonus(text: string): boolean {
+  return text.trim() === "" || isFormula(text.trim());
+}
 
 export type RollRequest = { actor: ActorRef } & (
   | { type: "roll.test"; test: Test }

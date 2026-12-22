@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { FlagOff } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { combatOf } from "../table/model";
 import { useTable } from "../table/session";
@@ -9,8 +10,22 @@ import { Dialog } from "../ui/Dialog";
 export function CombatStrip() {
   const { scenes, scene, openScene, entries, tokens, isGm, select, selected, run } = useTable();
   const [choosing, setChoosing] = useState(false);
+  const turns = useRef<HTMLOListElement>(null);
+  const combat = scene && combatOf(entries, scene.id);
+  const current = combat && `${combat.round}:${combat.currentTokenId}`;
+  useEffect(() => {
+    const list = turns.current;
+    if (!current || !list) return;
+    // It also runs once at the start, and again when the window changes.
+    const observer = new ResizeObserver(() =>
+      list
+        .querySelector("[aria-current]")
+        ?.scrollIntoView({ block: "nearest", inline: "center" }),
+    );
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [current]);
   if (!scene) return null;
-  const combat = combatOf(entries, scene.id);
   const byId = new Map(tokens.map((token) => [token.id, token]));
 
   return (
@@ -35,7 +50,7 @@ export function CombatStrip() {
       {combat ? (
         <>
           <span className="strip-round">{t.combat.round(combat.round)}</span>
-          <ol className="turns" aria-label={t.combat.label}>
+          <ol ref={turns} className="turns" aria-label={t.combat.label}>
             {combat.currentTokenId === null ? (
               <li>
                 <span className="turn turn-now" aria-current="step">
@@ -81,8 +96,15 @@ export function CombatStrip() {
               >
                 {t.combat.next}
               </Button>
-              <Button kind="quiet" onClick={() => run({ type: "combat.end", sceneId: scene.id })}>
-                {t.combat.end}
+              <Button
+                kind="gm"
+                className="button-quiet strip-end"
+                aria-label={t.combat.end}
+                title={t.combat.end}
+                onClick={() => run({ type: "combat.end", sceneId: scene.id })}
+              >
+                <FlagOff aria-hidden />
+                <span>{t.combat.end}</span>
               </Button>
             </>
           ) : tokens.some(({ actor }) => actor) ? (

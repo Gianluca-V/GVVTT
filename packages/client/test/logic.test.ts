@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fit, moveBy, SQUARE, squareAt, zoomAt } from "../src/map/camera";
+import { fit, moveBy, open, SQUARE, squareAt, zoomAt } from "../src/map/camera";
 import { areaBetween, isRevealed } from "../src/map/fog";
-import { explainRoll, explainStat, signed } from "../src/rolls/explain";
-import { buildRoll, PLAIN_OPTIONS } from "../src/rolls/request";
+import { explainDamage, explainParts, explainRoll, explainStat, shortSum, signed } from "../src/rolls/explain";
+import { buildRoll, isBonus, PLAIN_OPTIONS } from "../src/rolls/request";
+import { t } from "../src/i18n";
 import { linkKey } from "../src/table/link";
 import { freeSquare, tokensOf } from "../src/table/model";
 import { changesBetween } from "../src/ui/draft";
@@ -26,6 +27,18 @@ describe("camera", () => {
     expect(camera.x + size / 2).toBeCloseTo(500);
     expect(camera.y + size / 2).toBeCloseTo(250);
     expect(moveBy(camera, 5, -5)).toMatchObject({ x: camera.x + 5, y: camera.y - 5 });
+  });
+
+  it("opens close enough to touch a square, around whoever matters", () => {
+    const scene = { columns: 30, rows: 20 };
+    const phone = { width: 390, height: 330 };
+    const camera = open(scene, phone, { x: 15.5, y: 10.5 });
+    expect(camera.zoom * SQUARE).toBeGreaterThanOrEqual(32);
+    expect(squareAt(camera, { x: 195, y: 165 })).toEqual({ x: 15, y: 10 });
+    // Near a corner it shows the scene, not the emptiness around it.
+    expect(open(scene, phone, { x: 0.5, y: 0.5 })).toMatchObject({ x: 0, y: 0 });
+    const desktop = { width: 1100, height: 800 };
+    expect(open(scene, desktop, { x: 0.5, y: 0.5 })).toEqual(fit(scene, desktop));
   });
 });
 
@@ -115,6 +128,28 @@ describe("rolls", () => {
     expect(attack(5, false).warning).toBe("Fuera de alcance");
     expect([3, 0, -2].map(signed)).toEqual(["+3", "+0", "−2"]);
   });
+
+  it("writes the sum of a roll in one line and explains damage before rolling it", () => {
+    const lines = [
+      { label: "d20 (ventaja)", value: "15", detail: "15 · 4" },
+      { label: "Destreza", value: "+3" },
+    ];
+    expect(shortSum(lines)).toBe("d20 (ventaja) 15 · Destreza +3");
+    const source = { kind: "base" } as const;
+    // The others add to the base, so only they carry a sign.
+    expect(explainParts([{ source, value: 30 }])).toEqual([{ label: "Base", value: "30" }]);
+    const strength = { source: { kind: "ability", id: "str" } as const, value: 3 };
+    expect(
+      explainDamage([
+        { source, type: "slashing", formula: "1d8", parts: [strength] },
+        { source, type: "fire", formula: "1d6", parts: [] },
+      ]),
+    ).toEqual([
+      { label: "Daño (cortante)", value: "1d8" },
+      { label: "Fuerza", value: "+3" },
+      { label: "Daño (fuego)", value: "1d6" },
+    ]);
+  });
 });
 
 describe("tokens", () => {
@@ -150,6 +185,11 @@ describe("tokens", () => {
 });
 
 describe("next roll", () => {
+  it("accepts the bonus that its own hint shows, and rejects what the table would reject", () => {
+    expect([t.options.bonusHint, "", " ", "2", "-1", "1d4"].every(isBonus)).toBe(true);
+    expect(["1d4, 2", "dos", "1d"].some(isBonus)).toBe(false);
+  });
+
   const actor = { kind: "character", id: "aria" } as const;
   const context = {
     options: { ...PLAIN_OPTIONS, mode: "advantage" as const, bonus: " 1d4 ", secret: true, activate: ["rage"] },
