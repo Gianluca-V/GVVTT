@@ -71,3 +71,6 @@ This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1
 the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the
 Creative Commons Attribution 4.0 International License, available at
 https://creativecommons.org/licenses/by/4.0/legalcode.
+
+The texts come from the official Spanish edition of the same document and were adapted for the table:
+measures are in feet, miles and pounds, and tables are plain text.

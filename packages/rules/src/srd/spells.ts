@@ -1,144 +1,17 @@
 import type { ContentPackInput } from "../content";
-import type { Unnamed } from "./equipment";
+import rules from "./data/spells.json" with { type: "json" };
 
-type SpellInput = Unnamed<NonNullable<ContentPackInput["spells"]>[number]>;
+type SpellInput = NonNullable<ContentPackInput["spells"]>[number];
+type SpellTextKey =
+  | "name"
+  | "castingTime"
+  | "rangeText"
+  | "components"
+  | "duration"
+  | "description";
 
-/** A starter set that covers every way a spell can roll. */
-export const SRD_SPELLS: SpellInput[] = [
-  {
-    id: "fire-bolt",
-    level: 0,
-    school: "evocation",
-    classes: ["sorcerer", "wizard"],
-    range: 120,
-    attack: "ranged",
-    damage: [{ formula: "1d10", type: "fire" }],
-    scalesWithLevel: true,
-  },
-  {
-    id: "ray-of-frost",
-    level: 0,
-    school: "evocation",
-    classes: ["sorcerer", "wizard"],
-    range: 60,
-    attack: "ranged",
-    damage: [{ formula: "1d8", type: "cold" }],
-    scalesWithLevel: true,
-  },
-  {
-    id: "sacred-flame",
-    level: 0,
-    school: "evocation",
-    classes: ["cleric"],
-    range: 60,
-    save: { ability: "dex", onSuccess: "none" },
-    damage: [{ formula: "1d8", type: "radiant" }],
-    scalesWithLevel: true,
-  },
-  {
-    id: "eldritch-blast",
-    level: 0,
-    school: "evocation",
-    classes: ["warlock"],
-    range: 120,
-    attack: "ranged",
-    damage: [{ formula: "1d10", type: "force" }],
-    projectiles: { count: 1, growsWithLevel: true },
-  },
-  {
-    id: "shocking-grasp",
-    level: 0,
-    school: "evocation",
-    classes: ["sorcerer", "wizard"],
-    range: 5,
-    attack: "melee",
-    damage: [{ formula: "1d8", type: "lightning" }],
-    scalesWithLevel: true,
-  },
-  {
-    id: "burning-hands",
-    level: 1,
-    school: "evocation",
-    classes: ["sorcerer", "wizard"],
-    save: { ability: "dex", onSuccess: "half" },
-    damage: [{ formula: "3d6", type: "fire", perSlot: "1d6" }],
-  },
-  {
-    id: "cure-wounds",
-    level: 1,
-    school: "abjuration",
-    classes: ["bard", "cleric", "druid", "paladin", "ranger"],
-    range: 5,
-    healing: { formula: "2d8", perSlot: "2d8" },
-  },
-  {
-    id: "healing-word",
-    level: 1,
-    school: "abjuration",
-    classes: ["bard", "cleric", "druid"],
-    range: 60,
-    healing: { formula: "2d4", perSlot: "2d4" },
-  },
-  {
-    id: "guiding-bolt",
-    level: 1,
-    school: "evocation",
-    classes: ["cleric"],
-    range: 120,
-    attack: "ranged",
-    damage: [{ formula: "4d6", type: "radiant", perSlot: "1d6" }],
-  },
-  {
-    id: "magic-missile",
-    level: 1,
-    school: "evocation",
-    classes: ["sorcerer", "wizard"],
-    range: 120,
-    damage: [{ formula: "1d4 + 1", type: "force" }],
-    projectiles: { count: 3, perSlot: 1 },
-  },
-  {
-    id: "thunderwave",
-    level: 1,
-    school: "evocation",
-    classes: ["bard", "druid", "sorcerer", "wizard"],
-    save: { ability: "con", onSuccess: "half" },
-    damage: [{ formula: "2d8", type: "thunder", perSlot: "1d8" }],
-  },
-  {
-    id: "scorching-ray",
-    level: 2,
-    school: "evocation",
-    classes: ["sorcerer", "wizard"],
-    range: 120,
-    attack: "ranged",
-    damage: [{ formula: "2d6", type: "fire" }],
-    projectiles: { count: 3, perSlot: 1 },
-  },
-  {
-    id: "shatter",
-    level: 2,
-    school: "evocation",
-    classes: ["bard", "sorcerer", "wizard"],
-    range: 60,
-    save: { ability: "con", onSuccess: "half" },
-    damage: [{ formula: "3d8", type: "thunder", perSlot: "1d8" }],
-  },
-  {
-    id: "fireball",
-    level: 3,
-    school: "evocation",
-    classes: ["sorcerer", "wizard"],
-    range: 150,
-    save: { ability: "dex", onSuccess: "half" },
-    damage: [{ formula: "8d6", type: "fire", perSlot: "1d6" }],
-  },
-  {
-    id: "lightning-bolt",
-    level: 3,
-    school: "evocation",
-    classes: ["sorcerer", "wizard"],
-    save: { ability: "dex", onSuccess: "half" },
-    damage: [{ formula: "8d6", type: "lightning", perSlot: "1d6" }],
-  },
-];
+/** What the SRD says about a spell in one language. */
+export type SpellText = Pick<SpellInput, SpellTextKey>;
+
+/** What a spell rolls: the first thing it does; the description tells the rest. */
+export const SRD_SPELLS = rules as Omit<SpellInput, SpellTextKey>[];

@@ -7,7 +7,7 @@ export * from "./effects";
 export * from "./errors";
 export * from "./npc";
 export * from "./rolls";
-export * from "./srd/names.es";
+export * from "./srd/es";
 export * from "./srd/pack";
 export * from "./table";
 export * from "./types";

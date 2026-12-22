@@ -126,7 +126,7 @@ function SpellCard({
       <p className="facts">
         {[
           spell.castingTime,
-          spell.range ? t.feet(spell.range) : "",
+          spell.rangeText ?? (spell.range ? t.feet(spell.range) : ""),
           spell.components,
           spell.duration,
           prepared?.save

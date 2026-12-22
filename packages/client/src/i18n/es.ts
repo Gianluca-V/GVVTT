@@ -2,6 +2,7 @@ import type {
   Ability,
   Condition,
   DamageType,
+  RolledDamageType,
   Situation,
   Size,
   Skill,
@@ -76,6 +77,10 @@ const damageTypes: Record<DamageType, string> = {
   slashing: "cortante",
   thunder: "trueno",
 };
+const rolledDamageTypes: Record<RolledDamageType, string> = {
+  ...damageTypes,
+  chosen: "a elección",
+};
 const sizes: Record<Size, string> = {
   tiny: "Diminuto",
   small: "Pequeño",
@@ -124,6 +129,7 @@ export const es = {
   skills,
   conditions,
   damageTypes,
+  rolledDamageTypes,
   sizes,
   situations,
   masteries,

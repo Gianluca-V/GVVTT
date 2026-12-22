@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { createContent, createSrdPack, EffectSchema, SPANISH_NAMES } from "../src/index";
+import { createContent, createSrdPack, EffectSchema, SPANISH_SRD } from "../src/index";
 
 describe("SRD content", () => {
-  const content = createContent(createSrdPack(SPANISH_NAMES));
+  const content = createContent(createSrdPack(SPANISH_SRD));
 
   it("contains the classes, species and backgrounds of the SRD", () => {
     expect(content.classes.size).toBe(12);
@@ -22,12 +22,40 @@ describe("SRD content", () => {
   });
 
   it("fails when a translation is missing", () => {
-    const { "class.fighter": _, ...incomplete } = SPANISH_NAMES;
-    expect(() => createSrdPack(incomplete)).toThrow("class.fighter");
+    const { "class.fighter": _, ...names } = SPANISH_SRD.names;
+    expect(() => createSrdPack({ ...SPANISH_SRD, names })).toThrow("class.fighter");
+    const { fireball: __, ...spells } = SPANISH_SRD.spells;
+    expect(() => createSrdPack({ ...SPANISH_SRD, spells })).toThrow("spell.fireball");
+  });
+
+  it("contains every spell of the SRD with its text in feet", () => {
+    const spells = [...content.spells.values()];
+    expect(spells).toHaveLength(339);
+    expect(spells.filter(({ level }) => level === 0)).toHaveLength(27);
+    for (const { name, description, castingTime, duration, classes } of spells) {
+      expect([name, description, castingTime, duration].every(Boolean), name).toBe(true);
+      expect(classes.every((id) => content.classes.has(id)), name).toBe(true);
+      expect(description, name).not.toMatch(/\d (m|km|cm|kg)(?!\p{L})/u);
+    }
+    expect(content.spells.get("fireball")).toMatchObject({
+      name: "Bola de fuego",
+      range: 150,
+      castingTime: "Acción",
+      duration: "Instantáneo",
+    });
+    expect(content.spells.get("fireball")?.description).toContain("esfera de 20 pies de radio");
+    expect(content.spells.get("sending")).toMatchObject({ range: 0, rangeText: "Ilimitado" });
+  });
+
+  it("reads each pack only once", () => {
+    const pack = createSrdPack(SPANISH_SRD);
+    expect(createContent(pack, {}).spells.get("fireball")).toBe(
+      createContent(pack).spells.get("fireball"),
+    );
   });
 
   it("lets a campaign pack replace a definition by id", () => {
-    const custom = createContent(createSrdPack(SPANISH_NAMES), {
+    const custom = createContent(createSrdPack(SPANISH_SRD), {
       species: [{ id: "elf", name: "Elfo de la mesa", size: ["medium"], speed: 40 }],
     });
     expect(custom.species.get("elf")).toMatchObject({ name: "Elfo de la mesa", speed: 40 });

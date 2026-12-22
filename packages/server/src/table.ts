@@ -29,7 +29,7 @@ import {
   rollTest,
   type Sheet,
   sortInitiative,
-  SPANISH_NAMES,
+  SPANISH_SRD,
   type TestRoll,
   unarmedAttack,
   weaponAttack,
@@ -75,7 +75,7 @@ export interface RollRecord {
 }
 
 const ROLL_LOG_SIZE = 100;
-const SRD_PACK = createSrdPack(SPANISH_NAMES);
+const SRD_PACK = createSrdPack(SPANISH_SRD);
 const SRD_ITEM_IDS: ReadonlySet<string> = new Set(SRD_PACK.items?.map(({ id }) => id));
 const secureRng: Rng = (sides) => randomInt(1, sides + 1);
 const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");

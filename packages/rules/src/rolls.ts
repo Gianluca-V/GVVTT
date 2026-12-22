@@ -9,7 +9,7 @@ import {
   sumOf,
 } from "./dice";
 import { expandConditions } from "./effects";
-import type { Ability, Condition, DamageType, FlatPart, Skill, Source } from "./types";
+import type { Ability, Condition, FlatPart, RolledDamageType, Skill, Source } from "./types";
 
 /** Adjustments a person makes to a single roll. */
 export interface RollOptions {
@@ -147,7 +147,7 @@ export function rollAttack(
 
 export interface DamageRoll {
   critical: boolean;
-  components: { type: DamageType; source: Source; parts: RollPart[]; total: number }[];
+  components: { type: RolledDamageType; source: Source; parts: RollPart[]; total: number }[];
   total: number;
 }
 

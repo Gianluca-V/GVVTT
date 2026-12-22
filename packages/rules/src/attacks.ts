@@ -10,11 +10,11 @@ import { type DiceTerm, parseFormula } from "./dice";
 import { type FilterFacts, filterMatches } from "./effects";
 import { RuleError } from "./errors";
 import type { NpcSheet } from "./npc";
-import type { Ability, DamageType, FlatPart, Source } from "./types";
+import type { Ability, FlatPart, RolledDamageType, Source } from "./types";
 
 export interface DamageComponent {
   source: Source;
-  type: DamageType;
+  type: RolledDamageType;
   formula?: string;
   parts: FlatPart[];
   minimumFace?: number;
@@ -291,9 +291,10 @@ export function prepareSpell(
   const tier = 1 + [5, 11, 17].filter((level) => sheet.level >= level).length;
   const source: Source = { kind: "custom", name: spell.name };
 
-  const damage = spell.damage.map(({ formula, type, perSlot }): DamageComponent => {
+  const damage = spell.damage.map(({ formula, type, perSlot, addsAbility }): DamageComponent => {
     const scaled = spell.scalesWithLevel ? multiplyDice(formula, tier) : formula;
-    return { source, type, formula: addDice(scaled, perSlot, upcast), parts: [] };
+    const parts = addsAbility ? [abilityPart(sheet, casting.ability)] : [];
+    return { source, type, formula: addDice(scaled, perSlot, upcast), parts };
   });
 
   const { projectiles } = spell;

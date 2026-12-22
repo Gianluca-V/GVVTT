@@ -7,13 +7,20 @@ import {
   SRD_SPECIES,
   type UnnamedFeature,
 } from "./origins";
-import { SRD_SPELLS } from "./spells";
+import { SRD_SPELLS, type SpellText } from "./spells";
 
 /** Content names by `kind.id`, for example `class.fighter`. */
 export type ContentNames = Readonly<Record<string, string>>;
 
-/** Builds the SRD content with the names of one language. */
-export function createSrdPack(names: ContentNames): ContentPackInput {
+/** The texts of the SRD in one language. */
+export interface SrdLanguage {
+  names: ContentNames;
+  /** By spell id. */
+  spells: Readonly<Record<string, SpellText>>;
+}
+
+/** Builds the SRD content in one language. */
+export function createSrdPack({ names, spells }: SrdLanguage): ContentPackInput {
   const nameOf = (kind: string, id: string): string => {
     const name = names[`${kind}.${id}`];
     if (!name) throw new Error(`Missing content name: ${kind}.${id}`);
@@ -37,6 +44,10 @@ export function createSrdPack(names: ContentNames): ContentPackInput {
     backgrounds: SRD_BACKGROUNDS.map(named("background")),
     feats: SRD_FEATS.map(named("feat")),
     items: SRD_ITEMS.map(named("item")),
-    spells: SRD_SPELLS.map(named("spell")),
+    spells: SRD_SPELLS.map((spell) => {
+      const text = spells[spell.id];
+      if (!text) throw new Error(`Missing content text: spell.${spell.id}`);
+      return { ...spell, ...text };
+    }),
   };
 }

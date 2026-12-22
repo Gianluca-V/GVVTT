@@ -363,7 +363,7 @@ export function Tally({
 /** The type of the damage, when there is only one. */
 export function damageFacts(damage: readonly DamageComponent[]): string[] {
   const [only] = damage;
-  return only && damage.length === 1 ? [t.damageTypes[only.type]] : [];
+  return only && damage.length === 1 ? [t.rolledDamageTypes[only.type]] : [];
 }
 
 /** The dice of the damage, with their types only when they are different. */
@@ -374,7 +374,7 @@ function damageText(damage: readonly DamageComponent[]): string {
       const sign = flat < 0 ? "−" : "+";
       const amount = [formula, flat ? String(Math.abs(flat)) : ""].filter(Boolean);
       const text = amount.join(` ${sign} `) || "0";
-      return damage.length > 1 ? `${text} ${t.damageTypes[type]}` : text;
+      return damage.length > 1 ? `${text} ${t.rolledDamageTypes[type]}` : text;
     })
     .join(" + ");
 }

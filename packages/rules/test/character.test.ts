@@ -5,10 +5,10 @@ import {
   createContent,
   createSrdPack,
   deriveCharacter,
-  SPANISH_NAMES,
+  SPANISH_SRD,
 } from "../src/index";
 
-const content = createContent(createSrdPack(SPANISH_NAMES), {
+const content = createContent(createSrdPack(SPANISH_SRD), {
   items: [
     {
       id: "ring-of-protection",

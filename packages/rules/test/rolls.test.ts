@@ -16,13 +16,13 @@ import {
   rollHealing,
   rollTest,
   RuleError,
-  SPANISH_NAMES,
+  SPANISH_SRD,
   unarmedAttack,
   weaponAttack,
 } from "../src/index";
 import { fixedRng } from "./helpers";
 
-const content = createContent(createSrdPack(SPANISH_NAMES), {
+const content = createContent(createSrdPack(SPANISH_SRD), {
   items: [
     {
       id: "flaming-longsword",
@@ -412,6 +412,19 @@ describe("spells", () => {
     ).toBe(30);
     const missile = prepareSpell(caster(5, "magic-missile"), "magic-missile", { slotLevel: 3 });
     expect(missile.projectiles).toBe(5);
+  });
+
+  it("adds the casting ability to the damage of the spells that say so", () => {
+    const [weapon] = prepareSpell(caster(5, "spiritual-weapon", "cleric"), "spiritual-weapon", {
+      slotLevel: 3,
+    }).damage;
+    expect(weapon).toMatchObject({ formula: "2d8", type: "force", parts: [{ value: 3 }] });
+    expect(prepareSpell(caster(5, "fireball"), "fireball").damage[0]?.parts).toEqual([]);
+  });
+
+  it("leaves the damage type open when the caster chooses it", () => {
+    const orb = prepareSpell(caster(1, "chromatic-orb"), "chromatic-orb");
+    expect(orb.damage).toMatchObject([{ formula: "3d8", type: "chosen" }]);
   });
 
   it("rejects a slot below the spell level and unknown spells", () => {

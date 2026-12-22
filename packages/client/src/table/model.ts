@@ -6,7 +6,7 @@ import type {
   NpcSheet,
   Size,
 } from "@gvvtt/rules";
-import { createContent, createSrdPack, SPANISH_NAMES, squaresOf } from "@gvvtt/rules";
+import { createContent, createSrdPack, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
 import type { ActorRef, EntityOf, RollResult, Scene } from "@gvvtt/server";
 
 export type Entries = ReadonlyMap<string, unknown>;
@@ -127,7 +127,7 @@ export function combatOf(entries: Entries, sceneId: string): SeenCombat | undefi
   return { ...combat, currentTokenId: combat.entries[combat.turn]?.tokenId ?? null };
 }
 
-const SRD = createSrdPack(SPANISH_NAMES);
+const SRD = createSrdPack(SPANISH_SRD);
 const CUSTOM_KINDS = ["species", "class", "subclass", "background", "feat", "item", "spell"] as const;
 
 /**

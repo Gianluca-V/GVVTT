@@ -135,15 +135,15 @@ export function explainRoll(result: RollResult): ExplainedRoll {
         lines: result.damage.components.flatMap(({ type, parts, total }) => [
           ...parts.map((part) => {
             const line = partLine(part);
-            return part.source.kind === "base" ? { ...line, label: capitalize(t.damageTypes[type]) } : line;
+            return part.source.kind === "base" ? { ...line, label: capitalize(t.rolledDamageTypes[type]) } : line;
           }),
           ...(result.damage.components.length > 1
-            ? [{ label: `= ${capitalize(t.damageTypes[type])}`, value: String(total) }]
+            ? [{ label: `= ${capitalize(t.rolledDamageTypes[type])}`, value: String(total) }]
             : []),
         ]),
         notes:
           result.damage.components.length === 1
-            ? result.damage.components.map(({ type }) => capitalize(t.damageTypes[type]))
+            ? result.damage.components.map(({ type }) => capitalize(t.rolledDamageTypes[type]))
             : [],
         ...(result.damage.critical ? { mark: "critical" as const } : {}),
       };
@@ -179,7 +179,7 @@ export function explainDamage(damage: readonly DamageComponent[]): RollLine[] {
     ...(formula
       ? [
           {
-            label: t.rolls.damageOf(t.damageTypes[type]),
+            label: t.rolls.damageOf(t.rolledDamageTypes[type]),
             value: formula,
             // The first one is the attack itself.
             ...(index === 0 || source.kind === "base"

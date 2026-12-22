@@ -46,6 +46,10 @@ export const DAMAGE_TYPES = [
 export const DamageTypeSchema = z.enum(DAMAGE_TYPES);
 export type DamageType = z.infer<typeof DamageTypeSchema>;
 
+/** Some spells let the caster choose the type each time. */
+export const RolledDamageTypeSchema = z.enum([...DAMAGE_TYPES, "chosen"]);
+export type RolledDamageType = z.infer<typeof RolledDamageTypeSchema>;
+
 export const CONDITIONS = [
   "blinded",
   "charmed",

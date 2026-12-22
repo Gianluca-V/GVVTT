@@ -3,6 +3,7 @@ import { isFormula } from "./dice";
 import {
   AbilitySchema,
   DamageTypeSchema,
+  RolledDamageTypeSchema,
   SizeSchema,
   SkillSchema,
 } from "./types";
@@ -201,6 +202,8 @@ export const SpellSchema = z.strictObject({
   castingTime: z.string().max(200).default(""),
   /** Range in feet; 0 means self and 5 means touch. */
   range: z.int().min(0).default(0),
+  /** The range in words, when a number of feet does not tell all of it. */
+  rangeText: z.string().max(200).optional(),
   components: z.string().max(500).default(""),
   duration: z.string().max(200).default(""),
   concentration: z.boolean().default(false),
@@ -213,9 +216,10 @@ export const SpellSchema = z.strictObject({
     .array(
       z.strictObject({
         formula: FormulaSchema,
-        type: DamageTypeSchema,
+        type: RolledDamageTypeSchema,
         /** Dice added per slot level above the spell level. */
         perSlot: FormulaSchema.optional(),
+        addsAbility: z.boolean().default(false),
       }),
     )
     .default([]),
@@ -312,9 +316,20 @@ export type Content = {
   [Kind in keyof ContentPack]: ReadonlyMap<string, ContentPack[Kind][number]>;
 };
 
+/** The manual is long and never changes, so each pack is read only once. */
+const parsedPacks = new WeakMap<ContentPackInput, ContentPack>();
+
+function parsePack(pack: ContentPackInput): ContentPack {
+  const known = parsedPacks.get(pack);
+  if (known) return known;
+  const parsed = ContentPackSchema.parse(pack);
+  parsedPacks.set(pack, parsed);
+  return parsed;
+}
+
 /** Merges packs in order; a later definition replaces an earlier one with the same id. */
 export function createContent(...packs: ContentPackInput[]): Content {
-  const parsed = packs.map((pack) => ContentPackSchema.parse(pack));
+  const parsed = packs.map(parsePack);
   const index = <Kind extends keyof ContentPack>(kind: Kind) =>
     new Map(
       parsed.flatMap((pack) =>
