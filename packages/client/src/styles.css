@@ -598,6 +598,10 @@ button.turn:hover {
   background: var(--light);
 }
 
+.turn-selected {
+  box-shadow: inset 0 -4px var(--ink);
+}
+
 .turn-hidden .turn-name {
   color: var(--red-text);
   text-decoration: underline dotted;
@@ -939,14 +943,13 @@ button.turn:hover {
 .distance-line line {
   stroke: var(--light);
   stroke-linecap: round;
-  stroke-width: 7;
-  vector-effect: non-scaling-stroke;
+  stroke-width: calc(7px * var(--unzoom));
 }
 
 .distance-line line + line {
   stroke: var(--ink);
-  stroke-dasharray: 9 7;
-  stroke-width: 3;
+  stroke-dasharray: calc(9px * var(--unzoom)) calc(7px * var(--unzoom));
+  stroke-width: calc(3px * var(--unzoom));
 }
 
 .distance-label {
@@ -1060,8 +1063,10 @@ button.turn:hover {
   border-style: dashed;
 }
 
+/* Outside the edge, so a secret roll can also be critical or a miss. */
 .slip-secret {
-  border: 2px dotted var(--red-text);
+  outline: 2px dotted var(--red-text);
+  outline-offset: 2px;
 }
 
 .slip-secret em {
@@ -1388,6 +1393,7 @@ button.box-main:hover,
   flex: none;
   place-items: center;
   width: 1.75rem;
+  min-height: 2rem;
   padding: 0;
   border: 0;
   background: transparent;
@@ -2119,7 +2125,7 @@ button.row-name:hover {
 
 .form-failure {
   padding: 0.5rem 1.25rem;
-  border-top: 1px solid var(--rule);
+  border-top: 2.5px dashed var(--ink);
 }
 
 .form-foot {
