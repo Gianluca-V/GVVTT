@@ -1,0 +1,106 @@
+import { z } from "zod";
+
+export const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"] as const;
+export const AbilitySchema = z.enum(ABILITIES);
+export type Ability = z.infer<typeof AbilitySchema>;
+
+export const SKILL_ABILITY = {
+  acrobatics: "dex",
+  "animal-handling": "wis",
+  arcana: "int",
+  athletics: "str",
+  deception: "cha",
+  history: "int",
+  insight: "wis",
+  intimidation: "cha",
+  investigation: "int",
+  medicine: "wis",
+  nature: "int",
+  perception: "wis",
+  performance: "cha",
+  persuasion: "cha",
+  religion: "int",
+  "sleight-of-hand": "dex",
+  stealth: "dex",
+  survival: "wis",
+} as const satisfies Record<string, Ability>;
+export type Skill = keyof typeof SKILL_ABILITY;
+export const SKILLS = Object.keys(SKILL_ABILITY) as [Skill, ...Skill[]];
+export const SkillSchema = z.enum(SKILLS);
+
+export const DAMAGE_TYPES = [
+  "acid",
+  "bludgeoning",
+  "cold",
+  "fire",
+  "force",
+  "lightning",
+  "necrotic",
+  "piercing",
+  "poison",
+  "psychic",
+  "radiant",
+  "slashing",
+  "thunder",
+] as const;
+export const DamageTypeSchema = z.enum(DAMAGE_TYPES);
+export type DamageType = z.infer<typeof DamageTypeSchema>;
+
+export const CONDITIONS = [
+  "blinded",
+  "charmed",
+  "deafened",
+  "frightened",
+  "grappled",
+  "incapacitated",
+  "invisible",
+  "paralyzed",
+  "petrified",
+  "poisoned",
+  "prone",
+  "restrained",
+  "stunned",
+  "unconscious",
+] as const;
+export const ConditionSchema = z.enum(CONDITIONS);
+export type Condition = z.infer<typeof ConditionSchema>;
+
+export const SIZES = ["tiny", "small", "medium", "large", "huge", "gargantuan"] as const;
+export const SizeSchema = z.enum(SIZES);
+export type Size = z.infer<typeof SizeSchema>;
+
+/**
+ * Where a number or an advantage comes from. The UI translates the known kinds; `custom` carries
+ * a name that belongs to the content (an item, a feature, a spell).
+ */
+export type Source =
+  | { kind: "base" }
+  | { kind: "ability"; id: Ability }
+  | { kind: "proficiency" }
+  | { kind: "expertise" }
+  | { kind: "level" }
+  | { kind: "exhaustion" }
+  | { kind: "condition"; id: Condition }
+  | { kind: "target-condition"; id: Condition }
+  | { kind: "situation"; id: Situation }
+  | { kind: "custom"; name: string };
+
+export type Situation =
+  | "manual"
+  | "long-range"
+  | "enemy-adjacent"
+  | "heavy-weapon"
+  | "untrained-armor"
+  | "noisy-armor"
+  | "magic-weapon"
+  | "statblock";
+
+export interface FlatPart {
+  source: Source;
+  value: number;
+}
+
+export interface DicePart {
+  source: Source;
+  formula: string;
+}
