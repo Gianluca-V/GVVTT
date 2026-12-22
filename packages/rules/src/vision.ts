@@ -1,0 +1,254 @@
+import { distanceBetween, type Placement, squaresOf } from "./table";
+import type { Size } from "./types";
+
+/** A corner of the grid: 0,0 is the top left corner of the first square. */
+export interface Corner {
+  x: number;
+  y: number;
+}
+
+/** Blocks sight and light, whatever the height. An open door blocks nothing. */
+export interface Wall {
+  from: Corner;
+  to: Corner;
+  door?: "open" | "closed" | undefined;
+}
+
+export type LightLevel = "bright" | "dim" | "dark";
+
+/** Radius of the bright light in feet, and how many feet the dim light reaches beyond it. */
+export interface LightRadius {
+  bright: number;
+  dim: number;
+}
+
+interface Standing {
+  position: Corner;
+  size: Size;
+}
+
+export type Lamp = Standing & LightRadius;
+
+export interface Viewer extends Standing {
+  /** Feet. */
+  darkvision: number;
+  blind: boolean;
+}
+
+export interface Grounds {
+  columns: number;
+  rows: number;
+  walls: readonly Wall[];
+}
+
+export interface Scenery extends Grounds {
+  /** The light that reaches every square without any lamp. */
+  light: LightLevel;
+  lamps: readonly Lamp[];
+}
+
+/** One mark per square, by rows: 1 where something standing there can be seen from the space. */
+export type LineOfSight = (standing: Standing) => Uint8Array;
+
+/** For sums of coordinates, which are small multiples of a fraction of a square. */
+const TINY = 1e-9;
+/** Directions in which walls are sorted, to test only the ones that can be in the way. */
+const SECTORS = 720;
+/** Squares whose sight is remembered, so a long game does not fill the memory. */
+const REMEMBERED = 500;
+/** Points of a square that are looked at: seeing one of them is enough. */
+const SPOTS = [
+  [0.5, 0.5],
+  [0.15, 0.15],
+  [0.85, 0.15],
+  [0.15, 0.85],
+  [0.85, 0.85],
+] as const;
+
+/** Remembers what each square sees, so moving one creature does not compute everything again. */
+export function createLineOfSight({ columns, rows, walls }: Grounds): LineOfSight {
+  const solid = walls.filter(({ door }) => door !== "open");
+  const known = new Map<number, Uint8Array>();
+
+  const from = (x: number, y: number): Uint8Array => {
+    const key = y * columns + x;
+    const before = known.get(key);
+    if (before) return before;
+    if (known.size >= REMEMBERED) known.clear();
+    const seen = lookAround({ x: x + 0.5, y: y + 0.5 }, solid, columns, rows);
+    known.set(key, seen);
+    return seen;
+  };
+
+  return (standing) => {
+    const eyes = squaresUnder(standing, columns, rows).map(({ x, y }) => from(x, y));
+    const [first, ...others] = eyes;
+    if (!first || others.length === 0) return first ?? new Uint8Array(columns * rows);
+    return first.map((mark, square) => mark || (others.some((eye) => eye[square]) ? 1 : 0));
+  };
+}
+
+function lookAround(eye: Corner, walls: readonly Wall[], columns: number, rows: number) {
+  // Somebody standing exactly on a diagonal wall looks at both sides of it.
+  const around = walls.filter((wall) => !isOn(eye, wall));
+  const sectors = sortByDirection(eye, around);
+  const seen = new Uint8Array(columns * rows);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < columns; x++) {
+      const isClear = SPOTS.some(([dx, dy]) => {
+        const spot = { x: x + dx, y: y + dy };
+        const inTheWay = sectors[sectorOf(eye, spot)];
+        return !inTheWay?.some((wall) => blocks(wall, eye, spot));
+      });
+      if (isClear) seen[y * columns + x] = 1;
+    }
+  }
+  return seen;
+}
+
+function sectorOf(eye: Corner, { x, y }: Corner): number {
+  const turn = Math.atan2(y - eye.y, x - eye.x) / (2 * Math.PI) + 0.5;
+  return Math.floor(turn * SECTORS) % SECTORS;
+}
+
+function sortByDirection(eye: Corner, walls: readonly Wall[]): Wall[][] {
+  const sectors: Wall[][] = Array.from({ length: SECTORS }, () => []);
+  for (const wall of walls) {
+    const [a, b] = [sectorOf(eye, wall.from), sectorOf(eye, wall.to)];
+    // A wall never covers more than half of the directions.
+    const ahead = (b - a + SECTORS) % SECTORS;
+    const [start, length] = ahead <= SECTORS / 2 ? [a, ahead] : [b, SECTORS - ahead];
+    // One more on each side: the ends can fall right between two sectors.
+    for (let step = -1; step <= length + 1; step++) {
+      sectors[(start + step + SECTORS) % SECTORS]?.push(wall);
+    }
+  }
+  return sectors;
+}
+
+/** Which side of the line from `a` to `b` a point is on; zero when it is on the line. */
+function side(a: Corner, b: Corner, point: Corner): number {
+  return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+}
+
+function isOn(point: Corner, { from, to }: Wall): boolean {
+  if (Math.abs(side(from, to, point)) > TINY) return false;
+  const along = (point.x - from.x) * (point.x - to.x) + (point.y - from.y) * (point.y - to.y);
+  return along <= TINY;
+}
+
+/** Touching the end of a wall also blocks, so nothing leaks where two walls meet. */
+function blocks({ from, to }: Wall, eye: Corner, spot: Corner): boolean {
+  const [a, b] = [side(eye, spot, from), side(eye, spot, to)];
+  if ((a > TINY && b > TINY) || (a < -TINY && b < -TINY)) return false;
+  const [c, d] = [side(from, to, eye), side(from, to, spot)];
+  if ((c > TINY && d > TINY) || (c < -TINY && d < -TINY)) return false;
+  // With all four points on one line, both segments can still be apart.
+  if (Math.abs(a) <= TINY && Math.abs(b) <= TINY) {
+    return isOn(from, { from: eye, to: spot }) || isOn(to, { from: eye, to: spot });
+  }
+  return true;
+}
+
+const LEVELS: Record<LightLevel, number> = { dark: 0, dim: 1, bright: 2 };
+
+/**
+ * What a group of creatures sees together. Each row has a digit per square: 0 is out of sight, 1
+ * is seen in dim light and 2 is seen clearly. Everybody perceives at least their own space.
+ */
+export function createSight(
+  scenery: Scenery,
+  lineOfSight: LineOfSight = createLineOfSight(scenery),
+): (viewers: readonly Viewer[]) => string[] {
+  const { columns, rows, light, lamps } = scenery;
+  const lit = new Uint8Array(columns * rows).fill(LEVELS[light]);
+  for (const lamp of lamps) {
+    const reached = lineOfSight(lamp);
+    forEachWithin(lamp, lamp.bright + lamp.dim, columns, rows, (square, distance) => {
+      const level = distance <= lamp.bright ? LEVELS.bright : LEVELS.dim;
+      if (reached[square] && level > (lit[square] ?? 0)) lit[square] = level;
+    });
+  }
+
+  return (viewers) => {
+    const seen = new Uint8Array(columns * rows);
+    const see = (square: number, level: number) => {
+      if (level > (seen[square] ?? 0)) seen[square] = level;
+    };
+    for (const viewer of viewers) {
+      for (const { x, y } of squaresUnder(viewer, columns, rows)) see(y * columns + x, LEVELS.dim);
+      if (viewer.blind) continue;
+      const inSight = lineOfSight(viewer);
+      for (const [square, level] of lit.entries()) if (inSight[square]) see(square, level);
+      // Darkvision treats darkness as dim light, and dim light as bright.
+      if (viewer.darkvision > 0) {
+        forEachWithin(viewer, viewer.darkvision, columns, rows, (square) => {
+          if (inSight[square]) see(square, Math.min(LEVELS.bright, (lit[square] ?? 0) + 1));
+        });
+      }
+    }
+    return Array.from({ length: rows }, (_, y) =>
+      seen.subarray(y * columns, (y + 1) * columns).join(""),
+    );
+  };
+}
+
+/** The squares of a space, without the ones that fall outside the scene. */
+function squaresUnder({ position, size }: Standing, columns: number, rows: number): Corner[] {
+  const side = squaresOf(size);
+  const squares: Corner[] = [];
+  for (let y = position.y; y < Math.min(rows, position.y + side); y++) {
+    for (let x = position.x; x < Math.min(columns, position.x + side); x++) squares.push({ x, y });
+  }
+  return squares;
+}
+
+/** Squares up to some feet away, measured as every other distance of the table. */
+function forEachWithin(
+  { position, size }: Standing,
+  feet: number,
+  columns: number,
+  rows: number,
+  visit: (square: number, distance: number) => void,
+): void {
+  const origin: Placement = { position: { ...position, elevation: 0 }, size };
+  const reach = Math.floor(feet / 5) + squaresOf(size);
+  const [top, bottom] = [Math.max(0, position.y - reach), Math.min(rows, position.y + reach + 1)];
+  const [left, right] = [Math.max(0, position.x - reach), Math.min(columns, position.x + reach + 1)];
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) {
+      const distance = distanceBetween(origin, {
+        position: { x, y, elevation: 0 },
+        size: "medium",
+      });
+      if (distance <= feet) visit(y * columns + x, distance);
+    }
+  }
+}
+
+/** Adds a wall or a door in the place of whatever was drawn along the same stretch. */
+export function placeWall(walls: readonly Wall[], wall: Wall): Wall[] {
+  return [...walls.flatMap((other) => withoutStretch(other, wall)), wall];
+}
+
+/** Removes the wall that goes between two corners, in any direction. */
+export function eraseWall(walls: readonly Wall[], { from, to }: Pick<Wall, "from" | "to">): Wall[] {
+  return walls.filter((wall) => !joins(wall, from, to));
+}
+
+export function joins(wall: Wall, a: Corner, b: Corner): boolean {
+  const same = (one: Corner, other: Corner) => one.x === other.x && one.y === other.y;
+  return (same(wall.from, a) && same(wall.to, b)) || (same(wall.from, b) && same(wall.to, a));
+}
+
+function withoutStretch(wall: Wall, { from: a, to: b }: Wall): Wall[] {
+  const { from, to } = wall;
+  if (side(from, to, a) !== 0 || side(from, to, b) !== 0) return [wall];
+  const along = ({ x, y }: Corner) => (x - from.x) * (to.x - from.x) + (y - from.y) * (to.y - from.y);
+  const [start, end] = along(a) <= along(b) ? [a, b] : [b, a];
+  if (along(end) <= 0 || along(start) >= along(to)) return [wall];
+  return [
+    ...(along(start) > 0 ? [{ ...wall, to: start }] : []),
+    ...(along(end) < along(to) ? [{ ...wall, from: end }] : []),
+  ];
+}
