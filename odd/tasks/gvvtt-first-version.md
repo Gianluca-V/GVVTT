@@ -24,8 +24,8 @@ Assumptions (stated to the user, who said to start): TypeScript, React, Three.js
 - [x] T1 (S11) Project scaffold and rules engine core: dice, modifiers, roll breakdown. Route: inline. Commits 74a0f25, ddbc2ad.
 - [x] T2 (S1, S2, S5, S11) Content definitions and character/NPC schemas and derivation. Route: inline. Commits 3a2eb52, 19855d5.
 - [x] T3 (S6, S7) Attacks, damage, spells, initiative and distances. Route: inline. Commit 19855d5.
-- [ ] T4 (S3, S8) Server: storage, commands, roles, join link, history and undo. Route: inline.
-- [ ] T5 (S9) MCP server over the same commands. Route: inline.
+- [ ] T4 (S3, S8, S10) Server: storage, commands, roles, join link, history and undo. Route: inline. Commits d5f35a1, 941560c. Implemented; independent verification and native review pending. The browser page behind the join link is part of T6.
+- [ ] T5 (S9) MCP server over the same commands. Route: inline. Commit 91038bc. Implemented; independent verification and native review pending.
 - [ ] T6 (S4, S6, S7, S10) 2D table client. Route: inline.
 - [ ] T7 (S4, S6) 3D table client with GLB import. Route: inline.
 - [ ] T9 (S5, S11) Complete the SRD content: remaining spells, monsters, magic items and descriptive class features. Needs the SRD download. Route: inline.
@@ -37,3 +37,5 @@ Assumptions (stated to the user, who said to start): TypeScript, React, Three.js
 - L2 (2026-12-22) Clarification answers: 5e 2024; server on the GM's PC; "Solo tiradas"; "2D y 3D desde el inicio"; grid with height; "empezemos con niebla manual luego implementamos la automatica como una opcion por escenario."; MCP direct and reversible; Spanish, ready to translate.
 - L3 (2026-12-22) User: "Arrancá", in reply to starting with the project and the rules engine.
 - L4 (2026-12-22) T1-T3 evidence: RED observed before each unit (missing modules or failing assertions); GREEN 91 tests, typecheck clean. Native assess over `main..HEAD`: medium, `review_due: false` (`under_budget`). Risk: none. Known limits: the SRD content holds 15 spells and only the class features that change rolls (T9); "frightened" and "grappled" cannot know the line of sight or the grappler, so a roll can ignore a condition.
+- L5 (2026-12-22) T4-T5 evidence: RED observed first (missing exports, then two failing tests for the item-id leak and the content cache); GREEN 134 tests, typecheck clean in the four packages. Ran the real process with 9 WebSocket clients, 60 NPCs and 60 tokens: token move round trip median 18.7 ms, p95 31.5 ms; MCP over HTTP created the content and read the history. Risk: item 2 (player keys, permissions and hidden data). Native assess over `19855d5..HEAD`: high, `review_due: true`.
+- L6 (2026-12-22) Decisions: MCP runs inside the server process on a separate loopback-only port, so a tunnel for players cannot expose it; the GM key changes on every start and is never stored; player keys are stored hashed; players receive an allowlist of fields. Known limit: with fog on, hidden tokens are never sent, but the map image or model is complete, so a technical player could look at the covered terrain.
