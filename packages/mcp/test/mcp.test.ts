@@ -38,6 +38,7 @@ describe("campaign MCP server", () => {
   it("describes every tool", async () => {
     const { tools } = await client.listTools();
     expect(tools.map(({ name }) => name).sort()).toEqual([
+      "add_monsters",
       "assign_characters",
       "create_entities",
       "delete_entity",
@@ -48,6 +49,7 @@ describe("campaign MCP server", () => {
       "list_history",
       "list_trash",
       "restore_entity",
+      "search_monsters",
       "undo_change",
       "update_entity",
     ]);
@@ -116,6 +118,37 @@ describe("campaign MCP server", () => {
     });
     const { sheet } = await json("get_entity", { kind: "character", id: "aria" });
     expect(sheet.maxHp.total).toBe(10);
+  });
+
+  it("adds copies of the creatures of the manual", async () => {
+    const found = await json("search_monsters", { query: "dragon rojo", maxChallenge: 10 });
+    expect(found).toEqual([
+      {
+        monsterId: "red-dragon-wyrmling",
+        name: "Cría de dragón rojo",
+        creatureType: "Dragón (cromático)",
+        challengeRating: 4,
+      },
+      {
+        monsterId: "young-red-dragon",
+        name: "Dragón rojo joven",
+        creatureType: "Dragón (cromático)",
+        challengeRating: 10,
+      },
+    ]);
+    const added = await json("add_monsters", {
+      monsters: [
+        { monsterId: "goblin-boss", name: "Brok" },
+        { monsterId: "goblin-boss" },
+        { monsterId: "goblin-boss" },
+      ],
+    });
+    expect(added).toHaveLength(3);
+    expect(store.get("npc", "brok")).toMatchObject({ name: "Brok", ac: 17, maxHp: 21 });
+    expect(store.list("npc")).toHaveLength(3);
+    const missing = await call("add_monsters", { monsters: [{ monsterId: "tarrasca" }] });
+    expect(missing).toMatchObject({ isError: true });
+    expect(missing.text).toContain("tarrasca");
   });
 
   it("documents the fields of each kind", async () => {

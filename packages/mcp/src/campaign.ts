@@ -1,3 +1,5 @@
+import { matchesSearch } from "@gvvtt/rules";
+import { npcFromMonster, SPANISH_BESTIARY } from "@gvvtt/rules/bestiary";
 import {
   type Actor,
   type Command,
@@ -47,9 +49,6 @@ const labelOf = (entity: { id: string; name?: string; title?: string }) => ({
   id: entity.id,
   name: entity.name ?? entity.title ?? entity.id,
 });
-
-const normalize = (text: string) =>
-  text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 export function createCampaignMcpHandler(table: Table) {
   return createMcpHandler(() => createCampaignMcpServer(table));
@@ -115,7 +114,8 @@ export function createCampaignMcpServer(table: Table): McpServer {
     {
       description:
         "Lists the id and name of entities of a kind, including the built-in SRD content that " +
-        "characters can reference. The query matches part of the name or id.",
+        "characters can reference. The query is words of the name or id. The creatures of the " +
+        "manual are not here: use search_monsters.",
       inputSchema: z.object({ kind: Kind, query: z.string().optional() }),
       annotations: readOnly,
     },
@@ -131,9 +131,8 @@ export function createCampaignMcpServer(table: Table): McpServer {
               .filter(({ id }) => !customIds.has(id))
               .map((entity) => ({ ...labelOf(entity), source: "srd" }))
           : [];
-        const wanted = normalize(query ?? "");
         return [...custom, ...builtIn].filter(({ id, name }) =>
-          normalize(`${id} ${name}`).includes(wanted),
+          matchesSearch(`${id} ${name}`, query ?? ""),
         );
       }),
   );
@@ -170,6 +169,66 @@ export function createCampaignMcpServer(table: Table): McpServer {
       annotations: reversible,
     },
     async ({ entities }) => execute({ type: "entity.create-many", entities }),
+  );
+
+  server.registerTool(
+    "search_monsters",
+    {
+      description:
+        "Finds creatures of the SRD by words of their Spanish name, English id or type, such as " +
+        '"dragon rojo", "goblin" or "bestia". add_monsters puts them in the campaign.',
+      inputSchema: z.object({
+        query: z.string().default(""),
+        minChallenge: z.number().min(0).max(30).default(0),
+        maxChallenge: z.number().min(0).max(30).default(30),
+      }),
+      annotations: readOnly,
+    },
+    async ({ query, minChallenge, maxChallenge }) =>
+      reply(() =>
+        SPANISH_BESTIARY.filter(
+          ({ id, name, creatureType, challengeRating }) =>
+            challengeRating >= minChallenge &&
+            challengeRating <= maxChallenge &&
+            matchesSearch(`${id} ${name} ${creatureType}`, query),
+        ).map(({ id, name, creatureType, challengeRating }) => ({
+          monsterId: id,
+          name,
+          creatureType,
+          challengeRating,
+        })),
+      ),
+  );
+
+  server.registerTool(
+    "add_monsters",
+    {
+      description:
+        "Creates an NPC from each creature of the SRD, with its whole stat block, as one change. " +
+        "Repeat a monster to have several, each with its own hit points. Returns the ids of the " +
+        "new NPCs, which tokens and update_entity use.",
+      inputSchema: z.object({
+        monsters: z
+          .array(
+            z.object({
+              monsterId: Id,
+              name: z.string().min(1).max(120).optional().describe("Replaces the manual's name"),
+            }),
+          )
+          .min(1)
+          .max(50),
+      }),
+      annotations: reversible,
+    },
+    async ({ monsters }) =>
+      reply(() => {
+        const entities = monsters.map(({ monsterId, name }) => {
+          const monster = SPANISH_BESTIARY.find(({ id }) => id === monsterId);
+          if (!monster) throw new TableError("not-found", `There is no monster "${monsterId}"`);
+          return { kind: "npc" as const, data: npcFromMonster(monster, name) };
+        });
+        return table.execute(AGENT, { type: "entity.create-many", entities });
+      }),
   );
 
   server.registerTool(

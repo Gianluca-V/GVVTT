@@ -70,7 +70,12 @@ export const NpcSchema = z.strictObject({
   ac: z.int().min(0).max(40),
   maxHp: z.int().min(1),
   speed: z.int().min(0).default(30),
+  /** Other ways to move, such as "volar 60 pies". */
+  movement: z.string().max(200).default(""),
   darkvision: z.int().min(0).default(0),
+  /** Senses other than darkvision. */
+  senses: z.string().max(500).default(""),
+  languages: z.string().max(500).default(""),
   abilities: AbilityScoresSchema.prefault({}),
   /** Total bonuses, as printed in the stat block. Missing ones use the ability modifier. */
   saves: z.partialRecord(AbilitySchema, z.int()).default({}),
