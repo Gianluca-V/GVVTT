@@ -21,11 +21,11 @@ Assumptions: only the SRD 5.2.1 is free to include, so the catalog and the creat
 
 ## Tasks
 
-- [x] T1 (S1) Fog style of a scene and fine edges of the sight: rules, server. Inline. Risk: item 2.
-- [x] T2 (S1) Fog drawn as clouds in 2D and 3D, with its settings. Inline.
-- [ ] T3 (S2, S3, S10) Details, secrets and rarity: rules, server. Inline. Risk: item 2.
-- [ ] T4 (S4) Log: storage and query. Inline. Risk: items 1 and 2.
-- [ ] T5 (S7, S8) States and legendary actions: rules, server. Inline.
+- [x] T1 (S1) Fog style of a scene and fine edges of the sight: rules, server. Inline. Risk: item 2. eb1a6cc.
+- [x] T2 (S1) Fog drawn as clouds in 2D and 3D, with its settings. Inline. eee3852.
+- [x] T3 (S2, S3, S10) Details, secrets and rarity: rules, server. Inline. Risk: item 2.
+- [x] T4 (S4) Log: storage and query. Inline. Risk: items 1 and 2.
+- [x] T5 (S7, S8) States and legendary actions: rules, server. Inline.
 - [ ] T6 (S6, S9) Variants, original creatures and props. Inline.
 - [ ] T7 (S2-S10) Client: detail card, states, legendary actions, log, catalog and editors. Inline.
 - [ ] T8 (S1-S10) Documents, check in a browser, independent verification. Verifier: items 1 and 2.
@@ -58,3 +58,6 @@ Assumptions: only the SRD 5.2.1 is free to include, so the catalog and the creat
 > se le debe poder cambiar el color al nombre de un item en base a su rareza (una lista de comun [blanco o gris] a Mitico [rojo brillante]), esto no afecta en nada y es puramente estetico, no se le debe informar al jugador la rareza, solo ve el color.
 >
 > Agregaremos mas detalles a futuro.
+
+- L2 (2026-12-22), evidence. T1 and T2: 4 tests RED, then 303 passed; the three fogs checked in a browser in 2D and 3D. T3, T4 and T5: 23 of 24 new tests RED, then the whole suite GREEN; rules in 266b3a4, server in 2e6a970. They share `table.ts` and `view.ts`, so they went in together.
+- L3 (2026-12-22), decision. The rarity never leaves the server for players, but the SRD is public and travels inside the client, so the client must not display it either.
