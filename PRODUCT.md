@@ -1,0 +1,58 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Stack
+
+React and TypeScript in `packages/client`, with Three.js for the 3D view. Stated as an assumption before the user authorized the implementation.
+
+## Users
+
+- The game master (GM) hosts the campaign on their own PC, prepares scenes and NPCs before the session and runs the table during it.
+- Players join from a browser with an invite link, move their token, roll, and manage their own character.
+- About 8 players for each table (assumption).
+
+## Product Purpose
+
+A self-hosted virtual tabletop for D&D 5e 2024. It takes care of characters, NPCs, campaign story, 2D and 3D battlemaps, inventory, hit points, initiative and distances. It succeeds when a roll already includes everything that affects it and shows where each number comes from.
+
+## Positioning
+
+- The table lives on the GM's PC, without accounts or a third-party service.
+- An AI agent can load and edit the campaign through a local MCP server, and every change can be undone.
+- One logical scene is shared by the 2D and 3D views.
+
+## Operating Context
+
+Live sessions with several people, together with preparation by the GM alone. Players usually look at the map, the turn order and their own sheet at the same time.
+
+## Capabilities and Constraints
+
+- The system computes and rolls; the GM decides whether an attack hits and adjusts hit points.
+- 5 ft grid with elevation for each token. Diagonals cost 5 ft.
+- Manual fog in the first version. Automatic vision comes later as an option for each scene.
+- Players never receive hidden tokens, GM notes or the breakdown of GM rolls.
+- Rules content comes from the SRD 5.2; anything else is entered as custom content.
+- Out of scope for the first version: voice and video, mobile app, 3D model editor.
+- Undecided: tablet and phone support in the browser.
+
+## Brand Commitments
+
+- Name: GVVTT.
+- Interface in Spanish, with strings separated from code for later translation.
+
+## Evidence on Hand
+
+No artwork, maps, models or logo exist yet. Any map or character shown before the user provides content is demonstration material and must be labeled as such.
+
+## Product Principles
+
+- The map is the place where the game happens; panels serve it.
+- Every number can explain itself.
+- The GM always has the last word over an automatic result.
+- What a player must not know is never sent, not merely hidden.
+- Any change can be undone.
