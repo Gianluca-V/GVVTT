@@ -35,13 +35,12 @@ const LEGENDARY = ["uses", "lairUses", "resistances", "lairResistances"] as cons
 
 export function NpcEditor({ id, saved }: EditorProps<Npc>) {
   const { openSheet } = useTable();
-  const { draft, set, changes } = useDraft<Npc>({
+  const { draft, set, changes } = useDraft<Npc>(saved, {
     size: "medium",
     ac: 12,
     maxHp: 10,
     speed: 30,
     abilities: SCORES,
-    ...saved,
   });
   const { traits = [], actions = [], abilities = SCORES, saves = {}, skills = {} } = draft;
 

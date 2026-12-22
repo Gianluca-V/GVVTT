@@ -298,7 +298,7 @@ const DELIVERIES = [
 ] as const;
 
 export function ItemEditor({ id, saved }: EditorProps<Item>) {
-  const { draft, set, changes } = useDraft<Item>({ kind: "gear", ...saved });
+  const { draft, set, changes } = useDraft<Item>(saved, { kind: "gear" });
   const { weapon, armor } = draft;
   const setWeapon = (change: Partial<NonNullable<Item["weapon"]>>) =>
     weapon && set({ weapon: { ...weapon, ...change } });
@@ -505,6 +505,7 @@ export function ItemEditor({ id, saved }: EditorProps<Item>) {
         chosen={draft.hides ?? []}
         onChange={(hides) => set({ hides })}
       />
+      <p className="field-hint">{t.item.hidesHint}</p>
       <AreaField
         label={t.details.secret}
         hint={t.details.secretHint}

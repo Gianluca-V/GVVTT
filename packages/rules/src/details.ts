@@ -75,11 +75,18 @@ export type PublicItem = Omit<Item, "rarity" | "gmNotes">;
 export function publicItem({ rarity, gmNotes: _, ...item }: Item): PublicItem {
   const nameColor = nameColorOf({ rarity, nameColor: item.nameColor });
   const hides = new Set(item.hides);
+  const { weapon, armor } = item;
   return {
     ...item,
     ...(nameColor ? { nameColor } : {}),
     description: hides.has("description") ? "" : withoutRarity(item.description),
     ...(hides.has("price") ? { cost: 0 } : {}),
-    ...(hides.has("effects") ? { effects: [] } : {}),
+    ...(hides.has("effects")
+      ? {
+          effects: [],
+          ...(weapon ? { weapon: { ...weapon, magicBonus: 0, extraDamage: [] } } : {}),
+          ...(armor ? { armor: { ...armor, magicBonus: 0 } } : {}),
+        }
+      : {}),
   };
 }

@@ -1,4 +1,4 @@
-import type { Feature, Spell } from "@gvvtt/rules";
+import type { Feat, Spell } from "@gvvtt/rules";
 import { t } from "../i18n";
 import { useTable } from "../table/session";
 import {
@@ -13,14 +13,20 @@ import {
 import { useDraft } from "../ui/draft";
 import { type EditorProps, EntityForm } from "./EntityForm";
 
-type Entry = Pick<Feature, "id" | "name" | "description"> & { image?: string; gmNotes?: string };
-
 /** A feat. Its effects on the numbers of the sheet stay as they are. */
-export function FeatEditor({ id, saved }: EditorProps<Entry>) {
-  const { draft, set, changes } = useDraft<Entry>(saved);
+export function FeatEditor({ id, saved }: EditorProps<Feat>) {
+  const { draft, set, changes } = useDraft<Feat>(saved, { category: "general" });
   return (
     <EntityForm kind="feat" id={id} title={t.catalog.feat} changes={changes}>
-      <EntryFields draft={draft} set={set} />
+      <EntryFields draft={draft} set={set}>
+        <SelectField
+          label={t.catalog.category}
+          value={draft.category}
+          onChange={(category) => set({ category })}
+          choices={choicesOf(t.catalog.categories)}
+          required
+        />
+      </EntryFields>
     </EntityForm>
   );
 }
@@ -32,7 +38,7 @@ const LEVELS = Array.from({ length: 10 }, (_, level) => [
 
 export function SpellEditor({ id, saved }: EditorProps<Spell>) {
   const { content } = useTable();
-  const { draft, set, changes } = useDraft<Spell>({ level: 1, school: "evocation", ...saved });
+  const { draft, set, changes } = useDraft<Spell>(saved, { level: 1, school: "evocation" });
   return (
     <EntityForm kind="spell" id={id} title={t.catalog.spell} changes={changes}>
       <EntryFields draft={draft} set={set}>

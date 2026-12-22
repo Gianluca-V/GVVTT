@@ -34,11 +34,12 @@ export function EntityForm({
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const close = () => edit(undefined);
-  const leave = () => (changes() ? setLeaving(true) : close());
+  const touched = (change = changes()) => change && !change.untouched;
+  const leave = () => (touched() ? setLeaving(true) : close());
 
   const save = async () => {
     const change = changes();
-    if (id && !change) return close();
+    if (id && !touched(change)) return close();
     setSaving(true);
     const { patch = {}, unset = [] } = change ?? {};
     const update = (entityId: string, data: Record<string, unknown>) =>

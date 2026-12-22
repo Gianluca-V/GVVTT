@@ -187,11 +187,18 @@ function occupiesAny(
   return false;
 }
 
-/** The weapons of a sheet carry the whole item. */
+/** The weapons and the spells of a sheet carry their whole definitions. */
 function publicSheet(sheet: CharacterSheet) {
   return {
     ...sheet,
-    weapons: sheet.weapons.map((weapon) => ({ ...weapon, item: publicItem(weapon.item) })),
+    weapons: sheet.weapons.map((equipped) => {
+      const item = publicItem(equipped.item);
+      return { ...equipped, item, weapon: item.weapon ?? equipped.weapon };
+    }),
+    spells: sheet.spells.map(({ spell: { gmNotes: _, ...spell }, ...known }) => ({
+      ...known,
+      spell,
+    })),
   };
 }
 
