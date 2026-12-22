@@ -164,6 +164,7 @@ export function TableProvider({
             413: "upload-size",
             415: model ? "upload-model" : "upload-type",
             422: "upload-unsupported",
+            429: "upload-quota",
           }[response.status] ?? "upload";
         tell(failureText(reason, ""));
       } catch {

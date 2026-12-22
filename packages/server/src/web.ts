@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, readdirSync } from "node:fs";
-import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { createReadStream, existsSync, readdirSync, rmSync } from "node:fs";
+import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { extname, join, relative, sep } from "node:path";
 import { checkModel, isGlb } from "./glb";
@@ -10,6 +10,7 @@ const MEGABYTE = 1024 * 1024;
 /** Milliseconds that a refused upload may keep sending. */
 const REFUSED_GRACE = 2000;
 const UPLOAD_LIMIT = { gm: 100 * MEGABYTE, player: 5 * MEGABYTE };
+const PLAYER_QUOTA = 50 * MEGABYTE;
 
 const PAGE_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -55,14 +56,28 @@ export interface WebOptions {
   clientFolder?: string | undefined;
   /** Where uploaded images are kept. Without it, uploads are not available. */
   assetsFolder?: string | undefined;
+  /** Bytes of new images that each player can store until the server restarts. */
+  playerQuota?: number | undefined;
 }
 
 export function createWebHandler(
-  { clientFolder, assetsFolder }: WebOptions,
+  { clientFolder, assetsFolder, playerQuota = PLAYER_QUOTA }: WebOptions,
   authenticate: (key: string) => Actor | undefined,
 ): RequestListener {
   // Requests only choose among these files, so no path can reach anything else.
   const pages = clientFolder ? listFiles(clientFolder) : new Map<string, string>();
+  const stored = new Map<string, number>();
+  const reserve = (playerId: string, bytes: number): boolean => {
+    const total = (stored.get(playerId) ?? 0) + bytes;
+    if (total > playerQuota) return false;
+    stored.set(playerId, total);
+    return true;
+  };
+  if (assetsFolder && existsSync(assetsFolder)) {
+    for (const name of readdirSync(assetsFolder)) {
+      if (name.endsWith(".partial")) rmSync(join(assetsFolder, name), { force: true });
+    }
+  }
 
   return (request, response) => {
     response.setHeader("x-content-type-options", "nosniff");
@@ -72,7 +87,7 @@ export function createWebHandler(
 
     if (reading && path === "/health") return finish(response, 200, "ok");
     if (request.method === "POST" && path === "/assets" && assetsFolder) {
-      upload(request, response, assetsFolder, authenticate).catch((error: unknown) => {
+      upload(request, response, assetsFolder, authenticate, reserve).catch((error: unknown) => {
         // The person left or lost the connection; there is nobody to answer.
         if (request.destroyed && !request.complete) return;
         console.error("An upload failed", error);
@@ -103,6 +118,7 @@ async function upload(
   response: ServerResponse,
   folder: string,
   authenticate: (key: string) => Actor | undefined,
+  reserve: (playerId: string, bytes: number) => boolean,
 ): Promise<void> {
   const key = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
   const actor = key ? authenticate(key) : undefined;
@@ -131,6 +147,10 @@ async function upload(
     if (verdict === "unsupported") return finish(response, 422, "compressed or incomplete model");
   }
   const assetId = `${createHash("sha256").update(content).digest("hex")}.${format.extension}`;
+  if (actor.role === "player" && !existsSync(join(folder, assetId))) {
+    // Counted before writing, so simultaneous uploads cannot pass the limit together.
+    if (!reserve(actor.playerId, content.length)) return finish(response, 429, "too many images");
+  }
   await store(folder, assetId, content);
   response.writeHead(201, { "content-type": "application/json" });
   response.end(JSON.stringify({ assetId }));
@@ -150,11 +170,13 @@ function store(folder: string, name: string, content: Buffer): Promise<void> {
 
 async function writeOnce(folder: string, name: string, content: Buffer): Promise<void> {
   await mkdir(folder, { recursive: true });
-  if ((await readdir(folder)).includes(name)) return;
+  // A power cut can leave a file with its final name and without all its content.
+  const current = await stat(join(folder, name)).catch(() => undefined);
+  if (current?.size === content.length) return;
   // Written apart first, so an interruption never leaves half a file under its final name.
   const partial = join(folder, `${randomUUID()}.partial`);
   try {
-    await writeFile(partial, content);
+    await writeFile(partial, content, { flush: true });
     await rename(partial, join(folder, name));
   } finally {
     await rm(partial, { force: true });

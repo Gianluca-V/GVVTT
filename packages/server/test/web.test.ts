@@ -37,6 +37,7 @@ describe("web server", () => {
       port: 0,
       clientFolder: client,
       assetsFolder: join(folder, "assets"),
+      playerQuota: 10_000,
     });
   });
   afterEach(async () => {
@@ -104,6 +105,38 @@ describe("web server", () => {
       expect(answers.map(({ status }) => status)).toEqual(Array(8).fill(201));
       expect(readdirSync(join(folder, "assets"))).toHaveLength(round + 1);
     }
+  });
+
+  it("limits how much a player uploads, without counting an image twice", async () => {
+    const image = (id: number) => Buffer.concat([PNG, Buffer.alloc(1000 - PNG.length, id)]);
+    const answers = await Promise.all(
+      Array.from({ length: 11 }, async (_, id) => (await upload(image(id), playerKey)).status),
+    );
+    expect(answers.filter((status) => status === 201)).toHaveLength(10);
+    const refused = answers.indexOf(429);
+    expect((await upload(image(refused === 0 ? 1 : 0), playerKey)).status).toBe(201);
+    expect((await upload(image(refused))).status).toBe(201);
+  });
+
+  it("repairs an image that a power cut left incomplete", async () => {
+    const { assetId } = (await (await upload(PNG)).json()) as { assetId: string };
+    writeFileSync(join(folder, "assets", assetId), "");
+    expect((await upload(PNG)).status).toBe(201);
+    const served = await fetch(url(`/assets/${assetId}`));
+    expect(Buffer.from(await served.arrayBuffer())).toEqual(PNG);
+  });
+
+  it("removes at startup what an interrupted upload left behind", async () => {
+    const { assetId } = (await (await upload(PNG)).json()) as { assetId: string };
+    const assetsFolder = join(folder, "assets");
+    writeFileSync(join(assetsFolder, "0a1b.partial"), "half");
+    const again = await startLiveServer(createEncounter().table, {
+      gmKey: "gm-key",
+      port: 0,
+      assetsFolder,
+    });
+    await again.close();
+    expect(readdirSync(assetsFolder)).toEqual([assetId]);
   });
 
   it("stores a model that Blender exported and serves it back", async () => {
