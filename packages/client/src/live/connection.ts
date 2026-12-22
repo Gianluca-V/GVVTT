@@ -1,0 +1,146 @@
+import type { Command, ServerMessage } from "@gvvtt/server";
+
+export type ConnectionStatus = "connecting" | "online" | "reconnecting" | "unauthorized";
+
+/** What this person can see. Every change produces a new object. */
+export interface Snapshot {
+  status: ConnectionStatus;
+  role: "gm" | "player" | undefined;
+  entries: ReadonlyMap<string, unknown>;
+}
+
+/**
+ * Why a command did not succeed. Besides the codes of the server: `offline` was never sent, and
+ * `interrupted` may or may not have been applied, so it must not be repeated blindly.
+ */
+export class CommandFailure extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "CommandFailure";
+  }
+}
+
+export interface ConnectionOptions {
+  url: string;
+  key: string;
+  /** Milliseconds before each retry; the last one repeats. */
+  retryDelays?: readonly number[];
+}
+
+/** Same value as CLOSE_UNAUTHORIZED in the server, which cannot be loaded in a browser. */
+const CLOSE_UNAUTHORIZED = 4001;
+const RETRY_DELAYS = [500, 1000, 2000, 5000];
+
+interface Pending {
+  resolve(result: unknown): void;
+  reject(failure: CommandFailure): void;
+}
+
+/** Keeps a copy of the view of the table, for `useSyncExternalStore`. */
+export class LiveConnection {
+  private snapshot: Snapshot = { status: "connecting", role: undefined, entries: new Map() };
+  private readonly listeners = new Set<() => void>();
+  private readonly pending = new Map<number, Pending>();
+  private socket: WebSocket | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private attempts = 0;
+  private lastCommand = 0;
+  private closed = false;
+  /** The first patch of each connection replaces everything. */
+  private expectsFullView = true;
+
+  constructor(private readonly options: ConnectionOptions) {
+    this.open();
+  }
+
+  getSnapshot = (): Snapshot => this.snapshot;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  execute(command: Command): Promise<unknown> {
+    const { socket } = this;
+    if (this.snapshot.status !== "online" || socket?.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new CommandFailure("offline", "There is no connection"));
+    }
+    const id = ++this.lastCommand;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      socket.send(JSON.stringify({ type: "command", id, command }));
+    });
+  }
+
+  close(): void {
+    this.closed = true;
+    clearTimeout(this.retryTimer);
+    this.socket?.close();
+    this.interruptPending();
+  }
+
+  private open(): void {
+    const socket = new WebSocket(this.options.url);
+    this.socket = socket;
+    this.expectsFullView = true;
+    socket.addEventListener("open", () => {
+      socket.send(JSON.stringify({ type: "hello", key: this.options.key }));
+    });
+    socket.addEventListener("message", ({ data }) => {
+      if (!this.closed) this.receive(JSON.parse(String(data)) as ServerMessage);
+    });
+    // A failed attempt also ends in "close", which is where retries are decided.
+    socket.addEventListener("close", ({ code }) => this.lost(code));
+  }
+
+  private receive(message: ServerMessage): void {
+    switch (message.type) {
+      case "welcome":
+        this.publish({ role: message.role });
+        return;
+      case "patch": {
+        const entries = new Map(this.expectsFullView ? [] : this.snapshot.entries);
+        for (const [key, value] of Object.entries(message.set)) entries.set(key, value);
+        for (const key of message.remove) entries.delete(key);
+        this.expectsFullView = false;
+        this.attempts = 0;
+        this.publish({ status: "online", entries });
+        return;
+      }
+      case "result": {
+        const pending = this.pending.get(message.id);
+        this.pending.delete(message.id);
+        if (message.ok) pending?.resolve(message.result);
+        else pending?.reject(new CommandFailure(message.error.code, message.error.message));
+      }
+    }
+  }
+
+  private lost(code: number): void {
+    if (this.closed) return;
+    this.interruptPending();
+    if (code === CLOSE_UNAUTHORIZED) {
+      this.publish({ status: "unauthorized", role: undefined, entries: new Map() });
+      return;
+    }
+    if (this.snapshot.status === "online") this.publish({ status: "reconnecting" });
+    const delays = this.options.retryDelays ?? RETRY_DELAYS;
+    const delay = delays[Math.min(this.attempts, delays.length - 1)] ?? 1000;
+    this.attempts += 1;
+    this.retryTimer = setTimeout(() => this.open(), delay);
+  }
+
+  private interruptPending(): void {
+    const failure = new CommandFailure("interrupted", "The connection was lost");
+    for (const { reject } of this.pending.values()) reject(failure);
+    this.pending.clear();
+  }
+
+  private publish(change: Partial<Snapshot>): void {
+    this.snapshot = { ...this.snapshot, ...change };
+    for (const listener of this.listeners) listener();
+  }
+}

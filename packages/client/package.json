@@ -1,0 +1,16 @@
+{
+  "name": "@gvvtt/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/live/connection.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@gvvtt/rules": "0.1.0"
+  },
+  "devDependencies": {
+    "@gvvtt/server": "0.1.0"
+  }
+}
