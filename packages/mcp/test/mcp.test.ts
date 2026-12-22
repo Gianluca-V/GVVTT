@@ -118,6 +118,10 @@ describe("campaign MCP server", () => {
     });
     const { sheet } = await json("get_entity", { kind: "character", id: "aria" });
     expect(sheet.maxHp.total).toBe(10);
+    expect(sheet.features[0]).toMatchObject({ id: "fighter-fighting-style", level: 1 });
+    expect(JSON.stringify(sheet)).not.toContain("description");
+    const full = await json("get_entity", { kind: "character", id: "aria", withDescriptions: true });
+    expect(full.sheet.features[0].description).toContain("estilo de combate");
   });
 
   it("adds copies of the creatures of the manual", async () => {

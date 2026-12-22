@@ -50,6 +50,9 @@ const labelOf = (entity: { id: string; name?: string; title?: string }) => ({
   name: entity.name ?? entity.title ?? entity.id,
 });
 
+const withoutDescriptions = (sheet: object): unknown =>
+  JSON.parse(JSON.stringify(sheet, (key, value) => (key === "description" ? undefined : value)));
+
 export function createCampaignMcpHandler(table: Table) {
   return createMcpHandler(() => createCampaignMcpServer(table));
 }
@@ -143,18 +146,21 @@ export function createCampaignMcpServer(table: Table): McpServer {
     {
       description:
         "Returns one entity with all its fields. Characters and NPCs also include the derived " +
-        "sheet, with the origin of every number.",
-      inputSchema: z.object({ kind: Kind, id: Id }),
+        "sheet, with the origin of every number. The sheet omits the descriptions of features, " +
+        "spells and items, which are long; ask for them with withDescriptions.",
+      inputSchema: z.object({ kind: Kind, id: Id, withDescriptions: z.boolean().optional() }),
       annotations: readOnly,
     },
-    async ({ kind, id }) =>
+    async ({ kind, id, withDescriptions }) =>
       reply(() => {
         const entity =
           table.store.get(kind, id) ??
           (isBuiltIn(kind) ? table.content()[BUILT_IN[kind]].get(id) : undefined);
         if (!entity) throw new TableError("not-found", `There is no ${kind} "${id}"`);
         const isActor = kind === "character" || kind === "npc";
-        return { entity, ...(isActor ? { sheet: table.sheet({ kind, id }) } : {}) };
+        if (!isActor) return { entity };
+        const sheet = table.sheet({ kind, id });
+        return { entity, sheet: withDescriptions ? sheet : withoutDescriptions(sheet) };
       }),
   );
 
