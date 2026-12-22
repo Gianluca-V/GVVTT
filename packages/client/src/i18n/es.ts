@@ -155,6 +155,10 @@ export const es = {
     retry: "Usar otro enlace",
     connecting: "Conectando con la mesa…",
   },
+  broken: {
+    text: "Esta parte no se pudo mostrar. El resto de la mesa sigue funcionando.",
+    retry: "Reintentar",
+  },
   connection: {
     online: "En línea",
     reconnecting: "Sin conexión. Reintentando…",

@@ -5,12 +5,13 @@ import { CombatStrip } from "../map/CombatStrip";
 import { MapView } from "../map/MapView";
 import { LatestRoll } from "../rolls/LatestRoll";
 import { IconButton } from "../ui/controls";
+import { Guard } from "../ui/Guard";
 import { Panel } from "./Panel";
 import { useTable } from "./session";
 import { Welcome } from "./Welcome";
 
 export function TableScreen() {
-  const { status, failure, clearFailure } = useTable();
+  const { status, failure, clearFailure, editing, edit } = useTable();
   if (status === "unauthorized") return <Welcome rejected />;
   if (status === "connecting") {
     return (
@@ -24,10 +25,16 @@ export function TableScreen() {
   return (
     <div className="screen">
       <main className="stage">
-        <CombatStrip />
+        <Guard>
+          <CombatStrip />
+        </Guard>
         <div className="board">
-          <MapView />
-          <LatestRoll />
+          <Guard>
+            <MapView />
+          </Guard>
+          <Guard>
+            <LatestRoll />
+          </Guard>
         </div>
         <div className="notices">
           {status === "reconnecting" ? (
@@ -47,7 +54,9 @@ export function TableScreen() {
         </div>
       </main>
       <Panel />
-      <Editor />
+      <Guard key={`${editing?.kind}:${editing?.id}`} onRetry={() => edit(undefined)}>
+        <Editor />
+      </Guard>
     </div>
   );
 }

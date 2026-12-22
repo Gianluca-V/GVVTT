@@ -5,10 +5,11 @@ import { PreparePanel } from "../prep/PreparePanel";
 import { NextRoll } from "../rolls/NextRoll";
 import { RollPanel } from "../rolls/RollPanel";
 import { SheetPanel } from "../sheet/SheetPanel";
+import { Guard } from "../ui/Guard";
 import { type Tab, useTable } from "./session";
 
 export function Panel() {
-  const { tab, setTab, isGm } = useTable();
+  const { tab, setTab, isGm, actor } = useTable();
   const tabs: Tab[] = ["sheet", "rolls", "journal", ...(isGm ? (["prepare"] as const) : [])];
 
   const moveFocus = (event: KeyboardEvent) => {
@@ -46,10 +47,12 @@ export function Panel() {
         aria-labelledby={`tab-${tab}`}
         tabIndex={-1}
       >
-        {tab === "sheet" ? <SheetPanel /> : null}
-        {tab === "rolls" ? <RollPanel /> : null}
-        {tab === "journal" ? <JournalPanel /> : null}
-        {tab === "prepare" ? <PreparePanel /> : null}
+        <Guard key={`${actor?.kind}:${actor?.id}`}>
+          {tab === "sheet" ? <SheetPanel /> : null}
+          {tab === "rolls" ? <RollPanel /> : null}
+          {tab === "journal" ? <JournalPanel /> : null}
+          {tab === "prepare" ? <PreparePanel /> : null}
+        </Guard>
       </div>
       {tab === "sheet" || tab === "rolls" ? <NextRoll /> : null}
     </aside>

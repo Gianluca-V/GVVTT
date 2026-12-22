@@ -347,5 +347,5 @@ async function imageSize(file: File): Promise<{ width: number; height: number } 
 }
 
 export function assetUrl(assetId: string): string {
-  return `/assets/${encodeURIComponent(assetId)}`;
+  return `/assets/${encodeURIComponent(assetId.toWellFormed())}`;
 }

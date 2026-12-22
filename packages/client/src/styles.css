@@ -491,6 +491,26 @@ input[type="color"] {
   border-width: 2.5px;
 }
 
+.broken {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  margin: 1rem;
+  padding: 1rem;
+  border: 2.5px dashed var(--ink);
+  background: var(--light);
+}
+
+.screen > .broken {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 10;
+  width: min(26rem, calc(100% - 2rem));
+  margin: 0;
+  transform: translate(-50%, -50%);
+}
+
 /* Initiative */
 
 .strip {
