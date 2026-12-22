@@ -38,7 +38,7 @@ Live sessions with several people, together with preparation by the GM alone. Pl
 - Players never receive hidden tokens, GM notes or the breakdown of GM rolls.
 - Rules content comes from the SRD 5.2; anything else is entered as custom content.
 - Out of scope for the first version: voice and video, mobile app, 3D model editor.
-- Undecided: tablet and phone support in the browser.
+- The page adapts to phones. The user did not ask for it and has not confirmed it as a commitment.
 
 ## Brand Commitments
 

@@ -8,10 +8,10 @@ computer and players join from a browser.
 | Package | Purpose | Status |
 |---|---|---|
 | `packages/rules` | Pure rules engine: dice, characters, attacks, distances | Working |
-| `packages/server` | Authoritative server, storage, permissions, undo history | In progress |
+| `packages/server` | Authoritative server, storage, permissions, undo history | Working |
 | `packages/mcp` | MCP server so an AI agent can edit a campaign | Working |
-| `packages/host` | Starts everything on the GM's computer | In progress |
-| `packages/web` | Browser client with 2D and 3D maps | Planned |
+| `packages/client` | The page: 2D and 3D maps, sheets, rolls and preparation, in Spanish | Working |
+| `packages/host` | Starts everything on the GM's computer | Working |
 
 ## Running
 
@@ -22,7 +22,9 @@ npm install
 npm start
 ```
 
-The campaign is saved in `data/campaign.sqlite`. Options, as environment variables:
+It prints the link of the GM. From the page, the GM invites each player with a link of their own.
+
+The campaign is saved in `data/campaign.sqlite` and its images and models in `data/assets`. Options, as environment variables:
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -33,6 +35,17 @@ The campaign is saved in `data/campaign.sqlite`. Options, as environment variabl
 
 If you use a tunnel to play over the internet, expose only `GVVTT_PORT`. Never expose the MCP port:
 whoever reaches it has the permissions of the GM.
+
+### Maps and 3D models
+
+A scene can have an image, a 3D model or both. Everybody can switch between the 2D and the 3D view,
+which share tokens, distances, fog and turns.
+
+Models are GLB files of up to 100 MB. In Blender: File, Export, glTF 2.0, with the glTF Binary
+format and without compression. The page sizes the model to cover the columns of the scene, and the
+scale, rotation and position can be corrected in the form of the scene. Lights and cameras of the
+model are ignored. Players download the model from the computer of the GM, so a lighter file starts
+sooner.
 
 ### Connecting an AI agent
 

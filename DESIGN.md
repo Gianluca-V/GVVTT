@@ -141,7 +141,7 @@ GVVTT looks like a game record form, printed in bottle green ink on pale mint st
 
 It is a dense tool for live sessions. The map takes the room, the paper sits around it or on top of it, and nothing decorates. State is drawn the way a person marks a form: a solid line, a dotted one, a double one, a dashed one, a strike. Hue is never the only carrier.
 
-This file records the built 2D table. The 3D view of the same table is not built yet; it inherits the rules here, above all those under **Table marks**.
+This file records the table in its 2D and 3D views. Both use the rules here, above all those under **Table marks**.
 
 **Key Characteristics:**
 - Two voices: printed Barlow Semi Condensed, handwritten Shantell Sans.
@@ -244,7 +244,9 @@ Icons are thin line drawings (Lucide, 2px stroke, 1.125rem in buttons) that take
 
 ### Table marks
 
-The shared vocabulary of state. The 3D view must keep the meaning, stroke style and color of each mark, whatever geometry draws it.
+The shared vocabulary of state. The 3D view shows the same marks: the page draws them over the scene, so they never hide behind a wall, and each token stands on a disc of its color.
+
+In 3D the grid is drawn on every surface that looks upwards, in Ink over light materials and in Stock over dark ones. A token above or below the floor has a Light post down to its squares. What the fog covers is cut out of the model for players and darkened for the GM.
 
 | State | On the map | Elsewhere |
 | --- | --- | --- |
@@ -318,7 +320,7 @@ Short and functional, on one decelerating curve: 140ms for color, 200ms for arro
 
 ### Do:
 - **Do** set labels in Barlow Semi Condensed and values in Shantell Sans with Graphite Pencil.
-- **Do** carry the marks for selected, target, acting, hidden, bloodied and down into the 3D view with the same stroke style and color.
+- **Do** use the same marks for selected, target, acting, hidden, bloodied and down in the 2D and 3D views.
 - **Do** keep selection, target, distance and turn order shared between the 2D and 3D views.
 - **Do** keep strokes, names and distance readable on screen when the camera moves away.
 - **Do** pair Ink with Light for any mark drawn over a map or a model.
