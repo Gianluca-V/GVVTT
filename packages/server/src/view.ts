@@ -109,8 +109,8 @@ function playerView(table: Table, playerId: string): View {
 
   for (const scene of store.list("scene")) {
     if (!scene.visible) continue;
-    const { id, name, description, columns, rows, map2d, map3d, fog, autoVision, revealed } =
-      scene;
+    const { id, name, description, columns, rows, map2d, map3d } = scene;
+    const { fog, fogStyle, autoVision, revealed } = scene;
     view.set(`scene:${id}`, {
       id,
       name,
@@ -120,6 +120,7 @@ function playerView(table: Table, playerId: string): View {
       map2d,
       map3d,
       fog,
+      fogStyle,
       autoVision,
       revealed,
     });

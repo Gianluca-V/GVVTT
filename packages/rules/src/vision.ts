@@ -47,11 +47,17 @@ export interface Scenery extends Grounds {
   lamps: readonly Lamp[];
 }
 
+/** Every square is divided in this many parts per side to draw the edges of the shadows. */
+export const PARTS = 4;
+/** All the parts of a square, with a bit for each one by rows. */
+export const WHOLE = 0xffff;
+
 /**
- * One mark per square, by rows: 1 where something standing there can be seen from the space. With
- * a reach in feet, squares beyond it are not looked at and stay without a mark.
+ * One number per square, by rows: the parts of it that can be seen from the space, or zero when
+ * something standing there cannot be seen. With a reach in feet, squares beyond it are not looked
+ * at and stay at zero.
  */
-export type LineOfSight = (standing: Standing, reach?: number) => Uint8Array;
+export type LineOfSight = (standing: Standing, reach?: number) => Uint16Array;
 
 /** For sums of coordinates, which are small multiples of a fraction of a square. */
 const TINY = 1e-9;
@@ -71,10 +77,10 @@ const SPOTS = [
 /** Remembers what each square sees, so moving one creature does not compute everything again. */
 export function createLineOfSight({ columns, rows, walls }: Grounds): LineOfSight {
   const solid = walls.filter(({ door }) => door !== "open");
-  const known = new Map<string, Uint8Array>();
+  const known = new Map<string, Uint16Array>();
   const everywhere = Math.max(columns, rows);
 
-  const from = (x: number, y: number, squares: number): Uint8Array => {
+  const from = (x: number, y: number, squares: number): Uint16Array => {
     const key = `${x},${y},${squares}`;
     const before = known.get(key);
     if (before) return before;
@@ -95,8 +101,10 @@ export function createLineOfSight({ columns, rows, walls }: Grounds): LineOfSigh
     const squares = Math.min(everywhere, Math.ceil(reach / 5) + squaresOf(standing.size));
     const eyes = squaresUnder(standing, columns, rows).map(({ x, y }) => from(x, y, squares));
     const [first, ...others] = eyes;
-    if (!first || others.length === 0) return first ?? new Uint8Array(columns * rows);
-    return first.map((mark, square) => mark || (others.some((eye) => eye[square]) ? 1 : 0));
+    if (!first || others.length === 0) return first ?? new Uint16Array(columns * rows);
+    return first.map((parts, square) =>
+      others.reduce((sum, eye) => sum | (eye[square] ?? 0), parts),
+    );
   };
 }
 
@@ -113,7 +121,7 @@ function lookAround(
   { left, top, right, bottom }: Area,
   columns: number,
   rows: number,
-): Uint8Array {
+): Uint16Array {
   const around = walls.filter(
     (wall) =>
       Math.min(wall.from.x, wall.to.x) <= right &&
@@ -124,18 +132,35 @@ function lookAround(
       !isOn(eye, wall),
   );
   const sectors = sortByDirection(eye, around);
-  const seen = new Uint8Array(columns * rows);
+  const isClear = (spot: Corner) =>
+    !sectors[sectorOf(eye, spot)]?.some((wall) => blocks(wall, eye, spot));
+  const seen = new Uint16Array(columns * rows);
   for (let y = top; y < bottom; y++) {
     for (let x = left; x < right; x++) {
-      const isClear = SPOTS.some(([dx, dy]) => {
-        const spot = { x: x + dx, y: y + dy };
-        const inTheWay = sectors[sectorOf(eye, spot)];
-        return !inTheWay?.some((wall) => blocks(wall, eye, spot));
-      });
-      if (isClear) seen[y * columns + x] = 1;
+      const clear = SPOTS.filter(([dx, dy]) => isClear({ x: x + dx, y: y + dy }));
+      if (clear.length === 0) continue;
+      const square = y * columns + x;
+      if (clear.length === SPOTS.length) {
+        seen[square] = WHOLE;
+        continue;
+      }
+      // The edge of a shadow crosses the square, so it is looked at more closely.
+      let parts = clear.reduce((sum, [dx, dy]) => sum | partAt(dx, dy), 0);
+      for (let row = 0.5; row < PARTS; row++) {
+        for (let column = 0.5; column < PARTS; column++) {
+          const [dx, dy] = [column / PARTS, row / PARTS];
+          if (isClear({ x: x + dx, y: y + dy })) parts |= partAt(dx, dy);
+        }
+      }
+      seen[square] = parts;
     }
   }
   return seen;
+}
+
+/** The bit of the part of a square where a point falls. */
+function partAt(dx: number, dy: number): number {
+  return 1 << (Math.floor(dy * PARTS) * PARTS + Math.floor(dx * PARTS));
 }
 
 function sectorOf(eye: Corner, { x, y }: Corner): number {
@@ -186,14 +211,30 @@ function blocks({ from, to }: Wall, eye: Corner, spot: Corner): boolean {
 
 const LEVELS: Record<LightLevel, number> = { dark: 0, dim: 1, bright: 2 };
 
-/**
- * What a group of creatures sees together. Each row has a digit per square: 0 is out of sight, 1
- * is seen in dim light and 2 is seen clearly. Everybody perceives at least their own space.
- */
+export interface Sight {
+  /**
+   * A digit per square: 0 is out of sight, 1 is seen in dim light and 2 is seen clearly. Everybody
+   * perceives at least their own space.
+   */
+  sight: string[];
+  /** Squares that are only seen in part, by their place in the scene, and which parts. */
+  edges: [square: number, parts: number][];
+}
+
+/** What a group of creatures sees together, by rows. */
 export function createSight(
   scenery: Scenery,
-  lineOfSight: LineOfSight = createLineOfSight(scenery),
+  lineOfSight?: LineOfSight,
 ): (viewers: readonly Viewer[]) => string[] {
+  const watch = createWatch(scenery, lineOfSight);
+  return (viewers) => watch(viewers).sight;
+}
+
+/** Like `createSight`, with the edges of the shadows too. */
+export function createWatch(
+  scenery: Scenery,
+  lineOfSight: LineOfSight = createLineOfSight(scenery),
+): (viewers: readonly Viewer[]) => Sight {
   const { columns, rows, light, lamps } = scenery;
   const lit = new Uint8Array(columns * rows).fill(LEVELS[light]);
   for (const lamp of lamps) {
@@ -206,24 +247,39 @@ export function createSight(
 
   return (viewers) => {
     const seen = new Uint8Array(columns * rows);
-    const see = (square: number, level: number) => {
+    const parts = new Uint16Array(columns * rows);
+    const see = (square: number, level: number, which: number) => {
+      if (level === 0) return;
       if (level > (seen[square] ?? 0)) seen[square] = level;
+      parts[square] = (parts[square] ?? 0) | which;
     };
     for (const viewer of viewers) {
-      for (const { x, y } of squaresUnder(viewer, columns, rows)) see(y * columns + x, LEVELS.dim);
+      for (const { x, y } of squaresUnder(viewer, columns, rows)) {
+        see(y * columns + x, LEVELS.dim, WHOLE);
+      }
       if (viewer.blind) continue;
       const inSight = lineOfSight(viewer);
-      for (const [square, level] of lit.entries()) if (inSight[square]) see(square, level);
+      for (const [square, which] of inSight.entries()) {
+        if (which) see(square, lit[square] ?? 0, which);
+      }
       // Darkvision treats darkness as dim light, and dim light as bright.
       if (viewer.darkvision > 0) {
         forEachWithin(viewer, viewer.darkvision, columns, rows, (square) => {
-          if (inSight[square]) see(square, Math.min(LEVELS.bright, (lit[square] ?? 0) + 1));
+          const which = inSight[square];
+          if (which) see(square, Math.min(LEVELS.bright, (lit[square] ?? 0) + 1), which);
         });
       }
     }
-    return Array.from({ length: rows }, (_, y) =>
-      seen.subarray(y * columns, (y + 1) * columns).join(""),
-    );
+    const edges: Sight["edges"] = [];
+    for (const [square, which] of parts.entries()) {
+      if (which && which !== WHOLE) edges.push([square, which]);
+    }
+    return {
+      sight: Array.from({ length: rows }, (_, y) =>
+        seen.subarray(y * columns, (y + 1) * columns).join(""),
+      ),
+      edges,
+    };
   };
 }
 

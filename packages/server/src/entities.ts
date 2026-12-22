@@ -3,6 +3,7 @@ import {
   CharacterSchema,
   ClassSchema,
   FeatSchema,
+  FogStyleSchema,
   IdSchema,
   ImageFileSchema,
   ItemSchema,
@@ -107,6 +108,10 @@ export const SceneSchema = z
         "With fog on, each player sees only what their own tokens see. Without it, the fog is " +
           "manual and only `revealed` counts",
       ),
+    fogStyle: FogStyleSchema.optional().describe(
+      "Look of the fog: any color of cloud, from black smoke to white mist, or plain darkness. " +
+        "It hides the same whatever it looks like",
+    ),
     light: z
       .enum(["bright", "dim", "dark"])
       .default("bright")

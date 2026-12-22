@@ -1,8 +1,9 @@
 import {
   createLineOfSight,
-  createSight,
+  createWatch,
   type Lamp,
   type LineOfSight,
+  type Sight,
   type Viewer,
 } from "@gvvtt/rules";
 import type { Scene, Token } from "./entities";
@@ -15,6 +16,8 @@ export interface SceneVision {
   explored: string[];
   /** "1" marks a square seen in dim light and "2" one seen clearly, both right now. */
   sight: string[];
+  /** Squares that a shadow crosses, by their place in the scene, and which parts are in sight. */
+  edges: Sight["edges"];
 }
 
 export const seesAlone = ({ fog, autoVision }: Scene): boolean => fog && autoVision;
@@ -22,13 +25,17 @@ export const seesAlone = ({ fog, autoVision }: Scene): boolean => fog && autoVis
 /** Works out what each player sees. The same walls and squares are computed only once. */
 export class Watch {
   private readonly lines = new Map<string, { walls: Scene["walls"]; grid: string; see: LineOfSight }>();
-  private readonly cache = new Map<string, string[]>();
+  private readonly cache = new Map<string, Sight>();
   private revision = -1;
 
   constructor(private readonly table: Table) {}
 
   /** What a player sees with their own tokens, or the whole party when no player is given. */
   sight(scene: Scene, playerId?: string): string[] {
+    return this.look(scene, playerId).sight;
+  }
+
+  private look(scene: Scene, playerId?: string): Sight {
     const { store } = this.table;
     if (this.revision !== store.revision) {
       this.cache.clear();
@@ -46,7 +53,7 @@ export class Watch {
     const lamps = tokens.flatMap(({ position, size, light }): Lamp[] =>
       light ? [{ position, size, ...light }] : [],
     );
-    const seen = createSight({ ...scene, lamps }, this.lineOfSight(scene))(viewers);
+    const seen = createWatch({ ...scene, lamps }, this.lineOfSight(scene))(viewers);
     this.cache.set(key, seen);
     return seen;
   }
@@ -61,7 +68,7 @@ export class Watch {
     return {
       id: scene.id,
       explored: merge(scene, (x, y) => revealed[y]?.[x] === "1" || explored[y]?.[x] === "1"),
-      sight: this.sight(scene, playerId),
+      ...this.look(scene, playerId),
     };
   }
 
