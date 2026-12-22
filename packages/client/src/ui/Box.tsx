@@ -33,7 +33,7 @@ export function Breakdown({ lines, notes = [] }: Sum) {
 }
 
 /**
- * A printed box with a value written in it. Pressing it rolls when it can be rolled; the arrow
+ * A box with a value. Pressing it rolls when it can be rolled; the arrow
  * always opens the sum behind the value.
  */
 export function Box({

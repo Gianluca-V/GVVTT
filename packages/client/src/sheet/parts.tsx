@@ -13,6 +13,7 @@ import { t } from "../i18n";
 import { explainDamage, explainParts, explainStat, type RollLine, signed } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { Box, Breakdown } from "../ui/Box";
+import { HealthIcon } from "../ui/HealthIcon";
 import { Button, choicesOf, IconButton, NumberField, ToggleSet } from "../ui/controls";
 
 /** A part of the sheet that folds. */
@@ -139,6 +140,7 @@ export function HitPoints({ actor, sheet }: { actor: ActorRef; sheet: Sheet }) {
       label={t.sheet.hp}
       value={
         <>
+          <HealthIcon health={state} />
           {currentHp}
           <small> / {maxHp.total}</small>
           {temporaryHp ? (

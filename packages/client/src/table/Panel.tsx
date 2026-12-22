@@ -1,3 +1,11 @@
+import {
+  BookOpen,
+  Dices,
+  Hammer,
+  PanelRightClose,
+  PanelRightOpen,
+  ScrollText,
+} from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { t } from "../i18n";
 import { JournalPanel } from "../prep/JournalPanel";
@@ -5,11 +13,15 @@ import { PreparePanel } from "../prep/PreparePanel";
 import { NextRoll } from "../rolls/NextRoll";
 import { RollPanel } from "../rolls/RollPanel";
 import { SheetPanel } from "../sheet/SheetPanel";
+import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
 import { type Tab, useTable } from "./session";
 
+const ICONS = { sheet: ScrollText, rolls: Dices, journal: BookOpen, prepare: Hammer };
+
+/** The panel on the side. Folded, only its tabs remain and the map takes the room. */
 export function Panel() {
-  const { tab, setTab, isGm, actor } = useTable();
+  const { tab, setTab, panelOpen, setPanelOpen, isGm, actor } = useTable();
   const tabs: Tab[] = ["sheet", "rolls", "journal", ...(isGm ? (["prepare"] as const) : [])];
 
   const moveFocus = (event: KeyboardEvent) => {
@@ -22,22 +34,37 @@ export function Panel() {
   };
 
   return (
-    <aside className="panel paper">
-      <div className="tabs" role="tablist" aria-label={t.tabs.label} onKeyDown={moveFocus}>
-        {tabs.map((id) => (
-          <button
-            key={id}
-            id={`tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls="panel-content"
-            tabIndex={tab === id ? 0 : -1}
-            onClick={() => setTab(id)}
-          >
-            {t.tabs[id]}
-          </button>
-        ))}
+    <aside className={panelOpen ? "panel plate" : "panel panel-folded plate"}>
+      <div className="panel-head">
+        <div className="tabs" role="tablist" aria-label={t.tabs.label} onKeyDown={moveFocus}>
+          {tabs.map((id) => {
+            const Icon = ICONS[id];
+            return (
+              <button
+                key={id}
+                id={`tab-${id}`}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                aria-controls="panel-content"
+                tabIndex={tab === id ? 0 : -1}
+                onClick={() => setTab(id)}
+              >
+                <Icon aria-hidden />
+                <span>{t.tabs[id]}</span>
+              </button>
+            );
+          })}
+        </div>
+        <IconButton
+          className="panel-fold"
+          label={panelOpen ? t.tabs.fold : t.tabs.unfold}
+          aria-expanded={panelOpen}
+          aria-controls="panel-content"
+          onClick={() => setPanelOpen(!panelOpen)}
+        >
+          {panelOpen ? <PanelRightClose aria-hidden /> : <PanelRightOpen aria-hidden />}
+        </IconButton>
       </div>
       <div
         id="panel-content"
@@ -46,6 +73,7 @@ export function Panel() {
         role="tabpanel"
         aria-labelledby={`tab-${tab}`}
         tabIndex={-1}
+        hidden={!panelOpen}
       >
         <Guard key={`${actor?.kind}:${actor?.id}`}>
           {tab === "sheet" ? <SheetPanel /> : null}
@@ -54,7 +82,7 @@ export function Panel() {
           {tab === "prepare" ? <PreparePanel /> : null}
         </Guard>
       </div>
-      {tab === "sheet" || tab === "rolls" ? <NextRoll /> : null}
+      {panelOpen && (tab === "sheet" || tab === "rolls") ? <NextRoll /> : null}
     </aside>
   );
 }

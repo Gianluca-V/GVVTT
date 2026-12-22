@@ -36,10 +36,11 @@ import type { SeenScene, SeenToken } from "../table/model";
 import type { Bounds } from "./model3d";
 import { axesOf, FIELD_OF_VIEW, type Orbit, type Place } from "./orbit";
 
-const INK = "#0f3d3a";
-const STOCK = "#dcebe2";
-const COVER = "#0b302e";
-const LIGHT = "#f7fbf8";
+// The same colors as in styles.css, which this drawing cannot read.
+const OBSIDIAN = "#14100e";
+const SLAB = "#4a403a";
+const COVER = "#0e0b0a";
+const BONE = "#f3e6d3";
 const FEET_PER_SQUARE = 5;
 /** How much of a square shows for each shade, from covered to clear. */
 const SHOWN = [0, 0.4, 0.74, 1];
@@ -108,17 +109,17 @@ export class Stage {
     this.surroundings = generator.fromScene(room, 0.04).texture;
     room.dispose();
     generator.dispose();
-    this.scene.background = new Color(INK);
+    this.scene.background = new Color(OBSIDIAN);
     this.scene.environment = this.surroundings;
     this.scene.environmentIntensity = 0.45;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.normalBias = 0.03;
-    this.scene.add(new AmbientLight("#dcebe2", 0.5), this.sun, this.sun.target);
+    this.scene.add(new AmbientLight("#f3ece4", 0.5), this.sun, this.sun.target);
     this.scene.add(this.table, this.bases, this.model);
   }
 
-  /** The floor of the scene: its image, or plain paper. */
+  /** The floor of the scene: its image, or a plain slab. */
   async setFloor({ columns, rows }: SeenScene, imageUrl: string | undefined): Promise<void> {
     const turn = ++this.floors;
     const image = imageUrl ? await new TextureLoader().loadAsync(imageUrl) : undefined;
@@ -132,13 +133,13 @@ export class Stage {
     this.table.clear();
 
     const plane = new PlaneGeometry(columns, rows).rotateX(-Math.PI / 2);
-    const paper = new MeshBasicMaterial({
-      ...(image ? { map: image } : { color: STOCK }),
+    const ground = new MeshBasicMaterial({
+      ...(image ? { map: image } : { color: SLAB }),
       toneMapped: false,
       side: DoubleSide,
     });
-    this.cover(paper, "paint");
-    const floor = new Mesh(plane, paper);
+    this.cover(ground, "paint");
+    const floor = new Mesh(plane, ground);
     floor.name = "floor";
     floor.position.set(columns / 2, 0, rows / 2);
     this.table.add(floor);
@@ -170,7 +171,7 @@ export class Stage {
     this.fog.fogMap.value.dispose();
     this.fog.fogMap.value = map;
     this.fog.fogSize.value.set(columns, rows);
-    this.fog.fogStrength.value = shades ? (seeThrough ? 0.62 : 1) : 0;
+    this.fog.fogStrength.value = shades ? (seeThrough ? 0.5 : 1) : 0;
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -240,12 +241,12 @@ export class Stage {
         base.position.copy(toWorld({ x, y, z: z + thick / 2 }));
         this.bases.add(base);
       };
-      add(side * 0.46, 0.06, height, INK);
+      add(side * 0.46, 0.06, height, OBSIDIAN);
       add(side * 0.4, 0.08, height, color);
       if (height === 0) continue;
       // Off the ground, a post and a mark tell which squares are under it.
-      add(0.035, Math.abs(height), Math.min(0, height), LIGHT);
-      add(side * 0.2, 0.05, 0, LIGHT);
+      add(0.035, Math.abs(height), Math.min(0, height), BONE);
+      add(side * 0.2, 0.05, 0, BONE);
     }
   }
 
@@ -329,8 +330,8 @@ const GRID_AND_FOG = /* glsl */ `
   vec3 surface = normalize(cross(dFdx(vTable), dFdy(vTable)));
   if (outside || abs(surface.y) < 0.7) gridLine = 0.0;
   float brightness = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-  vec3 gridColor = brightness > 0.3 ? vec3(0.059, 0.239, 0.227) : vec3(0.863, 0.922, 0.886);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, gridColor, gridLine * 0.6);
+  vec3 gridColor = brightness > 0.3 ? vec3(0.078, 0.063, 0.055) : vec3(0.953, 0.902, 0.827);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, gridColor, gridLine * 0.35);
   vec3 veil = linearToOutputTexel(vec4(fogColor, 1.0)).rgb;
   gl_FragColor.rgb = mix(gl_FragColor.rgb, veil, hiddenPart);
 `;

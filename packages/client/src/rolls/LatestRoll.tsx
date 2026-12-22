@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import { listOf, newestFirst, type SeenRoll } from "../table/model";
 import { useTable } from "../table/session";
 import { IconButton } from "../ui/controls";
+import { Embers } from "../ui/Embers";
 import { shortSum } from "./explain";
 import { summarize } from "./RollEntry";
 
@@ -33,7 +34,8 @@ export function LatestRoll() {
 function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
   const { title, total, mark, warning, lines, notes } = summarize(roll);
   return (
-    <div className={`slip paper ${mark ? `slip-${mark}` : ""} ${roll.secret ? "slip-secret" : ""}`}>
+    <div className={`slip plate ${mark ? `slip-${mark}` : ""} ${roll.secret ? "slip-secret" : ""}`}>
+      {mark === "critical" ? <Embers count={14} /> : null}
       <p className="slip-who">
         <strong>{roll.actorName}</strong>
         {roll.targetName ? ` ${t.rolls.against(roll.targetName)}` : null}

@@ -1,12 +1,14 @@
-import { FlagOff } from "lucide-react";
+import { FlagOff, VenetianMask } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { combatOf } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, CheckField } from "../ui/controls";
 import { Dialog } from "../ui/Dialog";
+import { Embers } from "../ui/Embers";
+import { TokenFace } from "./TokenFace";
 
-/** The scene and, during a fight, one box for each turn. */
+/** The scene and, during a fight, one medallion for each turn. */
 export function CombatStrip() {
   const { scenes, scene, openScene, entries, tokens, isGm, select, selected, run } = useTable();
   const [choosing, setChoosing] = useState(false);
@@ -29,7 +31,8 @@ export function CombatStrip() {
   const byId = new Map(tokens.map((token) => [token.id, token]));
 
   return (
-    <header className="strip paper">
+    <header className={combat ? "strip strip-fight plate" : "strip plate"}>
+      {combat ? <Embers /> : null}
       <div className="strip-scene">
         {scenes.length > 1 ? (
           <select
@@ -54,7 +57,10 @@ export function CombatStrip() {
             {combat.currentTokenId === null ? (
               <li>
                 <span className="turn turn-now" aria-current="step">
-                  {t.combat.hiddenTurn}
+                  <span className="medal">
+                    <VenetianMask aria-hidden />
+                  </span>
+                  <span className="turn-name">{t.combat.hiddenTurn}</span>
                 </span>
               </li>
             ) : null}
@@ -74,10 +80,15 @@ export function CombatStrip() {
                   <button
                     type="button"
                     className={classes.join(" ")}
+                    style={{ ["--token" as string]: token.color }}
+                    title={token.name}
                     onClick={() => select(tokenId)}
                     {...(now ? { "aria-current": "step" as const } : {})}
                   >
-                    <span className="turn-total">{total}</span>
+                    <span className="medal">
+                      <TokenFace token={token} />
+                      <span className="turn-total">{total}</span>
+                    </span>
                     <span className="turn-name">{token.name}</span>
                   </button>
                 </li>

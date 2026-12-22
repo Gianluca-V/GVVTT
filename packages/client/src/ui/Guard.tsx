@@ -19,7 +19,7 @@ export class Guard extends Component<GuardProps, { broken: boolean }> {
   override render() {
     if (!this.state.broken) return this.props.children;
     return (
-      <div className="broken paper" role="alert">
+      <div className="broken plate" role="alert">
         <p>{t.broken.text}</p>
         <Button
           onClick={() => {

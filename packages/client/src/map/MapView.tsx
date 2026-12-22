@@ -2,6 +2,8 @@ import { distanceBetween, pathLength, squaresOf } from "@gvvtt/rules";
 import {
   Box as BoxIcon,
   BrickWall,
+  ChevronDown,
+  ChevronUp,
   CloudFog,
   DoorOpen,
   Eraser,
@@ -130,6 +132,7 @@ function SceneMap({
   const [area, setArea] = useState<{ area: Area; revealed: boolean }>();
   const [stroke, setStroke] = useState<{ stroke: Stroke; from: Point; to: Point }>();
   const [building, setBuilding] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(true);
 
   const { columns, rows } = scene;
   const vision = visionOf(entries, scene.id);
@@ -644,7 +647,19 @@ function SceneMap({
         )}
       </div>
 
-      <div className="tools paper" role="toolbar" aria-label={t.tools.label}>
+      <div
+        className={toolsOpen ? "tools plate" : "tools tools-folded plate"}
+        role="toolbar"
+        aria-label={t.tools.label}
+      >
+        <IconButton
+          className="tools-fold"
+          label={toolsOpen ? t.tools.fold : t.tools.unfold}
+          aria-expanded={toolsOpen}
+          onClick={() => setToolsOpen(!toolsOpen)}
+        >
+          {toolsOpen ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+        </IconButton>
         <ToolButton tool="move" current={tool} onChoose={setTool} label={t.tools.move}>
           <MousePointer2 aria-hidden />
         </ToolButton>

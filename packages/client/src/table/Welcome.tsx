@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { t } from "../i18n";
 import { Button, TextField } from "../ui/controls";
+import { Embers } from "../ui/Embers";
 import { linkKey } from "./link";
 
 /** Asks for the invitation link when the address does not include a valid key. */
@@ -17,7 +18,8 @@ export function Welcome({ rejected = false }: { rejected?: boolean }) {
 
   return (
     <main className="welcome">
-      <form className="paper welcome-form" onSubmit={enter}>
+      <Embers count={22} />
+      <form className="plate welcome-form" onSubmit={enter}>
         <h1>{rejected ? t.welcome.unauthorized : t.welcome.title}</h1>
         <p>{rejected ? t.welcome.unauthorizedText : t.welcome.text}</p>
         <TextField

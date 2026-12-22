@@ -16,7 +16,7 @@ export function TableScreen() {
   if (status === "connecting") {
     return (
       <main className="welcome">
-        <p className="paper welcome-wait" role="status">
+        <p className="plate welcome-wait" role="status">
           {t.welcome.connecting}
         </p>
       </main>

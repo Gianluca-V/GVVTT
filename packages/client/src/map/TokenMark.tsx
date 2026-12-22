@@ -2,12 +2,13 @@ import { squaresOf } from "@gvvtt/rules";
 import { t } from "../i18n";
 import { combatOf, type SeenToken } from "../table/model";
 import { useTable } from "../table/session";
-import { assetUrl } from "../ui/controls";
+import { HealthIcon } from "../ui/HealthIcon";
 import { SQUARE } from "./camera";
+import { TokenFace } from "./TokenFace";
 
 export function TokenMark({ token, moving }: { token: SeenToken; moving: boolean }) {
   const { entries, selected, select, target, aim } = useTable();
-  const { id, name, position, size, image, color, health, hidden, conditions } = token;
+  const { id, name, position, size, color, health, hidden, conditions } = token;
   const side = squaresOf(size) * SQUARE;
   const isTarget = target?.id === id;
   const isActing = combatOf(entries, token.sceneId)?.currentTokenId === id;
@@ -39,7 +40,6 @@ export function TokenMark({ token, moving }: { token: SeenToken; moving: boolean
         height: side,
         transform: `translate(${position.x * SQUARE}px, ${position.y * SQUARE}px)`,
         ["--token" as string]: color,
-        color: inkOn(color),
       }}
       aria-label={[name, ...facts].join(", ")}
       aria-pressed={selected?.id === id}
@@ -50,9 +50,8 @@ export function TokenMark({ token, moving }: { token: SeenToken; moving: boolean
         else select(id);
       }}
     >
-      <span className="token-face">
-        {image ? <img src={assetUrl(image)} alt="" draggable={false} /> : initials(name)}
-      </span>
+      <TokenFace token={token} />
+      {health === "bloodied" ? <HealthIcon health={health} /> : null}
       {health === "down" ? (
         <svg className="token-cross" viewBox="0 0 10 10" aria-hidden>
           <path d="M2 2.2 8 7.9M7.8 2 2.1 8" />
@@ -65,18 +64,4 @@ export function TokenMark({ token, moving }: { token: SeenToken; moving: boolean
       </span>
     </button>
   );
-}
-
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/);
-  return words.length > 1 ? `${words[0]?.[0]}${words.at(-1)?.[0]}` : name.slice(0, 2);
-}
-
-/** Dark or light, whichever reads better on the color of the token. */
-function inkOn(color: string): string {
-  const [r, g, b] = [1, 3, 5].map((start) => {
-    const channel = Number.parseInt(color.slice(start, start + 2), 16) / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  }) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2 ? "#14211f" : "#f7fbf8";
 }

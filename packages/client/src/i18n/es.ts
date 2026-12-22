@@ -200,6 +200,8 @@ export const es = {
 
   tools: {
     label: "Herramientas del mapa",
+    fold: "Plegar las herramientas",
+    unfold: "Desplegar las herramientas",
     move: "Mover",
     measure: "Medir distancia",
     reveal: "Descubrir niebla",
@@ -243,7 +245,15 @@ export const es = {
   },
   scenes: { label: "Escena", notVisible: "(oculta)" },
 
-  tabs: { label: "Paneles", sheet: "Hoja", rolls: "Tiradas", journal: "Diario", prepare: "Preparar" },
+  tabs: {
+    label: "Paneles",
+    sheet: "Hoja",
+    rolls: "Tiradas",
+    journal: "Diario",
+    prepare: "Preparar",
+    fold: "Plegar el panel",
+    unfold: "Desplegar el panel",
+  },
 
   options: {
     label: "Próxima tirada",

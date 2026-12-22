@@ -55,7 +55,10 @@ export interface TableSession {
   actor: ActorRef | undefined;
   openSheet(actor: ActorRef): void;
   tab: Tab;
+  /** Also opens the panel. */
   setTab(tab: Tab): void;
+  panelOpen: boolean;
+  setPanelOpen(open: boolean): void;
   editing: Editing | undefined;
   edit(editing: Editing | undefined): void;
 
@@ -105,6 +108,7 @@ export function TableProvider({
   const [targetId, setTargetId] = useState<string>();
   const [openActor, setOpenActor] = useState<ActorRef>();
   const [tab, setTab] = useState<Tab>("sheet");
+  const [panelOpen, setPanelOpen] = useState(true);
   const [editing, setEditing] = useState<Editing>();
   const [rollOptions, setOptions] = useState(PLAIN_OPTIONS);
   const [failure, setFailure] = useState<string>();
@@ -206,6 +210,11 @@ export function TableProvider({
     document.title = name ?? t.welcome.title;
   }, [entries]);
 
+  const openTab = (next: Tab) => {
+    setTab(next);
+    setPanelOpen(true);
+  };
+
   const session: TableSession = {
     status,
     isGm,
@@ -228,10 +237,12 @@ export function TableProvider({
     actor,
     openSheet: (ref) => {
       setOpenActor(ref);
-      setTab("sheet");
+      openTab("sheet");
     },
     tab,
-    setTab,
+    setTab: openTab,
+    panelOpen,
+    setPanelOpen,
     editing,
     edit: setEditing,
     rollOptions,

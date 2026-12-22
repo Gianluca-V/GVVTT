@@ -3,8 +3,8 @@ import type { ActorRef, Command } from "@gvvtt/server";
 import { type Entries, freeSquare, listOf, type SeenScene, type SeenToken } from "../table/model";
 import { newId } from "../ui/ids";
 
-/** Colors that stay apart from each other on most maps. */
-const COLORS = { character: "#2f7f86", npc: "#8c4a3f" };
+/** The color of a token tells its side: old copper for the party, blood for its enemies. */
+const COLORS = { character: "#4fa39a", npc: "#e5534b" };
 
 /**
  * Puts a character or a creature on the map. Hit points live in the creature, so each token after

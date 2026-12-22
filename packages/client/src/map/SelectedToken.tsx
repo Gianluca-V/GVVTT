@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, Crosshair, Eye, EyeOff, Flame, NotebookPen, Pen
 import { t } from "../i18n";
 import { useTable } from "../table/session";
 import { Button, IconButton } from "../ui/controls";
+import { HealthIcon } from "../ui/HealthIcon";
 
 const CLIMB = 5;
 const TORCH = { bright: 20, dim: 20 };
@@ -20,10 +21,13 @@ export function SelectedToken() {
     });
 
   return (
-    <section className="selected paper" aria-label={name}>
+    <section className="selected plate" aria-label={name}>
       <div className="selected-who">
         <strong>{name}</strong>
-        <span>{hp ? `${hp.current}/${hp.max}` : health ? t.map.health[health] : null}</span>
+        <span>
+          {health ? <HealthIcon health={health} /> : null}
+          {hp ? `${hp.current}/${hp.max}` : health ? t.map.health[health] : null}
+        </span>
       </div>
       <div className="selected-actions">
         {controls(actor) ? (
