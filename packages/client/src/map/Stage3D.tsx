@@ -1,14 +1,17 @@
+import type { FogStyle } from "@gvvtt/rules";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import type { SeenScene, SeenToken } from "../table/model";
 import { assetUrl } from "../ui/controls";
+import { drift } from "./clouds";
 import type { Orbit } from "./orbit";
 import { disposeOf, loadModel, Stage } from "./Stage";
 
 /** Draws the scene in three dimensions. It loads apart, so the 2D map does not wait for it. */
 export default function Stage3D({
   scene,
-  shades,
+  cover,
+  fogStyle,
   tokens,
   orbit,
   box,
@@ -16,7 +19,9 @@ export default function Stage3D({
   onFail,
 }: {
   scene: SeenScene;
-  shades: Uint8Array | undefined;
+  /** How much of each point is hidden, or nothing in a scene without fog. */
+  cover: Uint8Array | undefined;
+  fogStyle: FogStyle;
   tokens: readonly SeenToken[];
   orbit: Orbit;
   box: { width: number; height: number };
@@ -93,10 +98,17 @@ export default function Stage3D({
     };
   }, [stage, model]);
 
-  useEffect(() => stage?.setFog(scene, shades, seeThrough), [stage, shades, seeThrough]);
+  useEffect(
+    () => stage?.setFog(scene, cover, fogStyle, seeThrough),
+    [stage, columns, rows, cover, fogStyle, seeThrough],
+  );
   useEffect(() => stage?.setTokens(tokens), [stage, tokens]);
   useEffect(() => stage?.placeModel(scene), [stage, map3d, loaded]);
   useEffect(() => stage?.render(orbit, box));
+  const isCovered = cover !== undefined;
+  useEffect(() => {
+    if (stage && isCovered) return drift(fogStyle, (time) => stage.moveClouds(time));
+  }, [stage, isCovered, fogStyle]);
 
   return (
     <>

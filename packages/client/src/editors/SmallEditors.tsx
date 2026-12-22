@@ -16,6 +16,7 @@ import {
 } from "../ui/controls";
 import { useDraft } from "../ui/draft";
 import { type EditorProps, EntityForm } from "./EntityForm";
+import { FogFields } from "./FogFields";
 import { ModelField } from "./ModelField";
 
 export function CampaignEditor({ id, saved }: EditorProps<EntityOf<"campaign">>) {
@@ -153,25 +154,7 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
         checked={draft.visible ?? false}
         onChange={(visible) => set({ visible })}
       />
-      <div className="fields">
-        <SelectField
-          label={t.scene.fog}
-          value={draft.fog ? (draft.autoVision ? "auto" : "manual") : "none"}
-          onChange={(fog) => set({ fog: fog !== "none", autoVision: fog === "auto" })}
-          choices={choicesOf(t.scene.fogs)}
-        />
-        {draft.fog && draft.autoVision ? (
-          <SelectField
-            label={t.scene.light}
-            value={draft.light ?? "bright"}
-            onChange={(light) => set({ light })}
-            choices={choicesOf(t.scene.lights)}
-          />
-        ) : null}
-      </div>
-      {draft.fog ? (
-        <p className="field-hint">{draft.autoVision ? t.scene.autoHint : t.scene.manualHint}</p>
-      ) : null}
+      <FogFields draft={draft} set={set} />
       {id && saved.fog ? (
         <div className="button-row">
           <Button onClick={() => coverAll(true)}>{t.scene.revealAll}</Button>

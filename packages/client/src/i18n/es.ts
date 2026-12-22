@@ -489,6 +489,36 @@ export const es = {
     vulnerabilities: "Vulnerabilidades",
     conditionImmunities: "Inmunidad a condiciones",
   },
+  fog: {
+    title: "Niebla",
+    kinds: {
+      none: "Sin niebla",
+      dark: "Niebla oscura",
+      white: "Niebla blanca",
+      light: "Luz (línea de visión)",
+      custom: "Personalizada",
+    },
+    uncover: "Cómo se descubre",
+    ways: { manual: "A mano", auto: "Por línea de visión" },
+    manualHint: "Los jugadores ven lo que descubrís en el mapa.",
+    autoHint:
+      "Cada jugador ve lo que ven sus personajes. Dibujá las paredes con «Paredes y luces» antes " +
+      "de mostrar la escena: lo que ya vieron queda dibujado hasta que lo cubras.",
+    adjust: "Ajustar el aspecto",
+    preview: "Muestra de la niebla: cubierto, recordado y a la vista",
+    color: "Color",
+    clouds: "Relieve de las nubes",
+    cloudsHint: "En 0 es un color liso.",
+    scale: "Tamaño de las nubes (casillas)",
+    speed: "Movimiento",
+    softness: "Suavidad del borde",
+    glow: "Brillo de brasa en el borde",
+    height: "Altura en 3D (casillas)",
+    heightHint: "En 0 queda pegada al piso.",
+    memory: "Oscuridad de lo recordado",
+    memoryHint: "Lugares ya vistos que ahora están fuera de la vista.",
+    gmOpacity: "Opacidad para vos",
+  },
   scene: {
     title: "Escena",
     newTitle: "Nueva escena",
@@ -496,16 +526,6 @@ export const es = {
     rows: "Filas",
     gridHint: "Cada casilla son 5 pies.",
     visible: "Los jugadores pueden verla",
-    fog: "Niebla",
-    fogs: {
-      none: "Sin niebla",
-      manual: "Manual",
-      auto: "Automática",
-    },
-    manualHint: "Los jugadores ven lo que descubrís en el mapa.",
-    autoHint:
-      "Cada jugador ve lo que ven sus personajes. Dibujá las paredes con «Paredes y luces» antes " +
-      "de mostrar la escena: lo que ya vieron queda dibujado hasta que lo cubras.",
     light: "Luz de la escena",
     lights: { bright: "Brillante", dim: "Tenue", dark: "Oscuridad" },
     map: "Imagen del mapa",

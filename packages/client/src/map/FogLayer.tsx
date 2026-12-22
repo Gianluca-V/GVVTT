@@ -1,57 +1,75 @@
-import { useMemo } from "react";
+import type { FogStyle } from "@gvvtt/rules";
+import { useLayoutEffect, useRef, useState } from "react";
 import { SQUARE } from "./camera";
-import { SHADES } from "./fog";
+import { drift, timeOf } from "./clouds";
+import { createFogPainter, type FogPainter } from "./FogPainter";
+
+/** Points of the drawing for each square. Clouds are soft, so they need few. */
+const SHARPNESS = 20;
+const LARGEST = 2048;
 
 /** Players see an opaque cover; the GM sees through it to know what is still covered. */
 export function FogLayer({
   columns,
   rows,
-  shades,
+  cover,
+  style,
   seeThrough,
 }: {
   columns: number;
   rows: number;
-  shades: Uint8Array;
+  cover: Uint8Array;
+  style: FogStyle;
   seeThrough: boolean;
 }) {
-  const [covered, remembered, dim] = useMemo(
-    () =>
-      [SHADES.covered, SHADES.remembered, SHADES.dim].map((shade) =>
-        pathOf(shades, shade, columns, rows),
-      ),
-    [shades, columns, rows],
-  );
-  return (
-    <svg
-      className={seeThrough ? "fog fog-gm" : "fog"}
-      viewBox={`0 0 ${columns} ${rows}`}
-      width={columns * SQUARE}
-      height={rows * SQUARE}
-      aria-hidden
-    >
-      <defs>
-        <pattern id="fog-hatch" width="0.25" height="0.25" patternUnits="userSpaceOnUse">
-          <path d="M0 0.25 0.25 0" />
-        </pattern>
-      </defs>
-      <path className="fog-dim" d={dim} />
-      <path className="fog-remembered" d={remembered} />
-      <path className="fog-cover" d={covered} />
-      <path className="fog-hatch" d={covered} fill="url(#fog-hatch)" />
-    </svg>
-  );
-}
+  // A lost drawing leaves the canvas empty, so another canvas takes its place at once.
+  const [attempt, setAttempt] = useState(0);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const painter = useRef<FogPainter>(undefined);
+  const sharpness = Math.min(SHARPNESS, LARGEST / Math.max(columns, rows));
+  const [width, height] = [Math.round(columns * sharpness), Math.round(rows * sharpness)];
 
-/** One rectangle for each run of squares with that shade in a row. */
-function pathOf(shades: Uint8Array, shade: number, columns: number, rows: number): string {
-  const runs: string[] = [];
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < columns; x++) {
-      if (shades[y * columns + x] !== shade) continue;
-      const start = x;
-      while (x + 1 < columns && shades[y * columns + x + 1] === shade) x++;
-      runs.push(`M${start} ${y}h${x - start + 1}v1h-${x - start + 1}z`);
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    try {
+      painter.current = createFogPainter(element);
+    } catch (error) {
+      console.error("The clouds cannot be drawn", error);
     }
-  }
-  return runs.join("");
+    const lost = () => setAttempt((count) => count + 1);
+    element.addEventListener("webglcontextlost", lost);
+    return () => {
+      element.removeEventListener("webglcontextlost", lost);
+      painter.current?.dispose();
+      painter.current = undefined;
+    };
+  }, [attempt]);
+
+  // Before the page shows, so that nothing covered is seen for a moment.
+  useLayoutEffect(() => {
+    painter.current?.load({ columns, rows }, cover, style);
+    painter.current?.draw(timeOf(style));
+  }, [attempt, columns, rows, cover, style, width, height]);
+
+  useLayoutEffect(
+    () => drift(style, (time) => painter.current?.draw(time)),
+    [style],
+  );
+
+  return (
+    <canvas
+      key={attempt}
+      ref={canvas}
+      className="fog"
+      width={width}
+      height={height}
+      style={{
+        width: columns * SQUARE,
+        height: rows * SQUARE,
+        ...(seeThrough ? { opacity: style.gmOpacity / 100 } : {}),
+      }}
+      aria-hidden
+    />
+  );
 }

@@ -9,9 +9,6 @@
   --gv-oro: #d9a441;
   --gv-llama: #ffb347;
   --gv-sangre: #e5534b;
-  --gv-niebla: #0e0b0a;
-  --gv-niebla-jug: 0.96;
-  --gv-niebla-dm: 0.5;
   --gv-grilla: rgba(243, 230, 211, 0.18);
   --gv-panel-alpha: 0.9;
   --gv-font-titulo: "Cinzel", Georgia, serif;
@@ -400,7 +397,7 @@ label:has(+ .visually-hidden:focus-visible) {
   line-height: 1.2;
 }
 
-input:not([type="checkbox"], [type="file"], [type="color"]),
+input:not([type="checkbox"], [type="file"], [type="color"], [type="range"]),
 select,
 textarea {
   width: 100%;
@@ -978,42 +975,6 @@ button.turn:hover {
 
 .fog {
   pointer-events: none;
-}
-
-/*
- * Squares measure 1 here. The soft edge and its ember are shadows of the cover, so they only fall
- * outwards, on squares that can already be seen: what is covered stays covered up to its edge.
- */
-.fog-cover {
-  fill: var(--gv-niebla);
-  fill-opacity: var(--gv-niebla-jug);
-  filter: drop-shadow(0 0 0.16px var(--gv-niebla)) drop-shadow(0 0 0.1px rgb(232 100 28 / 25%));
-}
-
-/* Out of sight, but already seen; and seen in a poor light. */
-.fog-remembered {
-  fill: rgb(14 11 10 / 62%);
-}
-
-.fog-dim {
-  fill: rgb(14 11 10 / 28%);
-}
-
-.fog-hatch,
-#fog-hatch path {
-  stroke-width: 0.012;
-}
-
-#fog-hatch path {
-  stroke: #1d1613;
-}
-
-.fog-hatch {
-  stroke: none;
-}
-
-.fog-gm {
-  opacity: var(--gv-niebla-dm);
 }
 
 .fog-area {
@@ -3075,4 +3036,29 @@ button.row-name:hover {
   .embers {
     display: none !important;
   }
+}
+
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.range-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.range-row output {
+  min-width: 2.5rem;
+  text-align: right;
+}
+
+.fog-preview {
+  position: relative;
+  overflow: hidden;
+  height: 192px;
+  border: 1px solid var(--gv-filo);
+  border-radius: 4px;
+  background: repeating-conic-gradient(#6b5d52 0 25%, #594d44 0 50%) 0 0 / 128px 128px;
 }

@@ -1,4 +1,4 @@
-import { distanceBetween, pathLength, squaresOf } from "@gvvtt/rules";
+import { distanceBetween, fogStyleOf, pathLength, squaresOf } from "@gvvtt/rules";
 import {
   Box as BoxIcon,
   BrickWall,
@@ -35,7 +35,7 @@ import { combatOf, type Position, type SeenScene, type SeenToken, visionOf } fro
 import { useTable } from "../table/session";
 import { assetUrl, Button, IconButton } from "../ui/controls";
 import { type Point, SQUARE } from "./camera";
-import { type Area, areaBetween, shadesOf } from "./fog";
+import { type Area, areaBetween, coverOf, shadesOf } from "./fog";
 import { FogLayer } from "./FogLayer";
 import { type Lens, useFlatLens, useOrbitLens } from "./lens";
 import type { Place, Seen } from "./orbit";
@@ -136,7 +136,12 @@ function SceneMap({
 
   const { columns, rows } = scene;
   const vision = visionOf(entries, scene.id);
-  const shades = useMemo(() => shadesOf(scene, vision), [scene, vision]);
+  const fogStyle = fogStyleOf(scene);
+  const cover = useMemo(() => {
+    const shades = shadesOf(scene, vision);
+    const edges = scene.autoVision ? vision?.edges : undefined;
+    return shades && coverOf(scene, shades, edges, fogStyle);
+  }, [scene, vision, fogStyle]);
   // Walls only matter, and only show, while the scene works out what everybody sees.
   const walls = isGm && scene.fog && scene.autoVision ? (scene.walls ?? []) : undefined;
   const isBuilding = building && walls !== undefined;
@@ -550,7 +555,8 @@ function SceneMap({
             >
               <Stage3D
                 scene={scene}
-                shades={shades}
+                cover={cover}
+                fogStyle={fogStyle}
                 tokens={shown}
                 orbit={orbit.orbit}
                 box={box}
@@ -612,8 +618,14 @@ function SceneMap({
               />
             ) : null}
             <div className={scene.map2d ? "world-grid world-grid-over" : "world-grid"} />
-            {shades ? (
-              <FogLayer columns={columns} rows={rows} shades={shades} seeThrough={isGm} />
+            {cover ? (
+              <FogLayer
+                columns={columns}
+                rows={rows}
+                cover={cover}
+                style={fogStyle}
+                seeThrough={isGm}
+              />
             ) : null}
             {walls ? (
               <WallsLayer walls={walls} place={onSheet} width={width} height={height} />

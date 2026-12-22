@@ -1,4 +1,4 @@
-import { squaresOf } from "@gvvtt/rules";
+import { FOG_PRESETS, type FogStyle, squaresOf } from "@gvvtt/rules";
 import {
   AmbientLight,
   Box3,
@@ -13,9 +13,9 @@ import {
   MeshBasicMaterial,
   MeshDepthMaterial,
   MeshStandardMaterial,
+  LinearFilter,
   type Material,
   NeutralToneMapping,
-  NearestFilter,
   type Object3D,
   PerspectiveCamera,
   PlaneGeometry,
@@ -23,6 +23,7 @@ import {
   RedFormat,
   RGBADepthPacking,
   Scene,
+  ShaderMaterial,
   SRGBColorSpace,
   Texture,
   TextureLoader,
@@ -33,17 +34,18 @@ import {
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { SeenScene, SeenToken } from "../table/model";
+import { CLOUDS, cloudValues, timeOf } from "./clouds";
+import { DETAIL } from "./fog";
 import type { Bounds } from "./model3d";
 import { axesOf, FIELD_OF_VIEW, type Orbit, type Place } from "./orbit";
 
 // The same colors as in styles.css, which this drawing cannot read.
 const OBSIDIAN = "#14100e";
 const SLAB = "#4a403a";
-const COVER = "#0e0b0a";
 const BONE = "#f3e6d3";
 const FEET_PER_SQUARE = 5;
-/** How much of a square shows for each shade, from covered to clear. */
-const SHOWN = [0, 0.4, 0.74, 1];
+/** The surface of the clouds has at most this many pieces per side. */
+const FINEST = 400;
 
 /** The grid has its rows towards the viewer and its heights upwards, as three.js expects. */
 const toWorld = ({ x, y, z }: Place) => new Vector3(x, z, y);
@@ -89,12 +91,20 @@ export class Stage {
   private readonly table = new Group();
   private readonly bases = new Group();
   private readonly model = new Group();
+  private clouds: Mesh | undefined;
+  private view: Parameters<Stage["render"]> | undefined;
   private lowest = 0;
   private floors = 0;
   private readonly fog = {
     fogMap: { value: new DataTexture(new Uint8Array([255]), 1, 1, RedFormat) },
     fogSize: { value: new Vector2(1, 1) },
-    fogColor: { value: new Color(COVER) },
+    fogColor: { value: new Vector3() },
+    fogClouds: { value: 0 },
+    fogScale: { value: 1 },
+    fogGlow: { value: 0 },
+    fogMemory: { value: 0 },
+    fogTime: { value: 0 },
+    fogHeight: { value: 0 },
     /** How much of a covered square is hidden: everything for players, a part for the GM. */
     fogStrength: { value: 0 },
   };
@@ -156,23 +166,62 @@ export class Stage {
 
   setFog(
     { columns, rows }: Pick<SeenScene, "columns" | "rows">,
-    shades: Uint8Array | undefined,
-    seeThrough: boolean,
+    cover: Uint8Array | undefined,
+    style: FogStyle = FOG_PRESETS.dark,
+    seeThrough = false,
   ): void {
-    const squares = new Uint8Array(columns * rows).fill(255);
-    for (const [square, shade] of shades?.entries() ?? []) {
-      squares[square] = (SHOWN[shade] ?? 0) * 255;
-    }
-    const map = new DataTexture(squares, columns, rows, RedFormat);
-    map.minFilter = map.magFilter = NearestFilter;
+    const map = cover
+      ? new DataTexture(cover, columns * DETAIL, rows * DETAIL, RedFormat)
+      : new DataTexture(new Uint8Array([0]), 1, 1, RedFormat);
+    map.minFilter = map.magFilter = LinearFilter;
     // Rows of any length: by default, each one has to measure a multiple of four.
     map.unpackAlignment = 1;
     map.needsUpdate = true;
     this.fog.fogMap.value.dispose();
     this.fog.fogMap.value = map;
     this.fog.fogSize.value.set(columns, rows);
-    this.fog.fogStrength.value = shades ? (seeThrough ? 0.5 : 1) : 0;
+    const { fogColor, ...values } = cloudValues(style);
+    this.fog.fogColor.value.set(...fogColor);
+    for (const [name, value] of Object.entries(values)) {
+      this.fog[name as keyof typeof values].value = value;
+    }
+    this.fog.fogTime.value = timeOf(style);
+    this.fog.fogHeight.value = style.height;
+    this.fog.fogStrength.value = cover ? (seeThrough ? style.gmOpacity / 100 : 1) : 0;
+    this.raiseClouds(columns, rows);
+    if (this.clouds) this.clouds.visible = cover !== undefined && style.height > 0;
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** A sheet over the whole scene that rises in billows wherever nothing was ever seen. */
+  private raiseClouds(columns: number, rows: number): void {
+    const { width, height } = (this.clouds?.geometry as PlaneGeometry | undefined)?.parameters ?? {};
+    if (width === columns && height === rows) return;
+    if (this.clouds) {
+      disposeOf(this.clouds);
+      this.clouds.removeFromParent();
+    }
+    const pieces = (side: number) => Math.min(FINEST, side * DETAIL);
+    this.clouds = new Mesh(
+      new PlaneGeometry(columns, rows, pieces(columns), pieces(rows)).rotateX(-Math.PI / 2),
+      new ShaderMaterial({
+        uniforms: this.fog,
+        vertexShader: BILLOWS,
+        fragmentShader: BILLOW_COLOR,
+        transparent: true,
+        side: DoubleSide,
+      }),
+    );
+    this.clouds.position.set(columns / 2, 0, rows / 2);
+    // The shader moves the sheet, so its flat shape says nothing about what is on the screen.
+    this.clouds.frustumCulled = false;
+    this.scene.add(this.clouds);
+  }
+
+  /** Draws the same view again with the clouds of another moment. */
+  moveClouds(time: number): void {
+    this.fog.fogTime.value = time;
+    if (this.view) this.render(...this.view);
   }
 
   setModel(model: Object3D | undefined): void {
@@ -252,6 +301,7 @@ export class Stage {
 
   render(orbit: Orbit, { width, height }: { width: number; height: number }): void {
     if (width === 0 || height === 0) return;
+    this.view = [orbit, { width, height }];
     const { eye, forward, right, up } = axesOf(orbit);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.setSize(width, height, false);
@@ -310,15 +360,49 @@ const FOG_INPUTS = /* glsl */ `
   varying vec3 vTable;
   uniform sampler2D fogMap;
   uniform vec2 fogSize;
-  uniform vec3 fogColor;
   uniform float fogStrength;
+  ${CLOUDS}
+`;
+
+const BILLOWS = /* glsl */ `
+  varying vec2 place;
+  uniform sampler2D fogMap;
+  uniform vec2 fogSize;
+  uniform float fogHeight;
+  ${CLOUDS}
+  void main() {
+    place = position.xz + fogSize * 0.5;
+    float unknown = unknownPart(texture2D(fogMap, place / fogSize).r);
+    // Down to the floor at the border of the scene, so that nobody looks under the sheet.
+    vec2 inside = min(place, fogSize - place);
+    float border = smoothstep(0.0, 0.8, min(inside.x, inside.y));
+    float billow = unknown > 0.0 ? cloudAt(place) : 0.0;
+    vec3 raised = position;
+    raised.y += 0.02 + fogHeight * unknown * border * (0.35 + 0.65 * billow);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(raised, 1.0);
+  }
+`;
+
+const BILLOW_COLOR = /* glsl */ `
+  varying vec2 place;
+  uniform sampler2D fogMap;
+  uniform vec2 fogSize;
+  uniform float fogStrength;
+  ${CLOUDS}
+  void main() {
+    float covered = texture2D(fogMap, place / fogSize).r;
+    float unknown = unknownPart(covered);
+    if (unknown < 0.02) discard;
+    float billow = fogClouds > 0.0 ? cloudAt(place) : 0.45;
+    gl_FragColor = vec4(cloudColor(billow, covered), unknown * fogStrength);
+  }
 `;
 
 const HIDDEN_PART = /* glsl */ `
   vec2 fogAt = vTable.xz / fogSize;
   bool outside = any(lessThan(fogAt, vec2(0.0))) || any(greaterThan(fogAt, vec2(1.0)));
-  float shown = outside ? 0.0 : texture2D(fogMap, clamp(fogAt, 0.0, 0.9999)).r;
-  float hiddenPart = fogStrength * (1.0 - shown);
+  float covered = outside ? 1.0 : texture2D(fogMap, fogAt).r;
+  float hiddenPart = fogStrength * covered;
 `;
 
 /** Lines keep their width on the screen, and fade where the squares are too small to count. */
@@ -332,6 +416,8 @@ const GRID_AND_FOG = /* glsl */ `
   float brightness = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
   vec3 gridColor = brightness > 0.3 ? vec3(0.078, 0.063, 0.055) : vec3(0.953, 0.902, 0.827);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, gridColor, gridLine * 0.35);
-  vec3 veil = linearToOutputTexel(vec4(fogColor, 1.0)).rgb;
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, veil, hiddenPart);
+  if (hiddenPart > 0.0) {
+    float billow = fogClouds > 0.0 ? cloudAt(vTable.xz) : 0.45;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, cloudColor(billow, covered), hiddenPart);
+  }
 `;
