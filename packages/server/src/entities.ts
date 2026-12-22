@@ -34,6 +34,25 @@ export const ActorRefSchema = z.strictObject({
 });
 export type ActorRef = z.infer<typeof ActorRefSchema>;
 
+/** A corner of the grid: 0,0 is the top left corner of the first square. */
+const CornerSchema = z.strictObject({
+  x: z.int().min(0).max(MAX_SQUARES),
+  y: z.int().min(0).max(MAX_SQUARES),
+});
+
+export const StretchSchema = z.strictObject({ from: CornerSchema, to: CornerSchema });
+
+export const WallSchema = StretchSchema.extend({
+  door: z.enum(["open", "closed"]).optional().describe("Only for doors; an open one blocks nothing"),
+}).refine(({ from, to }) => from.x !== to.x || from.y !== to.y, "A wall needs two different ends");
+
+export const MAX_WALLS = 2000;
+
+export const LightRadiusSchema = z.strictObject({
+  bright: z.int().min(0).max(1000).describe("Radius of the bright light in feet: 20 for a torch"),
+  dim: z.int().min(0).max(1000).describe("Feet of dim light beyond the bright: 20 for a torch"),
+});
+
 export const CampaignSchema = z.strictObject({
   id: z.literal("main").default("main"),
   name: name.default("Campaña"),
@@ -81,6 +100,25 @@ export const SceneSchema = z
       })
       .optional(),
     fog: z.boolean().default(false),
+    autoVision: z
+      .boolean()
+      .default(false)
+      .describe(
+        "With fog on, each player sees only what their own tokens see. Without it, the fog is " +
+          "manual and only `revealed` counts",
+      ),
+    light: z
+      .enum(["bright", "dim", "dark"])
+      .default("bright")
+      .describe("Light of the whole scene for automatic vision; tokens can carry more"),
+    walls: z
+      .array(WallSchema)
+      .max(MAX_WALLS)
+      .default([])
+      .describe(
+        "What blocks sight and light in automatic vision, between corners of the grid: 0,0 is " +
+          "the top left corner of the first square. Never shown to players",
+      ),
     /** One string per row; "1" marks a revealed square. Missing squares are covered. */
     revealed: z.array(z.string().regex(/^[01]*$/).max(MAX_SQUARES)).max(MAX_SQUARES).default([]),
   });
@@ -95,6 +133,8 @@ export const TokenSchema = z.strictObject({
   size: SizeSchema.default("medium"),
   position: PositionSchema,
   hidden: z.boolean().default(false),
+  /** Light that it gives off. A hidden marker with light works as a brazier. */
+  light: LightRadiusSchema.optional(),
   image: ImageFileSchema.optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i).default("#888888"),
 });

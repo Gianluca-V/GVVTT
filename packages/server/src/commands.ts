@@ -6,7 +6,15 @@ import {
   SkillSchema,
 } from "@gvvtt/rules";
 import { z } from "zod";
-import { ActorRefSchema, EDITABLE_KINDS, MAX_SQUARES, PositionSchema } from "./entities";
+import {
+  ActorRefSchema,
+  EDITABLE_KINDS,
+  LightRadiusSchema,
+  MAX_SQUARES,
+  PositionSchema,
+  StretchSchema,
+  WallSchema,
+} from "./entities";
 
 const EditableKindSchema = z.enum(EDITABLE_KINDS);
 const DataSchema = z.record(z.string(), z.unknown());
@@ -114,6 +122,24 @@ export const CommandSchema = z.discriminatedUnion("type", [
       height: z.int().min(1).max(MAX_SQUARES),
     }),
     revealed: z.boolean(),
+  }),
+  z.strictObject({
+    type: z.literal("token.light"),
+    tokenId: IdSchema,
+    /** Without it, the token gives off no light. */
+    light: LightRadiusSchema.optional(),
+  }),
+  z.strictObject({
+    type: z.literal("wall.place"),
+    sceneId: IdSchema,
+    /** Each one takes the place of what was drawn along the same stretch. */
+    walls: z.array(WallSchema).min(1).max(100),
+  }),
+  StretchSchema.extend({ type: z.literal("wall.erase"), sceneId: IdSchema }),
+  StretchSchema.extend({
+    type: z.literal("door.set"),
+    sceneId: IdSchema,
+    open: z.boolean(),
   }),
   z.strictObject({
     type: z.literal("hp.adjust"),

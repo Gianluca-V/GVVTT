@@ -5,4 +5,5 @@ export * from "./live";
 export * from "./store";
 export * from "./table";
 export * from "./view";
+export type { SceneVision } from "./vision";
 export * from "./web";

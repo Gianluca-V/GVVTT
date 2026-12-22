@@ -1,8 +1,9 @@
 import { squaresOf } from "@gvvtt/rules";
-import type { EntityOf, Scene, Token } from "./entities";
+import type { EntityOf, Token } from "./entities";
 import { KINDS } from "./entities";
 import type { StoredRoll } from "./store";
 import type { Actor, RollRecord, RollResult, Table } from "./table";
+import { seesAlone } from "./vision";
 
 export type View = Map<string, unknown>;
 
@@ -34,6 +35,9 @@ function gmView(table: Table): View {
   const view: View = new Map();
   for (const kind of KINDS) {
     for (const entity of table.store.list(kind)) view.set(`${kind}:${entity.id}`, entity);
+  }
+  for (const scene of table.store.list("scene")) {
+    if (seesAlone(scene)) view.set(`vision:${scene.id}`, table.watch.vision(scene));
   }
   for (const { id } of table.store.list("character")) {
     view.set(
@@ -105,7 +109,8 @@ function playerView(table: Table, playerId: string): View {
 
   for (const scene of store.list("scene")) {
     if (!scene.visible) continue;
-    const { id, name, description, columns, rows, map2d, map3d, fog, revealed } = scene;
+    const { id, name, description, columns, rows, map2d, map3d, fog, autoVision, revealed } =
+      scene;
     view.set(`scene:${id}`, {
       id,
       name,
@@ -115,8 +120,10 @@ function playerView(table: Table, playerId: string): View {
       map2d,
       map3d,
       fog,
+      autoVision,
       revealed,
     });
+    if (seesAlone(scene)) view.set(`vision:${id}`, table.watch.vision(scene, playerId));
   }
 
   const visibleTokens = new Map<string, Token>();
@@ -139,19 +146,31 @@ function playerView(table: Table, playerId: string): View {
   return view;
 }
 
-/** Own tokens on a visible scene always show; others need to be unhidden and out of the fog. */
+/**
+ * Own tokens on a visible scene always show. Others need to be unhidden, and out of the fog or in
+ * sight of an own token when the scene has automatic vision.
+ */
 export function isTokenVisible(table: Table, playerId: string, token: Token): boolean {
   const scene = table.store.get("scene", token.sceneId);
   if (!scene?.visible) return false;
   if (table.ownsToken(playerId, token.id)) return true;
-  return !token.hidden && (!scene.fog || isRevealed(scene, token));
+  if (token.hidden) return false;
+  if (!scene.fog) return true;
+  return occupiesAny(token, (x, y) =>
+    seesAlone(scene)
+      ? table.watch.isInSight(scene, playerId, { x, y })
+      : scene.revealed[y]?.[x] === "1",
+  );
 }
 
-function isRevealed(scene: Scene, { position, size }: Token): boolean {
+function occupiesAny(
+  { position, size }: Token,
+  matches: (x: number, y: number) => boolean,
+): boolean {
   const squares = squaresOf(size);
   for (let y = position.y; y < position.y + squares; y++) {
     for (let x = position.x; x < position.x + squares; x++) {
-      if (scene.revealed[y]?.[x] === "1") return true;
+      if (matches(x, y)) return true;
     }
   }
   return false;
@@ -160,7 +179,7 @@ function isRevealed(scene: Scene, { position, size }: Token): boolean {
 function publicToken(table: Table, token: Token) {
   const { id, sceneId, name, size, position, image, color, actor } = token;
   const base = { id, sceneId, name, size, position, image, color };
-  const sheet = attempt(() => table.tokenSheet(token));
+  const sheet = table.trySheet(token);
   if (!actor || !sheet) return base;
 
   const { currentHp, maxHp, conditions } = sheet;

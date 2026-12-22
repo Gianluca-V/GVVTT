@@ -54,6 +54,10 @@ const SCHEMA = `
     player_id TEXT PRIMARY KEY,
     key_hash TEXT NOT NULL UNIQUE
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS explored (
+    scene_id TEXT PRIMARY KEY,
+    squares TEXT NOT NULL
+  ) STRICT;
 `;
 
 /** Adds to the history which changes are in effect. */
@@ -108,10 +112,13 @@ export class Transaction {
 export class Store {
   /** Grows whenever an entity that sheets depend on changes. */
   contentRevision = 0;
+  /** Grows whenever anything changes. */
+  revision = 0;
   private readonly db: DatabaseSync;
   private readonly live = new Map<Kind, Map<string, { entity: EntityOf<Kind>; data: string }>>(
     KINDS.map((kind) => [kind, new Map()]),
   );
+  private readonly memories = new Map<string, readonly string[]>();
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
@@ -122,6 +129,11 @@ export class Store {
       .prepare("SELECT kind, id, data FROM entities WHERE deleted_at IS NULL")
       .all() as { kind: Kind; id: string; data: string }[];
     for (const { kind, id, data } of rows) this.remember(kind, id, data);
+    const explored = this.db.prepare("SELECT scene_id, squares FROM explored").all() as {
+      scene_id: string;
+      squares: string;
+    }[];
+    for (const { scene_id, squares } of explored) this.memories.set(scene_id, JSON.parse(squares));
   }
 
   private migrate(): void {
@@ -321,11 +333,31 @@ export class Store {
     return row?.player_id;
   }
 
+  /** What the party has seen of a scene, by rows. "1" marks an explored square. */
+  explored(sceneId: string): readonly string[] {
+    return this.memories.get(sceneId) ?? [];
+  }
+
+  /**
+   * Replaces what the party has seen of a scene. It is outside the history: it changes with every
+   * step, and undoing an edit must not depend on where everybody has walked since.
+   */
+  explore(sceneId: string, squares: readonly string[]): void {
+    this.db
+      .prepare(
+        `INSERT INTO explored (scene_id, squares) VALUES (?, ?)
+         ON CONFLICT (scene_id) DO UPDATE SET squares = excluded.squares`,
+      )
+      .run(sceneId, JSON.stringify(squares));
+    this.memories.set(sceneId, squares);
+  }
+
   private raw(kind: Kind, id: string): string | null {
     return this.live.get(kind)?.get(id)?.data ?? null;
   }
 
   private remember(kind: Kind, id: string, data: string | null): void {
+    this.revision++;
     if (CONTENT_KINDS.has(kind)) this.contentRevision++;
     const entries = this.live.get(kind);
     if (data === null) entries?.delete(id);

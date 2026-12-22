@@ -1,0 +1,125 @@
+import {
+  createLineOfSight,
+  createSight,
+  type Lamp,
+  type LineOfSight,
+  type Viewer,
+} from "@gvvtt/rules";
+import type { Scene, Token } from "./entities";
+import type { Table } from "./table";
+
+/** What a person knows of a scene with automatic vision, by rows. */
+export interface SceneVision {
+  id: string;
+  /** "1" marks a square that the party has seen or that the GM revealed. */
+  explored: string[];
+  /** "1" marks a square seen in dim light and "2" one seen clearly, both right now. */
+  sight: string[];
+}
+
+export const seesAlone = ({ fog, autoVision }: Scene): boolean => fog && autoVision;
+
+/** Works out what each player sees. The same walls and squares are computed only once. */
+export class Watch {
+  private readonly lines = new Map<string, { walls: Scene["walls"]; grid: string; see: LineOfSight }>();
+  private readonly cache = new Map<string, string[]>();
+  private revision = -1;
+
+  constructor(private readonly table: Table) {}
+
+  /** What a player sees with their own tokens, or the whole party when no player is given. */
+  sight(scene: Scene, playerId?: string): string[] {
+    const { store } = this.table;
+    if (this.revision !== store.revision) {
+      this.cache.clear();
+      this.revision = store.revision;
+    }
+    const key = `${scene.id}:${playerId ?? ""}`;
+    const known = this.cache.get(key);
+    if (known) return known;
+    const watchers =
+      playerId === undefined ? store.list("player").map(({ id }) => id) : [playerId];
+    const tokens = store.list("token").filter(({ sceneId }) => sceneId === scene.id);
+    const viewers = tokens
+      .filter(({ id }) => watchers.some((watcher) => this.table.ownsToken(watcher, id)))
+      .map((token) => this.viewer(token));
+    const lamps = tokens.flatMap(({ position, size, light }): Lamp[] =>
+      light ? [{ position, size, ...light }] : [],
+    );
+    const seen = createSight({ ...scene, lamps }, this.lineOfSight(scene))(viewers);
+    this.cache.set(key, seen);
+    return seen;
+  }
+
+  isInSight(scene: Scene, playerId: string, square: { x: number; y: number }): boolean {
+    return (this.sight(scene, playerId)[square.y]?.[square.x] ?? "0") !== "0";
+  }
+
+  vision(scene: Scene, playerId?: string): SceneVision {
+    const { revealed } = scene;
+    const explored = this.table.store.explored(scene.id);
+    return {
+      id: scene.id,
+      explored: merge(scene, (x, y) => revealed[y]?.[x] === "1" || explored[y]?.[x] === "1"),
+      sight: this.sight(scene, playerId),
+    };
+  }
+
+  /** Adds to the memory of the party what it sees now, in the scenes that players can open. */
+  remember(): void {
+    const { store } = this.table;
+    for (const scene of store.list("scene")) {
+      if (!scene.visible || !seesAlone(scene)) continue;
+      const [before, sight] = [store.explored(scene.id), this.sight(scene)];
+      const isNew = sight.some((row, y) =>
+        [...row].some((mark, x) => mark !== "0" && before[y]?.[x] !== "1"),
+      );
+      if (!isNew) continue;
+      store.explore(
+        scene.id,
+        merge(scene, (x, y) => before[y]?.[x] === "1" || sight[y]?.[x] !== "0"),
+      );
+    }
+  }
+
+  forget(scene: Scene, area: { x: number; y: number; width: number; height: number }): void {
+    const before = this.table.store.explored(scene.id);
+    const isInside = (x: number, y: number) =>
+      x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height;
+    if (before.length === 0) return;
+    this.table.store.explore(
+      scene.id,
+      merge(scene, (x, y) => before[y]?.[x] === "1" && !isInside(x, y)),
+    );
+  }
+
+  private viewer(token: Token): Viewer {
+    const { position, size } = token;
+    const sheet = this.table.trySheet(token);
+    const blind =
+      sheet !== undefined &&
+      (sheet.currentHp <= 0 ||
+        sheet.conditions.includes("blinded") ||
+        sheet.conditions.includes("unconscious"));
+    return { position, size, darkvision: sheet?.darkvision ?? 0, blind };
+  }
+
+  private lineOfSight(scene: Scene): LineOfSight {
+    const { id, walls, columns, rows } = scene;
+    const grid = `${columns}x${rows}`;
+    const known = this.lines.get(id);
+    if (known?.walls === walls && known.grid === grid) return known.see;
+    const see = createLineOfSight(scene);
+    this.lines.set(id, { walls, grid, see });
+    return see;
+  }
+}
+
+function merge(
+  { columns, rows }: Scene,
+  isMarked: (x: number, y: number) => boolean,
+): string[] {
+  return Array.from({ length: rows }, (_, y) =>
+    Array.from({ length: columns }, (_, x) => (isMarked(x, y) ? "1" : "0")).join(""),
+  );
+}

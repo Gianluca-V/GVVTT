@@ -12,13 +12,16 @@ import {
   deriveCharacter,
   deriveNpc,
   distanceBetween,
+  eraseWall,
   type FormulaRoll,
   heal,
+  joins,
   nextTurn,
   npcActionDamage,
   npcAttack,
   type NpcSheet,
   pathLength,
+  placeWall,
   prepareSpell,
   type Rng,
   type RollPart,
@@ -47,12 +50,14 @@ import {
   EDITABLE_SCHEMAS,
   type EditableKind,
   type EntityOf,
+  MAX_WALLS,
   type Scene,
   type Token,
 } from "./entities";
 import { TableError, toTableError } from "./errors";
 import type { Store, StoredRoll, Transaction } from "./store";
 import { buildView, isTokenVisible } from "./view";
+import { Watch } from "./vision";
 
 export type Actor = { role: "gm"; name: string } | { role: "player"; playerId: string };
 
@@ -82,6 +87,7 @@ const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
 
 /** Every change to a campaign goes through `execute`, whoever asks for it. */
 export class Table {
+  readonly watch = new Watch(this);
   private readonly rng: Rng;
   private readonly listeners = new Set<() => void>();
   private readonly sheets = new WeakMap<object, { content: Content; sheet: Sheet }>();
@@ -150,10 +156,20 @@ export class Table {
       const command = CommandSchema.parse(input);
       this.authorize(actor, command);
       const result = this.run(actor, command);
+      this.lookAround();
       this.notify();
       return result;
     } catch (error) {
       throw toTableError(error);
+    }
+  }
+
+  /** The change is already saved, so a failing memory must not look like a failed command. */
+  private lookAround(): void {
+    try {
+      this.watch.remember();
+    } catch (error) {
+      console.error("What the party sees cannot be remembered", error);
     }
   }
 
@@ -186,6 +202,7 @@ export class Table {
       case "entity.update":
         return command.kind === "character" && owns(command.id);
       case "token.move":
+      case "token.light":
         return this.ownsToken(playerId, command.tokenId);
       case "spell.cast":
         return owns(command.characterId);
@@ -252,8 +269,20 @@ export class Table {
         });
       case "token.move":
         return this.moveToken(actor, command);
+      case "token.light":
+        return this.lightToken(actor, command);
       case "fog.set":
         return this.setFog(actor, command);
+      case "wall.place":
+        return this.placeWalls(actor, command);
+      case "wall.erase":
+        return this.changeWalls(actor, command.sceneId, "erase wall", (walls) => {
+          const left = eraseWall(walls, command);
+          if (left.length === walls.length) throw new TableError("not-found", "There is no wall");
+          return left;
+        });
+      case "door.set":
+        return this.setDoor(actor, command);
       case "hp.adjust":
         return this.adjustHp(actor, command);
       case "combat.start":
@@ -531,6 +560,55 @@ export class Table {
     });
   }
 
+  private lightToken(actor: Actor, { tokenId, light }: CommandOf<"token.light">) {
+    const { light: _, ...token } = this.find("token", tokenId);
+    return this.change(actor, `${light ? "light" : "put out"} ${token.name}`, (tx) => {
+      tx.put("token", light ? { ...token, light } : token);
+      return { tokenId };
+    });
+  }
+
+  private placeWalls(actor: Actor, { sceneId, walls }: CommandOf<"wall.place">) {
+    const { columns, rows } = this.find("scene", sceneId);
+    for (const { x, y } of walls.flatMap(({ from, to }) => [from, to])) {
+      if (x > columns || y > rows) {
+        throw new TableError("invalid", `Corner ${x},${y} is outside scene "${sceneId}"`);
+      }
+    }
+    return this.changeWalls(actor, sceneId, "place walls", (before) => {
+      const after = walls.reduce(placeWall, before);
+      if (after.length > MAX_WALLS) {
+        throw new TableError("invalid", `A scene can have ${MAX_WALLS} walls at most`);
+      }
+      return after;
+    });
+  }
+
+  private setDoor(actor: Actor, { sceneId, from, to, open }: CommandOf<"door.set">) {
+    const label = open ? "open door" : "close door";
+    return this.changeWalls(actor, sceneId, label, (walls) => {
+      const door = walls.find((wall) => joins(wall, from, to));
+      if (!door?.door) throw new TableError("invalid", "There is no door there");
+      return walls.map((wall) =>
+        wall === door ? { ...wall, door: open ? "open" : "closed" } : wall,
+      );
+    });
+  }
+
+  private changeWalls(
+    actor: Actor,
+    sceneId: string,
+    label: string,
+    next: (walls: Scene["walls"]) => Scene["walls"],
+  ) {
+    const scene = this.find("scene", sceneId);
+    return this.change(actor, label, (tx) => {
+      // Scenes saved before walls existed have no list.
+      tx.put("scene", { ...scene, walls: next(scene.walls ?? []) });
+      return { sceneId };
+    });
+  }
+
   private assertInside(scene: Scene, { x, y }: { x: number; y: number }): void {
     if (x >= scene.columns || y >= scene.rows) {
       throw new TableError("invalid", `Square ${x},${y} is outside scene "${scene.id}"`);
@@ -547,10 +625,12 @@ export class Table {
       if (area.x >= end) return row;
       return row.slice(0, area.x) + mark.repeat(end - area.x) + row.slice(end);
     });
-    return this.change(actor, revealed ? "reveal area" : "cover area", (tx) => {
+    const result = this.change(actor, revealed ? "reveal area" : "cover area", (tx) => {
       tx.put("scene", { ...scene, revealed: rows });
       return { sceneId };
     });
+    if (!revealed) this.watch.forget(scene, area);
+    return result;
   }
 
   // Play
@@ -658,6 +738,16 @@ export class Table {
   /** The sheet behind a token, unless it is only a marker or its actor was deleted. */
   tokenSheet({ actor }: Token): Sheet | undefined {
     return actor && this.store.get(actor.kind, actor.id) ? this.sheet(actor) : undefined;
+  }
+
+  /** Like `tokenSheet`, for uses that go on without a sheet that cannot be computed. */
+  trySheet(token: Token): Sheet | undefined {
+    try {
+      return this.tokenSheet(token);
+    } catch (error) {
+      console.error("A sheet cannot be computed", error);
+      return undefined;
+    }
   }
 
   private findVisibleToken(actor: Actor, tokenId: string): Token {

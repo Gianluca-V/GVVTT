@@ -20,7 +20,9 @@ Start with get_campaign_overview. Before creating a kind for the first time, cal
 Changes appear at the table immediately, and undo_change reverts them.
 Create related content in one create_entities call, in dependency order: a scene and an NPC come
 before the token that places the NPC in the scene. Hidden tokens, "gmNotes" and journal entries
-with visibility "gm" are never shown to players. Text for players should be in the language of the
+with visibility "gm" are never shown to players. A scene with "fog" and "autoVision" shows each
+player only what their own tokens see: give it "walls", doors included, and use tokens with "light"
+for torches and braziers. Text for players should be in the language of the
 campaign.`;
 
 const Kind = z

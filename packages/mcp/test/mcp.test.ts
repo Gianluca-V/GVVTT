@@ -161,6 +161,32 @@ describe("campaign MCP server", () => {
     expect(schema.required).toEqual(expect.arrayContaining(["name", "ac", "maxHp"]));
   });
 
+  it("builds a scene with automatic vision", async () => {
+    const schema = await json("describe_kind", { kind: "scene" });
+    expect(schema.properties.walls.description).toContain("corners of the grid");
+    const walls = [{ from: { x: 0, y: 1 }, to: { x: 3, y: 1 }, door: "closed" }];
+    const created = await call("create_entities", {
+      entities: [
+        {
+          kind: "scene",
+          data: { id: "crypt", name: "Cripta", fog: true, autoVision: true, light: "dark", walls },
+        },
+        {
+          kind: "token",
+          data: {
+            sceneId: "crypt",
+            name: "Brasero",
+            position: { x: 2, y: 0 },
+            hidden: true,
+            light: { bright: 20, dim: 20 },
+          },
+        },
+      ],
+    });
+    expect(created.isError).toBeFalsy();
+    expect(table.store.get("scene", "crypt")).toMatchObject({ autoVision: true, walls });
+  });
+
   it("never exposes player keys", async () => {
     const { key } = table.execute(
       { role: "gm", name: "GM" },
