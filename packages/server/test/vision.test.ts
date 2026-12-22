@@ -162,6 +162,15 @@ describe("light of the tokens", () => {
     );
   });
 
+  it("tells players which of the tokens they see give off light", () => {
+    const { table, gm, ana } = createDungeon({ walls: [] });
+    table.execute(ana, { type: "token.light", tokenId: "t-aria", light: torch });
+    expect(table.view(ana).get("token:t-aria")).toMatchObject({ light: torch });
+    expect(table.view(ana).get("token:t-goblin")).not.toHaveProperty("light");
+    gm({ type: "token.light", tokenId: "t-goblin", light: torch });
+    expect(table.view(ana).get("token:t-goblin")).toMatchObject({ light: torch });
+  });
+
   it("does not let players light the torch of somebody they see", () => {
     const { table, ana } = createDungeon({ walls: [] });
     const command: Command = { type: "token.light", tokenId: "t-goblin", light: torch };

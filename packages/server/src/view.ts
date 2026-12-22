@@ -177,8 +177,8 @@ function occupiesAny(
 }
 
 function publicToken(table: Table, token: Token) {
-  const { id, sceneId, name, size, position, image, color, actor } = token;
-  const base = { id, sceneId, name, size, position, image, color };
+  const { id, sceneId, name, size, position, image, color, light, actor } = token;
+  const base = { id, sceneId, name, size, position, image, color, ...(light ? { light } : {}) };
   const sheet = table.trySheet(token);
   if (!actor || !sheet) return base;
 
