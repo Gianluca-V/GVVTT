@@ -48,6 +48,8 @@ export async function startLiveServer(
     response.end(healthy ? "ok" : "not found");
   });
   const sockets = new WebSocketServer({ server: http, path: "/live", maxPayload: MAX_MESSAGE });
+  // The HTTP server reports its errors below; without this, they would also stop the process.
+  sockets.on("error", () => {});
   const connections = new Set<Connection>();
 
   const authenticate = (key: string): Actor | undefined =>
@@ -123,9 +125,17 @@ class Connection {
       return;
     }
 
+    let view: ReadonlyMap<string, unknown>;
+    try {
+      view = this.table.view(actor);
+    } catch (error) {
+      // The client keeps what it had and catches up with the next change.
+      console.error("A view cannot be computed", error);
+      return;
+    }
     const next = new Map<string, string>();
     const set: Record<string, unknown> = {};
-    for (const [key, value] of this.table.view(actor)) {
+    for (const [key, value] of view) {
       const text = JSON.stringify(value);
       next.set(key, text);
       if (this.sent.get(key) !== text) set[key] = value;

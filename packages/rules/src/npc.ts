@@ -151,7 +151,8 @@ export function deriveNpc(npc: Npc): NpcSheet {
   if (npc.initiative !== undefined) shared.initiative.parts.push(...beyond(npc.initiative, "dex"));
 
   const base = (value: number): FlatPart => ({ source: { kind: "base" }, value });
-  const maxHp = fixed([base(npc.maxHp), ...fixedParts(effects, "max-hp", facts)]);
+  const rawMaxHp = fixed([base(npc.maxHp), ...fixedParts(effects, "max-hp", facts)]);
+  const maxHp = { ...rawMaxHp, total: Math.max(1, rawMaxHp.total) };
   const immobilized = npc.conditions.some((condition) => SPEED_ZERO.has(condition));
   const speed = npc.speed + sumOf(fixedParts(effects, "speed", facts).map((part) => part.value));
 

@@ -256,9 +256,11 @@ export function deriveCharacter(
   });
 
   const con = abilities.con.modifier;
-  const maxHp = character.maxHpOverride
+  const rawMaxHp = character.maxHpOverride
     ? fixed([{ source: { kind: "base" }, value: character.maxHpOverride }])
     : maximumHp(classes, con, fixedParts(effects, "max-hp", facts));
+
+  const maxHp = { ...rawMaxHp, total: Math.max(1, rawMaxHp.total) };
 
   const tooWeak = (body?.armor?.strength ?? 0) > abilities.str.score;
   const speed = isImmobilized(character.conditions)

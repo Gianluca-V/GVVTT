@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createContent, createSrdPack, SPANISH_NAMES } from "../src/index";
+import { createContent, createSrdPack, EffectSchema, SPANISH_NAMES } from "../src/index";
 
 describe("SRD content", () => {
   const content = createContent(createSrdPack(SPANISH_NAMES));
@@ -32,6 +32,24 @@ describe("SRD content", () => {
     });
     expect(custom.species.get("elf")).toMatchObject({ name: "Elfo de la mesa", speed: 40 });
     expect(custom.species.size).toBe(9);
+  });
+
+  it("accepts tokens only as whole terms of a bonus", () => {
+    const accepts = (bonus: string) =>
+      EffectSchema.safeParse({ target: "attack", bonus }).success;
+    expect(["@cha", "1 + @cha", "1d6 - @prof", " @level "].map(accepts)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(["1d@prof", "@profd6", "2@cha", "@cha 1", "@luck"].map(accepts)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("rejects malformed definitions", () => {

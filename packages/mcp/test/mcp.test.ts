@@ -38,6 +38,7 @@ describe("campaign MCP server", () => {
   it("describes every tool", async () => {
     const { tools } = await client.listTools();
     expect(tools.map(({ name }) => name).sort()).toEqual([
+      "assign_characters",
       "create_entities",
       "delete_entity",
       "describe_kind",

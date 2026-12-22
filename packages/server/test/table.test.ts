@@ -139,6 +139,8 @@ describe("permissions", () => {
       { type: "history.undo" },
       { type: "player.invite", name: "X" },
       { type: "player.new-key", playerId: "ana" },
+      { type: "player.update", playerId: "ana", patch: { characterIds: ["aria"] } },
+      { type: "player.remove", playerId: "beto" },
       { type: "fog.set", sceneId: "cave", area: { x: 0, y: 0, width: 1, height: 1 }, revealed: true },
       { type: "combat.start", sceneId: "cave", tokenIds: ["t-aria"] },
       { type: "combat.next", sceneId: "cave" },

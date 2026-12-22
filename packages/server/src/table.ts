@@ -15,6 +15,7 @@ import {
   type FormulaRoll,
   heal,
   nextTurn,
+  npcActionDamage,
   npcAttack,
   type NpcSheet,
   pathLength,
@@ -42,6 +43,7 @@ import {
 } from "./commands";
 import {
   type ActorRef,
+  CONTENT_KINDS,
   type EditableKind,
   type EntityOf,
   type Scene,
@@ -120,20 +122,11 @@ export class Table {
   }
 
   content(): Content {
-    const { store } = this;
-    const revision = store.contentRevision;
-    if (this.cachedContent?.revision === revision) return this.cachedContent.content;
-    const content = createContent(SRD_PACK, {
-      species: store.list("species"),
-      classes: store.list("class"),
-      subclasses: store.list("subclass"),
-      backgrounds: store.list("background"),
-      feats: store.list("feat"),
-      items: store.list("item"),
-      spells: store.list("spell"),
-    });
-    this.cachedContent = { revision, content };
-    return content;
+    const revision = this.store.contentRevision;
+    if (this.cachedContent?.revision !== revision) {
+      this.cachedContent = { revision, content: contentOf(this.store) };
+    }
+    return this.cachedContent.content;
   }
 
   characterSheet(id: string, activate: readonly string[] = []): CharacterSheet {
@@ -156,15 +149,30 @@ export class Table {
       const command = CommandSchema.parse(input);
       this.authorize(actor, command);
       const result = this.run(actor, command);
-      for (const listener of this.listeners) listener();
+      this.notify();
       return result;
     } catch (error) {
       throw toTableError(error);
     }
   }
 
+  /** The change is already saved, so a failing listener must not look like a failed command. */
+  private notify(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch (error) {
+        console.error("A table listener failed", error);
+      }
+    }
+  }
+
   private authorize(actor: Actor, command: ParsedCommand): void {
     if (actor.role === "gm") return;
+    // Tokens a player cannot see must look the same as tokens that do not exist.
+    if ("tokenId" in command && command.tokenId !== undefined) {
+      this.findVisibleToken(actor, command.tokenId);
+    }
     const allowed = this.isAllowed(actor.playerId, command);
     if (!allowed) throw new TableError("forbidden", `Players cannot run ${command.type} here`);
   }
@@ -181,9 +189,9 @@ export class Table {
       case "spell.cast":
         return owns(command.characterId);
       case "hp.adjust":
+        return command.actor.kind === "character" && owns(command.actor.id);
       case "roll.test":
       case "roll.healing":
-        return command.actor.kind === "character" && owns(command.actor.id);
       case "roll.attack":
       case "roll.damage":
         return (
@@ -233,6 +241,14 @@ export class Table {
       case "player.new-key":
         this.find("player", command.playerId);
         return { playerId: command.playerId, key: this.issueKey(command.playerId) };
+      case "player.update":
+        return this.updatePlayer(actor, command);
+      case "player.remove":
+        return this.change(actor, `remove player ${command.playerId}`, (tx) => {
+          this.find("player", command.playerId);
+          tx.delete("player", command.playerId);
+          return { playerId: command.playerId };
+        });
       case "token.move":
         return this.moveToken(actor, command);
       case "fog.set":
@@ -260,7 +276,7 @@ export class Table {
       case "roll.attack":
         return this.rollAttack(actor, command);
       case "roll.damage": {
-        this.findTarget(actor, command.targetTokenId);
+        if (command.targetTokenId) this.findVisibleToken(actor, command.targetTokenId);
         const { name, damage } = this.attackFor(command);
         const roll = rollDamage(damage, { critical: command.critical }, this.rng);
         return this.record(actor, command, { kind: "damage", name, damage: roll });
@@ -292,7 +308,7 @@ export class Table {
   ): { kind: EditableKind; id: string; changeId?: number; warnings: string[] }[] {
     const label =
       entities.length === 1 ? `create ${entities[0]?.kind}` : `create ${entities.length} entities`;
-    const { result, changeId } = this.transact(actor, label, (tx) =>
+    const { result, changeId, warnings } = this.transact(actor, label, (tx) =>
       entities.map(({ kind, data }) => {
         const id = data.id ?? this.freeId(tx, kind, String(data.name ?? data.title ?? kind));
         if (typeof id === "string" && this.idExists(tx, kind, id)) {
@@ -301,7 +317,7 @@ export class Table {
         const entity = tx.put(kind, { ...data, id });
         this.checkReferences(tx, kind, entity);
         if (actor.role === "player") {
-          assertKnownItems(entity as EntityOf<"character">, []);
+          this.assertKnownItems(entity as EntityOf<"character">, []);
           const player = this.find("player", actor.playerId);
           tx.put("player", { ...player, characterIds: [...player.characterIds, entity.id] });
         }
@@ -311,7 +327,7 @@ export class Table {
     return result.map((created) => ({
       ...created,
       ...(changeId === undefined ? {} : { changeId }),
-      warnings: this.warningsFor(created.kind, created.id),
+      warnings: warningsFor(warnings, created),
     }));
   }
 
@@ -320,17 +336,22 @@ export class Table {
     if (patch.id !== undefined && patch.id !== id) {
       throw new TableError("invalid", "The id of an entity cannot change");
     }
-    const changed = this.change(actor, `update ${kind} ${id}`, (tx) => {
-      const next: Record<string, unknown> = { ...this.find(kind, id), ...patch };
+    const previous = this.find(kind, id);
+    const { changeId, warnings } = this.transact(actor, `update ${kind} ${id}`, (tx) => {
+      const next: Record<string, unknown> = { ...previous, ...patch };
       for (const field of unset ?? []) delete next[field];
       const entity = tx.put(kind, { ...next, id });
-      this.checkReferences(tx, kind, entity);
+      this.checkReferences(tx, kind, entity, previous);
       if (actor.role === "player") {
-        assertKnownItems(entity as EntityOf<"character">, this.find("character", id).inventory);
+        this.assertKnownItems(entity as EntityOf<"character">, this.find("character", id).inventory);
       }
-      return { kind, id };
     });
-    return { ...changed, warnings: this.warningsFor(kind, id) };
+    return {
+      kind,
+      id,
+      ...(changeId === undefined ? {} : { changeId }),
+      warnings: warningsFor(warnings, { kind, id }),
+    };
   }
 
   private restoreEntity(actor: Actor, kind: EditableKind, id: string) {
@@ -343,7 +364,13 @@ export class Table {
     });
   }
 
-  private checkReferences(tx: Transaction, kind: EditableKind, entity: { id: string }): void {
+  /** Only new references are checked, so that something can be edited after a deletion. */
+  private checkReferences(
+    tx: Transaction,
+    kind: EditableKind,
+    entity: { id: string },
+    previous?: { id: string },
+  ): void {
     const require = (target: "scene" | "character" | "npc" | "class", id: string) => {
       const exists = tx.get(target, id) ?? (target === "class" && this.content().classes.get(id));
       if (!exists) throw new TableError("invalid", `${kind} refers to unknown ${target} "${id}"`);
@@ -351,15 +378,80 @@ export class Table {
     if (kind === "token") {
       const token = entity as Token;
       require("scene", token.sceneId);
-      if (token.actor) require(token.actor.kind, token.actor.id);
+      const before = previous as Token | undefined;
+      const sameActor =
+        token.actor?.kind === before?.actor?.kind && token.actor?.id === before?.actor?.id;
+      if (token.actor && !sameActor) require(token.actor.kind, token.actor.id);
       this.assertInside(tx.get("scene", token.sceneId) as Scene, token.position);
     }
     if (kind === "combat") require("scene", entity.id);
     if (kind === "subclass") require("class", (entity as EntityOf<"subclass">).classId);
   }
 
-  private warningsFor(kind: EditableKind, id: string): string[] {
-    return kind === "character" ? this.characterSheet(id).missingContent : [];
+  /**
+   * Computes every sheet that the change affects before saving it. Something that cannot be
+   * computed is rejected instead of breaking the table later. Returns the missing content.
+   */
+  private checkSheets(tx: Transaction): Map<string, string[]> {
+    const kinds = new Set([...tx.pending.values()].map(({ kind }) => kind));
+    const contentChanged = [...kinds].some((kind) => CONTENT_KINDS.has(kind));
+    const content = contentChanged ? contentOf(tx) : this.content();
+    const affected = <K extends "character" | "npc">(kind: K) =>
+      contentChanged && kind === "character"
+        ? tx.list(kind)
+        : [...tx.pending.values()].flatMap((entry) => {
+            const entity = entry.kind === kind ? tx.get(kind, entry.id) : undefined;
+            return entity ? [entity] : [];
+          });
+
+    const missing = new Map<string, string[]>();
+    for (const character of affected("character")) {
+      const activate = character.features
+        .filter(({ toggle }) => toggle)
+        .map(({ id }) => id);
+      try {
+        missing.set(
+          character.id,
+          deriveCharacter(character, content, { activate }).missingContent,
+        );
+      } catch (error) {
+        // A sheet that was already broken must not block unrelated edits.
+        if (!tx.pending.has(`character:${character.id}`) && this.isBroken(character.id)) continue;
+        throw cannotCompute("character", character.id, error);
+      }
+    }
+    for (const npc of affected("npc")) {
+      try {
+        deriveNpc(npc);
+      } catch (error) {
+        throw cannotCompute("npc", npc.id, error);
+      }
+    }
+    return missing;
+  }
+
+  private isBroken(characterId: string): boolean {
+    try {
+      this.characterSheet(characterId);
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * Players may only carry SRD items and those they already have. Otherwise, guessing the id of
+   * a custom item would reveal it.
+   */
+  private assertKnownItems(
+    character: EntityOf<"character">,
+    previous: EntityOf<"character">["inventory"],
+  ): void {
+    const owned = new Set(previous.map(({ itemId }) => itemId));
+    for (const { itemId } of character.inventory) {
+      const isPublic = SRD_ITEM_IDS.has(itemId) && !this.store.get("item", itemId);
+      if (!isPublic && !owned.has(itemId)) throw notFound("item", itemId);
+    }
   }
 
   private idExists(tx: Transaction, kind: EditableKind, id: string): boolean {
@@ -389,6 +481,25 @@ export class Table {
       return { playerId: player.id };
     });
     return { playerId, key: this.issueKey(playerId) };
+  }
+
+  private updatePlayer(actor: Actor, { playerId, patch }: CommandOf<"player.update">) {
+    const player = this.find("player", playerId);
+    for (const id of patch.characterIds ?? []) {
+      if (!this.store.get("character", id)) {
+        throw new TableError("invalid", `There is no character "${id}"`);
+      }
+    }
+    return this.change(actor, `update player ${playerId}`, (tx) => {
+      const { id, name, characterIds } = tx.put("player", {
+        ...player,
+        ...(patch.name === undefined ? {} : { name: patch.name }),
+        ...(patch.characterIds === undefined
+          ? {}
+          : { characterIds: [...new Set(patch.characterIds)] }),
+      });
+      return { id, name, characterIds };
+    });
   }
 
   private issueKey(playerId: string): string {
@@ -487,9 +598,11 @@ export class Table {
   }
 
   private rollAttack(actor: Actor, command: CommandOf<"roll.attack">) {
-    const target = this.findTarget(actor, command.targetTokenId);
+    const target = command.targetTokenId
+      ? this.findVisibleToken(actor, command.targetTokenId)
+      : undefined;
     const { attack, name } = this.attackFor(command);
-    if (!attack) throw new TableError("invalid", "That spell does not use an attack roll");
+    if (!attack) throw new TableError("invalid", "That does not use an attack roll");
     const token = this.rollToken(command);
     const together = token && target && token.sceneId === target.sceneId;
     const distance = together ? distanceBetween(token, target) : undefined;
@@ -497,7 +610,7 @@ export class Table {
       attack,
       {
         distance,
-        targetConditions: target?.actor ? this.sheet(target.actor).conditions : [],
+        targetConditions: (target && this.tokenSheet(target)?.conditions) ?? [],
         enemyAdjacent: token ? this.hasAdjacentEnemy(actor, token) : false,
       },
       command.options ?? {},
@@ -518,7 +631,9 @@ export class Table {
       if (other.actor.kind === token.actor.kind || distanceBetween(token, other) > 5) return false;
       // Players must not learn about hidden enemies from their own disadvantage.
       if (!this.canSee(actor, other)) return false;
-      const { conditions, currentHp } = this.sheet(other.actor);
+      const sheet = this.tokenSheet(other);
+      if (!sheet) return false;
+      const { conditions, currentHp } = sheet;
       return (
         currentHp > 0 && !conditions.includes("incapacitated") && !conditions.includes("blinded")
       );
@@ -529,8 +644,12 @@ export class Table {
     return actor.role === "gm" || isTokenVisible(this, actor.playerId, token);
   }
 
-  private findTarget(actor: Actor, tokenId: string | undefined): Token | undefined {
-    if (tokenId === undefined) return undefined;
+  /** The sheet behind a token, unless it is only a marker or its actor was deleted. */
+  tokenSheet({ actor }: Token): Sheet | undefined {
+    return actor && this.store.get(actor.kind, actor.id) ? this.sheet(actor) : undefined;
+  }
+
+  private findVisibleToken(actor: Actor, tokenId: string): Token {
     const token = this.store.get("token", tokenId);
     if (!token || !this.canSee(actor, token)) throw notFound("token", tokenId);
     return token;
@@ -571,8 +690,14 @@ export class Table {
       if (command.actor.kind !== "npc") {
         throw new TableError("invalid", "Only NPCs attack with actions");
       }
-      const attack = npcAttack(this.npcSheet(command.actor.id), spec.actionId);
-      return { name: attack.name, damage: attack.damage, attack };
+      const sheet = this.npcSheet(command.actor.id);
+      const damage = npcActionDamage(sheet, spec.actionId);
+      const action = sheet.actions.find(({ id }) => id === spec.actionId);
+      return {
+        name: action?.name ?? spec.actionId,
+        damage,
+        ...(action?.attack ? { attack: npcAttack(sheet, spec.actionId) } : {}),
+      };
     }
     const sheet = this.characterRollSheet(command);
     if (spec.kind === "spell") {
@@ -684,7 +809,13 @@ export class Table {
   }
 
   private transact<T>(actor: Actor, label: string, run: (tx: Transaction) => T) {
-    return this.store.transact(this.nameOf(actor), label, run);
+    let warnings: ReadonlyMap<string, string[]> = new Map();
+    const outcome = this.store.transact(this.nameOf(actor), label, (tx) => {
+      const result = run(tx);
+      warnings = this.checkSheets(tx);
+      return result;
+    });
+    return { ...outcome, warnings };
   }
 
   private change<T extends object>(
@@ -697,18 +828,29 @@ export class Table {
   }
 }
 
-/**
- * Players may only carry SRD items and those they already have. Otherwise, guessing the id of a
- * custom item would reveal it.
- */
-function assertKnownItems(
-  character: EntityOf<"character">,
-  previous: EntityOf<"character">["inventory"],
-): void {
-  const owned = new Set(previous.map(({ itemId }) => itemId));
-  for (const { itemId } of character.inventory) {
-    if (!SRD_ITEM_IDS.has(itemId) && !owned.has(itemId)) throw notFound("item", itemId);
-  }
+function warningsFor(
+  missing: ReadonlyMap<string, string[]>,
+  { kind, id }: { kind: EditableKind; id: string },
+): string[] {
+  return kind === "character" ? (missing.get(id) ?? []) : [];
+}
+
+/** SRD content plus the custom content of the campaign. */
+function contentOf(source: Pick<Transaction, "list">): Content {
+  return createContent(SRD_PACK, {
+    species: source.list("species"),
+    classes: source.list("class"),
+    subclasses: source.list("subclass"),
+    backgrounds: source.list("background"),
+    feats: source.list("feat"),
+    items: source.list("item"),
+    spells: source.list("spell"),
+  });
+}
+
+function cannotCompute(kind: ActorRef["kind"], id: string, error: unknown): TableError {
+  const reason = error instanceof Error ? error.message : String(error);
+  return new TableError("invalid", `The sheet of ${kind} "${id}" cannot be computed: ${reason}`);
 }
 
 function notFound(kind: string, id: string): TableError {

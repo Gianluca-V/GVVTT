@@ -211,6 +211,19 @@ export function createCampaignMcpServer(table: Table): McpServer {
   );
 
   server.registerTool(
+    "assign_characters",
+    {
+      description:
+        "Sets every character that a player controls, replacing the previous list. The ids of " +
+        "the players are in get_campaign_overview.",
+      inputSchema: z.object({ playerId: Id, characterIds: z.array(Id).max(50) }),
+      annotations: reversible,
+    },
+    async ({ playerId, characterIds }) =>
+      execute({ type: "player.update", playerId, patch: { characterIds } }),
+  );
+
+  server.registerTool(
     "list_trash",
     {
       description: "Lists deleted entities, the most recent first.",

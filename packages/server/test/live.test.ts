@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { type LiveServer, startLiveServer } from "../src/index";
 import { createEncounter } from "./helpers";
@@ -150,6 +150,28 @@ describe("live server", () => {
       error: { code: "invalid" },
     });
     expect(await ana.run({ type: "roll.formula", formula: "1d20" })).toMatchObject({ ok: true });
+  });
+
+  it("survives a view that fails and reports a port in use", async () => {
+    const silence = vi.spyOn(console, "error").mockImplementation(() => {});
+    const gm = connect();
+    await gm.join("gm-key");
+    const view = context.table.view.bind(context.table);
+    context.table.view = () => {
+      throw new Error("broken view");
+    };
+    expect(await gm.run({ type: "roll.formula", formula: "1d20" })).toMatchObject({ ok: true });
+    const late = connect();
+    await late.send({ type: "hello", key: "gm-key" });
+    await late.until(() => late.received.length > 0);
+    context.table.view = view;
+    await gm.run({ type: "roll.formula", formula: "1d20" });
+    await late.until(() => late.state.has("npc:goblin"));
+    silence.mockRestore();
+
+    await expect(
+      startLiveServer(context.table, { gmKey: "x", port: server.port }),
+    ).rejects.toThrow("EADDRINUSE");
   });
 
   it("rejects wrong keys and commands before joining", async () => {

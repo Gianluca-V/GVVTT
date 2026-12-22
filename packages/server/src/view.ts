@@ -14,15 +14,33 @@ export function buildView(table: Table, actor: Actor): View {
   return actor.role === "gm" ? gmView(table) : playerView(table, actor.playerId);
 }
 
+/** Takes the place of a sheet that cannot be computed. */
+const UNAVAILABLE = { unavailable: true };
+
+/** One broken entity must not leave everybody without a view. */
+function attempt<T>(compute: () => T): T | undefined {
+  try {
+    return compute();
+  } catch (error) {
+    console.error("A sheet cannot be computed", error);
+    return undefined;
+  }
+}
+
 function gmView(table: Table): View {
   const view: View = new Map();
   for (const kind of KINDS) {
     for (const entity of table.store.list(kind)) view.set(`${kind}:${entity.id}`, entity);
   }
   for (const { id } of table.store.list("character")) {
-    view.set(`sheet:character:${id}`, table.characterSheet(id));
+    view.set(
+      `sheet:character:${id}`,
+      attempt(() => table.characterSheet(id)) ?? UNAVAILABLE,
+    );
   }
-  for (const { id } of table.store.list("npc")) view.set(`sheet:npc:${id}`, table.npcSheet(id));
+  for (const { id } of table.store.list("npc")) {
+    view.set(`sheet:npc:${id}`, attempt(() => table.npcSheet(id)) ?? UNAVAILABLE);
+  }
   for (const roll of table.rolls()) {
     view.set(`roll:${roll.id}`, { id: roll.id, at: roll.at, ...(roll.data as RollRecord) });
   }
@@ -50,7 +68,10 @@ function playerView(table: Table, playerId: string): View {
     const { id, name, species, classes, portrait, appearance } = character;
     if (table.isOwner(playerId, id)) {
       view.set(`character:${id}`, character);
-      view.set(`sheet:character:${id}`, table.characterSheet(id));
+      view.set(
+        `sheet:character:${id}`,
+        attempt(() => table.characterSheet(id)) ?? UNAVAILABLE,
+      );
       for (const { itemId } of character.inventory) carried.add(itemId);
     } else {
       view.set(`character:${id}`, { id, name, species, classes, portrait, appearance });
@@ -122,9 +143,10 @@ function isRevealed(scene: Scene, { position, size }: Token): boolean {
 function publicToken(table: Table, token: Token) {
   const { id, sceneId, name, size, position, image, color, actor } = token;
   const base = { id, sceneId, name, size, position, image, color };
-  if (!actor || !table.store.get(actor.kind, actor.id)) return base;
+  const sheet = attempt(() => table.tokenSheet(token));
+  if (!actor || !sheet) return base;
 
-  const { currentHp, maxHp, conditions } = table.sheet(actor);
+  const { currentHp, maxHp, conditions } = sheet;
   const health =
     currentHp <= 0 ? "down" : currentHp * 2 <= maxHp.total ? "bloodied" : "healthy";
   return {
@@ -164,9 +186,12 @@ function publicRoll(
     actorName: record.actorName,
     ...(target === undefined ? {} : { targetName: target }),
   };
-  if (record.actor?.kind !== "npc") return { ...base, result: record.result };
-
   if (record.tokenId !== undefined && !visible.has(record.tokenId)) return undefined;
+  // The GM rolls with what only the GM knows, such as hidden enemies nearby or a hidden target.
+  const complete =
+    record.actor === undefined ||
+    (record.playerId !== undefined && record.actor.kind === "character");
+  if (complete) return { ...base, result: record.result };
   return { ...base, kind: record.result.kind, total: totalOf(record.result) };
 }
 

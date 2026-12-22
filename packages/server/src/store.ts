@@ -56,6 +56,15 @@ const SCHEMA = `
   ) STRICT;
 `;
 
+/** Adds to the history which changes are in effect. */
+const HISTORY_STATE = `
+  ALTER TABLE history ADD COLUMN undone INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE history ADD COLUMN effective INTEGER NOT NULL DEFAULT 0;
+  UPDATE history SET effective = id;
+  CREATE INDEX history_effective ON history (undone, effective) WHERE undoes IS NULL;
+  PRAGMA user_version = 1;
+`;
+
 /** Pending edits. Nothing is visible outside until the transaction ends without errors. */
 export class Transaction {
   readonly pending = new Map<string, { kind: Kind; id: string; data: string | null }>();
@@ -66,6 +75,15 @@ export class Transaction {
     const pending = this.pending.get(keyOf(kind, id));
     if (pending) return pending.data === null ? undefined : JSON.parse(pending.data);
     return this.store.get(kind, id);
+  }
+
+  list<K extends Kind>(kind: K): EntityOf<K>[] {
+    const pending = [...this.pending.values()].filter((entry) => entry.kind === kind);
+    const changed = new Set(pending.map(({ id }) => id));
+    return [
+      ...this.store.list(kind).filter(({ id }) => !changed.has(id)),
+      ...pending.flatMap(({ data }) => (data === null ? [] : [JSON.parse(data) as EntityOf<K>])),
+    ];
   }
 
   put<K extends Kind>(kind: K, entity: unknown): EntityOf<K> {
@@ -99,10 +117,46 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.db.exec(SCHEMA);
+    this.migrate();
     const rows = this.db
       .prepare("SELECT kind, id, data FROM entities WHERE deleted_at IS NULL")
       .all() as { kind: Kind; id: string; data: string }[];
     for (const { kind, id, data } of rows) this.remember(kind, id, data);
+  }
+
+  private migrate(): void {
+    const { user_version } = this.db.prepare("PRAGMA user_version").get() as {
+      user_version: number;
+    };
+    if (user_version >= 1) return;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.exec(HISTORY_STATE);
+      const undos = this.db
+        .prepare("SELECT id, undoes FROM history WHERE undoes IS NOT NULL ORDER BY id")
+        .all() as { id: number; undoes: number }[];
+      for (const { id, undoes } of undos) this.markUndone(undoes, id);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  /**
+   * Undoing an undo puts the original change back in effect, so the state alternates along the
+   * chain. A change that is back in effect counts as recent as the undo that revived it.
+   */
+  private markUndone(target: number, by: number): void {
+    const parent = this.db.prepare("SELECT undoes FROM history WHERE id = ?");
+    const undo = this.db.prepare("UPDATE history SET undone = 1 WHERE id = ?");
+    const revive = this.db.prepare("UPDATE history SET undone = 0, effective = ? WHERE id = ?");
+    let current: number | null = target;
+    for (let undone = true; current !== null; undone = !undone) {
+      if (undone) undo.run(current);
+      else revive.run(by, current);
+      current = (parent.get(current) as { undoes: number | null }).undoes;
+    }
   }
 
   close(): void {
@@ -187,15 +241,14 @@ export class Store {
 
   history(limit: number, filter: "all" | "undoable" = "all", id?: number): HistoryEntry[] {
     const conditions = [
-      ...(id === undefined ? [] : ["h.id = :id"]),
-      ...(filter === "undoable" ? ["h.undoes IS NULL", "u.id IS NULL"] : []),
+      ...(id === undefined ? [] : ["id = :id"]),
+      ...(filter === "undoable" ? ["undoes IS NULL", "undone = 0"] : []),
     ];
     const rows = this.db
       .prepare(
-        `SELECT h.id, h.at, h.author, h.label, h.undoes, h.changes, u.id AS undone_by
-         FROM history h LEFT JOIN history u ON u.undoes = h.id
+        `SELECT id, at, author, label, undoes, undone, changes FROM history
          ${conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""}
-         ORDER BY h.id DESC LIMIT :limit`,
+         ORDER BY ${filter === "undoable" ? "effective" : "id"} DESC LIMIT :limit`,
       )
       .all({ limit, ...(id === undefined ? {} : { id }) }) as {
       id: number;
@@ -203,12 +256,12 @@ export class Store {
       author: string;
       label: string;
       undoes: number | null;
+      undone: number;
       changes: string;
-      undone_by: number | null;
     }[];
-    return rows.map(({ undone_by, changes, ...row }) => ({
+    return rows.map(({ undone, changes, ...row }) => ({
       ...row,
-      undone: undone_by !== null,
+      undone: undone === 1,
       changes: JSON.parse(changes),
     }));
   }
@@ -279,6 +332,8 @@ export class Store {
         .prepare("INSERT INTO history (at, author, label, undoes, changes) VALUES (?, ?, ?, ?, ?)")
         .run(at, author, label, undoes, JSON.stringify(changes));
       changeId = Number(lastInsertRowid);
+      this.db.prepare("UPDATE history SET effective = id WHERE id = ?").run(changeId);
+      if (undoes !== null) this.markUndone(undoes, changeId);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");

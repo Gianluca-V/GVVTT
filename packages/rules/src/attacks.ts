@@ -244,6 +244,20 @@ export function npcAttack(sheet: NpcSheet, actionId: string): Attack {
   };
 }
 
+/** Damage of an NPC action, whether it uses an attack roll or a saving throw. */
+export function npcActionDamage(sheet: NpcSheet, actionId: string): DamageComponent[] {
+  const action = sheet.actions.find((candidate) => candidate.id === actionId);
+  if (!action) throw new RuleError("action-not-found", actionId);
+  if (action.attack) return npcAttack(sheet, actionId).damage;
+  const source: Source = { kind: "custom", name: action.name };
+  return (action.save?.damage ?? []).map(({ formula, type }) => ({
+    source,
+    formula,
+    type,
+    parts: [],
+  }));
+}
+
 export interface PreparedSpell {
   spell: Spell;
   slotLevel: number;

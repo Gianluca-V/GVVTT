@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Store, Table } from "../src/index";
 import { GM } from "./helpers";
@@ -31,6 +32,38 @@ describe("persistence", () => {
     expect([...reopened.view(GM).keys()].some((entry) => entry.startsWith("roll:"))).toBe(true);
     reopened.execute(GM, { type: "history.undo" });
     second.close();
+  });
+
+  it("opens a campaign saved before the history kept its state", () => {
+    const file = join(folder, "old.sqlite");
+    const old = new DatabaseSync(file);
+    const entity = (title: string) =>
+      JSON.stringify({ id: "a", title, content: "", visibility: "gm", order: 0 });
+    old.exec(`CREATE TABLE history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, author TEXT NOT NULL,
+      label TEXT NOT NULL, undoes INTEGER REFERENCES history (id), changes TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE entities (
+      kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, deleted_at TEXT,
+      PRIMARY KEY (kind, id)
+    ) STRICT;`);
+    const add = old.prepare(
+      "INSERT INTO history (at, author, label, undoes, changes) VALUES ('', 'GM', '', ?, ?)",
+    );
+    const change = (before: string | null, after: string | null) =>
+      JSON.stringify([{ kind: "journal", id: "a", before, after }]);
+    add.run(null, change(null, entity("1")));
+    add.run(null, change(entity("1"), entity("2")));
+    add.run(2, change(entity("2"), entity("1")));
+    add.run(3, change(entity("1"), entity("2")));
+    old.prepare("INSERT INTO entities (kind, id, data) VALUES ('journal', 'a', ?)").run(entity("2"));
+    old.close();
+
+    const store = new Store(file);
+    expect(store.history(4).map(({ undone }) => undone)).toEqual([false, true, false, false]);
+    store.undo("GM");
+    expect(store.get("journal", "a")?.title).toBe("1");
+    store.close();
   });
 
   it("replaces a key and never stores it in clear", () => {

@@ -17,14 +17,15 @@ export const FormulaSchema = z
   .refine(isFormula, "Expected a dice formula such as 2d6 + 3");
 
 const TOKENS = "str|dex|con|int|wis|cha|prof|halfProf|level|classLevel";
-const TOKEN = new RegExp(`@(?:${TOKENS})\\b`, "g");
+// A token is a whole term: "1 + @cha" is valid, but "1d@prof" is not a dice formula.
+const TOKEN = new RegExp(`(^|[+-])\\s*@(?:${TOKENS})\\s*(?=$|[+-])`, "g");
 
 /** A formula that may also use @str...@cha, @prof, @halfProf, @level and @classLevel. */
 export const BonusFormulaSchema = z
   .string()
   .max(100)
   .refine(
-    (text) => isFormula(text.replace(TOKEN, "1")),
+    (text) => isFormula(text.trim().replace(TOKEN, (_term, operator: string) => `${operator}1`)),
     "Expected a formula such as 1d6, 2 or 1 + @cha",
   );
 

@@ -85,6 +85,16 @@ export const CommandSchema = z.discriminatedUnion("type", [
 
   z.strictObject({ type: z.literal("player.invite"), name: z.string().min(1).max(120) }),
   z.strictObject({ type: z.literal("player.new-key"), playerId: IdSchema }),
+  z.strictObject({
+    type: z.literal("player.update"),
+    playerId: IdSchema,
+    patch: z.strictObject({
+      name: z.string().min(1).max(120).optional(),
+      /** Every character this player controls. */
+      characterIds: z.array(IdSchema).max(50).optional(),
+    }),
+  }),
+  z.strictObject({ type: z.literal("player.remove"), playerId: IdSchema }),
 
   z.strictObject({
     type: z.literal("token.move"),
