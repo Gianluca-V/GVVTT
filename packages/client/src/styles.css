@@ -1408,6 +1408,7 @@ button.box-main:hover,
   font-weight: 600;
   font-size: 0.875rem;
   line-height: 1.1;
+  hyphens: auto;
 }
 
 .box-value {
@@ -1794,7 +1795,7 @@ button.box-main:hover,
 .inventory li {
   display: grid;
   grid-template-columns: 3.25rem minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: start;
   gap: 0 0.625rem;
   padding: 0.25rem 0;
   border-bottom: 1px solid var(--rule);
@@ -1805,6 +1806,7 @@ button.box-main:hover,
 }
 
 .inventory-name {
+  align-self: center;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -2114,6 +2116,12 @@ button.row-name:hover {
 .finder-results small {
   color: var(--ink-soft);
   font-weight: 500;
+}
+
+.sheet > .known {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--rule);
 }
 
 .known {
