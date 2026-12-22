@@ -445,4 +445,24 @@ describe("play", () => {
     expect(codeOf(() => cast("magic-missile"))).toBe("no-spell-slots");
     expect(codeOf(() => cast("fire-bolt"))).toBe("no-error");
   });
+
+  it("spends pact slots only at their own level", () => {
+    const { gm, store } = createTable();
+    const classes = [{ classId: "warlock", level: 5 }];
+    const spells = [{ spellId: "magic-missile" }];
+    gm({ type: "entity.create", kind: "character", data: { id: "w", name: "W", classes, spells } });
+    const cast = (slotLevel?: number) =>
+      gm({
+        type: "spell.cast",
+        characterId: "w",
+        spellId: "magic-missile",
+        pact: true,
+        ...(slotLevel === undefined ? {} : { slotLevel }),
+      });
+    expect(codeOf(() => cast(1))).toBe("invalid");
+    expect(store.get("character", "w")?.pactSlotsSpent).toBe(0);
+    expect(cast()).toMatchObject({ slotLevel: 3, projectiles: 5 });
+    expect(cast(3)).toMatchObject({ slotLevel: 3 });
+    expect(codeOf(() => cast())).toBe("no-spell-slots");
+  });
 });

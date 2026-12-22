@@ -723,7 +723,11 @@ export class Table {
   private castSpell(actor: Actor, command: CommandOf<"spell.cast">) {
     const character = this.find("character", command.characterId);
     const sheet = this.characterSheet(command.characterId);
-    const slotLevel = command.pact ? sheet.pactMagic?.level : command.slotLevel;
+    const pactLevel = sheet.pactMagic?.level;
+    if (command.pact && command.slotLevel !== undefined && command.slotLevel !== pactLevel) {
+      throw new TableError("invalid", `Pact slots are level ${pactLevel ?? "none"}`);
+    }
+    const slotLevel = command.pact ? pactLevel : command.slotLevel;
     const prepared = prepareSpell(sheet, command.spellId, slotOption(slotLevel));
 
     if (prepared.slotLevel > 0 && !command.free) {
