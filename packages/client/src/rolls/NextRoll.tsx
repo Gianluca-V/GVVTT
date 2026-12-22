@@ -51,7 +51,7 @@ export function NextRoll() {
           {t.options.secret}
         </button>
       ) : null}
-      <p className="next-target">
+      <p className={target ? "next-target" : "next-target next-target-none"}>
         {t.options.target}: <strong>{target?.name ?? t.options.noTarget}</strong>
         {target ? (
           <IconButton label={t.options.clearTarget} onClick={() => aim(undefined)}>

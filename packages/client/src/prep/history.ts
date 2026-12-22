@@ -18,7 +18,7 @@ export function describeChange(item: HistoryItem, entries: Entries): string {
   const named = nameOf(entries, words[0] ?? "", id);
   switch (verb) {
     case "create":
-      return words[1] === "entities" ? t.history.createMany(words[0] ?? "") : t.history.create(kind);
+      return words[1] === "entities" ? t.history.createMany(words[0] ?? "") : t.history.create(kind, id);
     case "update":
       return words[0] === "campaign"
         ? t.history.update(kind, "").trim()

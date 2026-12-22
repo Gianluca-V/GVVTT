@@ -5,7 +5,7 @@ import { Breakdown } from "../ui/Box";
 import { type ExplainedRoll, explainRoll } from "./explain";
 
 /** Players only receive the total of what the GM rolls for creatures. */
-export function summarize(roll: SeenRoll): Pick<ExplainedRoll, "title" | "total" | "mark"> {
+export function summarize(roll: SeenRoll): Pick<ExplainedRoll, "title" | "total" | "mark" | "warning"> {
   if (roll.result) return explainRoll(roll.result);
   const titles = {
     test: t.rolls.free,
@@ -20,7 +20,7 @@ export function summarize(roll: SeenRoll): Pick<ExplainedRoll, "title" | "total"
 export function RollEntry({ roll }: { roll: SeenRoll }) {
   const [open, setOpen] = useState(false);
   const explained = roll.result ? explainRoll(roll.result) : undefined;
-  const { title, total, mark } = summarize(roll);
+  const { title, total, mark, warning } = summarize(roll);
   const content = (
     <>
       <span className="roll-text">
@@ -31,6 +31,7 @@ export function RollEntry({ roll }: { roll: SeenRoll }) {
         <span>
           {title}
           {mark ? <b> · {t.rolls[mark]}</b> : null}
+          {warning ? <b> · {warning}</b> : null}
           {roll.secret ? <em> · {t.rolls.secret}</em> : null}
         </span>
       </span>

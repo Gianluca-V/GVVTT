@@ -433,6 +433,7 @@ input[type="color"] {
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
@@ -940,6 +941,10 @@ button.turn:hover {
   font-size: 0.9375rem;
 }
 
+.selected .button {
+  white-space: nowrap;
+}
+
 .selected-actions,
 .stepper {
   display: flex;
@@ -1004,9 +1009,15 @@ button.turn:hover {
   animation: write 520ms var(--ease);
 }
 
-.slip-mark {
+.slip-mark,
+.slip-warning {
   font-weight: 700;
   font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.slip-warning {
+  color: var(--red-text);
 }
 
 @keyframes write {
@@ -2041,7 +2052,7 @@ button.row-name:hover {
   font-weight: 600;
 }
 
-@media (max-width: 62rem) {
+@media (min-width: 48.01rem) and (max-width: 62rem) {
   .screen {
     grid-template-columns: minmax(0, 1fr) 21rem;
   }
@@ -2096,6 +2107,38 @@ button.row-name:hover {
 
   .icon-button {
     width: 2.5rem;
+  }
+
+  .hp-form {
+    grid-template-columns: minmax(3.5rem, 1fr) repeat(3, auto);
+  }
+
+  .next-roll {
+    grid-template-columns: minmax(0, 1fr) 6.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .next-roll .modes {
+    grid-column: 1;
+  }
+
+  .next-bonus {
+    gap: 0.25rem;
+    font-size: 0.875rem;
+  }
+
+  .next-roll .mode-secret {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .next-target {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .next-target-none {
+    display: none;
   }
 
   .tools {

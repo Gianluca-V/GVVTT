@@ -111,7 +111,8 @@ describe("rolls", () => {
       });
     expect(attack(20, true).mark).toBe("critical");
     expect(attack(1, false).mark).toBe("miss");
-    expect(attack(5, false).notes).toEqual(["Distancia: 30 pies", "Fuera de alcance"]);
+    expect(attack(5, false).notes).toEqual(["Distancia: 30 pies"]);
+    expect(attack(5, false).warning).toBe("Fuera de alcance");
     expect([3, 0, -2].map(signed)).toEqual(["+3", "+0", "−2"]);
   });
 });
@@ -142,6 +143,9 @@ describe("tokens", () => {
     const [seen] = tokensOf(player, "cave");
     expect(seen).toMatchObject({ health: "bloodied", actor: { kind: "character", id: "aria" } });
     expect(seen?.hp).toBeUndefined();
+    // The owner has the sheet, so the exact numbers are not a secret.
+    const [own] = tokensOf(new Map([...player, ["sheet:character:aria", sheet]]), "cave");
+    expect(own?.hp).toEqual({ current: 3, max: 10 });
   });
 });
 

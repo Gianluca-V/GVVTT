@@ -16,6 +16,7 @@ import {
   Abilities,
   AttackCard,
   Conditions,
+  damageFacts,
   damageText,
   HitPoints,
   Section,
@@ -162,6 +163,7 @@ function WeaponCard({
         attack.range
           ? t.sheet.range(attack.range.normal, attack.range.long)
           : t.sheet.reach(attack.reach),
+        ...damageFacts(attack.damage),
         ...(attack.mastery ? [t.masteries[attack.mastery]] : []),
         ...(equipped && !equipped.trained ? [t.sheet.untrained] : []),
       ]}

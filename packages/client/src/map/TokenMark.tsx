@@ -69,8 +69,7 @@ export function TokenMark({ token, moving }: { token: SeenToken; moving: boolean
 
 function initials(name: string): string {
   const words = name.trim().split(/\s+/);
-  const letters = words.length > 1 ? words.slice(0, 2).map(([first]) => first) : [name.slice(0, 2)];
-  return letters.join("");
+  return words.length > 1 ? `${words[0]?.[0]}${words.at(-1)?.[0]}` : name.slice(0, 2);
 }
 
 /** Dark or light, whichever reads better on the color of the token. */

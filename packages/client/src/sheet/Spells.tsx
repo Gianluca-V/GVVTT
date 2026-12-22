@@ -12,7 +12,7 @@ import { explainParts, explainStat } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { Box } from "../ui/Box";
 import { Button, SelectField } from "../ui/controls";
-import { damageText, Section, Tally, useActorPatch } from "./parts";
+import { damageFacts, damageText, Section, Tally, useActorPatch } from "./parts";
 
 export function Spells({
   actor,
@@ -131,6 +131,7 @@ function SpellCard({
           prepared?.save
             ? t.sheet.dc(prepared.save.dc.total, t.abilities[prepared.save.ability])
             : "",
+          ...damageFacts(prepared?.damage ?? []),
           prepared && prepared.projectiles > 1 ? `×${prepared.projectiles}` : "",
         ]
           .filter(Boolean)

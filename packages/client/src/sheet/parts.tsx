@@ -335,13 +335,21 @@ export function Tally({
   );
 }
 
+/** The type of the damage, when there is only one. */
+export function damageFacts(damage: readonly DamageComponent[]): string[] {
+  const [only] = damage;
+  return only && damage.length === 1 ? [t.damageTypes[only.type]] : [];
+}
+
+/** The dice of the damage, with their types only when they are different. */
 export function damageText(damage: readonly DamageComponent[]): string {
   return damage
     .map(({ formula, parts, type }) => {
       const flat = parts.reduce((sum, { value }) => sum + value, 0);
       const sign = flat < 0 ? "−" : "+";
       const amount = [formula, flat ? String(Math.abs(flat)) : ""].filter(Boolean);
-      return `${amount.join(` ${sign} `) || "0"} ${t.damageTypes[type]}`;
+      const text = amount.join(` ${sign} `) || "0";
+      return damage.length > 1 ? `${text} ${t.damageTypes[type]}` : text;
     })
     .join(" + ");
 }

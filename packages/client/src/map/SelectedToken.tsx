@@ -1,4 +1,3 @@
-import { distanceBetween } from "@gvvtt/rules";
 import { ChevronDown, ChevronUp, Crosshair, Eye, EyeOff, NotebookPen, Pencil } from "lucide-react";
 import { t } from "../i18n";
 import { useTable } from "../table/session";
@@ -23,12 +22,7 @@ export function SelectedToken() {
     <section className="selected paper" aria-label={name}>
       <div className="selected-who">
         <strong>{name}</strong>
-        <span>
-          {hp ? `${hp.current}/${hp.max}` : health ? t.map.health[health] : null}
-          {target && !isTarget
-            ? ` · ${t.feet(distanceBetween(selected, target))} → ${target.name}`
-            : null}
-        </span>
+        <span>{hp ? `${hp.current}/${hp.max}` : health ? t.map.health[health] : null}</span>
       </div>
       <div className="selected-actions">
         {controls(actor) ? (

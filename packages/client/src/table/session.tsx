@@ -202,7 +202,11 @@ export function TableProvider({
     openScene: setSceneId,
     tokens,
     selected,
-    select: setSelectedId,
+    select: (id) => {
+      setSelectedId(id);
+      const chosen = tokens.find((token) => token.id === id)?.actor;
+      if (chosen && controls(chosen)) setOpenActor(chosen);
+    },
     target,
     aim: setTargetId,
     controls,

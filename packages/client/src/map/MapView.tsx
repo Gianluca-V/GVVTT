@@ -51,7 +51,6 @@ export function MapView() {
 function SceneMap({ scene }: { scene: SeenScene }) {
   const { isGm, tokens, selected, select, target, aim, controls, run, center } = useTable();
   const viewport = useRef<HTMLDivElement>(null);
-  const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, zoom: 1 });
   const [tool, setTool] = useState<Tool>("move");
   const gesture = useRef<Gesture>(undefined);
   const pointers = useRef(new Map<number, Point>());
@@ -60,19 +59,31 @@ function SceneMap({ scene }: { scene: SeenScene }) {
   const [area, setArea] = useState<{ area: Area; revealed: boolean }>();
 
   const { columns, rows } = scene;
-  const fitScene = () => {
-    const box = viewport.current?.getBoundingClientRect();
-    if (box) setCamera(fit({ columns, rows }, box));
-  };
+  // The whole scene stays in view until somebody chooses another one.
+  const [camera, setCamera] = useState<Camera>();
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  const view = camera ?? fit(scene, box);
+  const changeView = (change: (view: Camera) => Camera) =>
+    setCamera((current) => change(current ?? view));
+
   useLayoutEffect(() => {
-    const box = viewport.current?.getBoundingClientRect();
-    if (box) setCamera(fit({ columns, rows }, box));
-  }, [columns, rows]);
+    const element = viewport.current;
+    if (!element) return;
+    const measure = () => {
+      const { width, height } = element.getBoundingClientRect();
+      setBox({ width, height });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const middle = { x: box.width / 2, y: box.height / 2 };
 
   useEffect(() => {
-    const box = viewport.current?.getBoundingClientRect();
-    if (box) center.current = squareAt(camera, { x: box.width / 2, y: box.height / 2 });
-  }, [camera, center]);
+    center.current = squareAt(view, middle);
+  });
 
   useEffect(() => {
     const element = viewport.current;
@@ -82,17 +93,14 @@ function SceneMap({ scene }: { scene: SeenScene }) {
       event.preventDefault();
       const point = pointIn(element, event);
       const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : 1;
-      setCamera((current) => zoomAt(current, point, Math.exp(-event.deltaY * lines * 0.0015)));
+      changeView((current) => zoomAt(current, point, Math.exp(-event.deltaY * lines * 0.0015)));
     };
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
-  }, []);
+  });
 
-  const zoomFromCenter = (factor: number) => {
-    const box = viewport.current?.getBoundingClientRect();
-    if (!box) return;
-    setCamera((current) => zoomAt(current, { x: box.width / 2, y: box.height / 2 }, factor));
-  };
+  const zoomFromCenter = (factor: number) =>
+    changeView((current) => zoomAt(current, middle, factor));
 
   const clampFor = (token: SeenToken, { x, y }: Point): Position => {
     const side = squaresOf(token.size);
@@ -119,7 +127,7 @@ function SceneMap({ scene }: { scene: SeenScene }) {
     pointers.current.set(event.pointerId, point);
     if (pointers.current.size > 1) return cancelGesture();
 
-    const square = squareAt(camera, point);
+    const square = squareAt(view, point);
     const id = (event.target as Element).closest<HTMLElement>("[data-token]")?.dataset.token;
     const token = tokens.find((candidate) => candidate.id === id);
     if (event.button === 1 || (tool === "move" && !token)) {
@@ -149,10 +157,10 @@ function SceneMap({ scene }: { scene: SeenScene }) {
       const other = [...pointers.current].find(([id]) => id !== event.pointerId)?.[1];
       if (!other) return;
       const spread = (a: Point) => Math.max(1, Math.hypot(a.x - other.x, a.y - other.y));
-      const middle = { x: (point.x + other.x) / 2, y: (point.y + other.y) / 2 };
-      setCamera((current) =>
+      const between = { x: (point.x + other.x) / 2, y: (point.y + other.y) / 2 };
+      changeView((current) =>
         moveBy(
-          zoomAt(current, middle, spread(point) / spread(before)),
+          zoomAt(current, between, spread(point) / spread(before)),
           (point.x - before.x) / 2,
           (point.y - before.y) / 2,
         ),
@@ -161,13 +169,13 @@ function SceneMap({ scene }: { scene: SeenScene }) {
     }
 
     const current = gesture.current;
-    const square = squareAt(camera, point);
+    const square = squareAt(view, point);
     switch (current?.kind) {
       case "pan": {
         const { last } = current;
         if (!current.moved && Math.hypot(point.x - last.x, point.y - last.y) < SHAKE) return;
         gesture.current = { kind: "pan", last: point, moved: true };
-        setCamera((view) => moveBy(view, point.x - last.x, point.y - last.y));
+        changeView((current) => moveBy(current, point.x - last.x, point.y - last.y));
         return;
       }
       case "token": {
@@ -176,7 +184,7 @@ function SceneMap({ scene }: { scene: SeenScene }) {
         if (!current.moved && distance < SHAKE) return;
         current.moved = true;
         if (!controls(token.actor)) return;
-        const from = squareAt(camera, grabbed);
+        const from = squareAt(view, grabbed);
         const { x, y } = token.position;
         setDrag({
           token,
@@ -248,7 +256,7 @@ function SceneMap({ scene }: { scene: SeenScene }) {
         const to = clampFor(selected, { x: position.x + x, y: position.y + y });
         if (to.x !== position.x || to.y !== position.y) void moveToken(selected, to);
       } else {
-        setCamera((current) => moveBy(current, -x * SQUARE, -y * SQUARE));
+        changeView((current) => moveBy(current, -x * SQUARE, -y * SQUARE));
       }
     } else if (event.key === "Escape") {
       cancelGesture();
@@ -318,8 +326,8 @@ function SceneMap({ scene }: { scene: SeenScene }) {
           style={{
             width,
             height,
-            transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`,
-            ["--unzoom" as string]: 1 / camera.zoom,
+            transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
+            ["--unzoom" as string]: 1 / view.zoom,
           }}
         >
           {scene.map2d ? (
@@ -369,7 +377,7 @@ function SceneMap({ scene }: { scene: SeenScene }) {
         <IconButton label={t.tools.zoomOut} onClick={() => zoomFromCenter(1 / 1.3)}>
           <Minus aria-hidden />
         </IconButton>
-        <IconButton label={t.tools.fit} onClick={fitScene}>
+        <IconButton label={t.tools.fit} onClick={() => setCamera(undefined)}>
           <Maximize aria-hidden />
         </IconButton>
       </div>

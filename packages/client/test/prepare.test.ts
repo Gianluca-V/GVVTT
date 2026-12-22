@@ -55,7 +55,7 @@ describe("preparing a session on a real table", () => {
   });
 
   it("describes each change in Spanish", () => {
-    expect(latest()).toBe("Creó NPC");
+    expect(latest()).toBe("Creó NPC Trasgo");
     gm({ type: "entity.update", kind: "npc", id: "goblin", patch: { ac: 16 } });
     expect(latest()).toBe("Editó NPC Trasgo");
     gm({ type: "hp.adjust", actor: { kind: "npc", id: "goblin" }, damage: 1 });

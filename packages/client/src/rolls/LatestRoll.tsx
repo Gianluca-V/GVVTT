@@ -30,7 +30,7 @@ export function LatestRoll() {
 }
 
 function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
-  const { title, total, mark } = summarize(roll);
+  const { title, total, mark, warning } = summarize(roll);
   return (
     <div className={`slip paper ${mark ? `slip-${mark}` : ""}`}>
       <p className="slip-who">
@@ -40,6 +40,7 @@ function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
       <p className="slip-title">{title}</p>
       <p className="slip-total">{total}</p>
       {mark ? <p className="slip-mark">{t.rolls[mark]}</p> : null}
+      {warning ? <p className="slip-warning">{warning}</p> : null}
       <IconButton label={t.close} onClick={onClose}>
         <X aria-hidden />
       </IconButton>

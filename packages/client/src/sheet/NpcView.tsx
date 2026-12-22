@@ -8,6 +8,7 @@ import {
   Abilities,
   AttackCard,
   Conditions,
+  damageFacts,
   damageText,
   HitPoints,
   Section,
@@ -40,6 +41,7 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
         <Section title={t.sheet.actions}>
           {sheet.actions.map((action) => {
             const { id, name, description, kind, attack, save } = action;
+            const damage = attack || save ? npcActionDamage(sheet, id) : [];
             const spec = { kind: "action", actionId: id } as const;
             return (
               <AttackCard
@@ -55,8 +57,9 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
                       ]
                     : []),
                   ...(save ? [t.sheet.dc(save.dc, t.abilities[save.ability])] : []),
+                  ...damageFacts(damage),
                 ]}
-                damage={attack || save ? damageText(npcActionDamage(sheet, id)) : ""}
+                damage={damageText(damage)}
                 {...(attack
                   ? {
                       toHit: explainStat(npcAttack(sheet, id).toHit),

@@ -187,7 +187,7 @@ export const es = {
     emptyGm: "Creá la primera en la pestaña Preparar.",
     hidden: "oculto",
     target: "objetivo",
-    health: { healthy: "ileso", bloodied: "maltrecho", down: "caído" },
+    health: { healthy: "en buen estado", bloodied: "maltrecho", down: "caído" },
     elevation: (feet: number) => (feet > 0 ? `↑${feet}` : `↓${-feet}`),
     help: "Flechas para mover el token elegido. Mayús y clic para marcar un objetivo.",
   },
@@ -548,7 +548,7 @@ export const es = {
     player: "jugador",
   } as Record<string, string>,
   history: {
-    create: (kind: string) => `Creó ${kind}`,
+    create: (kind: string, name: string) => `Creó ${kind} ${name}`.trim(),
     createMany: (count: string) => `Creó ${count} elementos`,
     update: (kind: string, id: string) => `Editó ${kind} ${id}`,
     delete: (kind: string, id: string) => `Borró ${kind} ${id}`,

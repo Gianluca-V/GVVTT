@@ -36,7 +36,7 @@ export interface SeenToken {
   actor?: ActorRef;
   conditions: Condition[];
   health?: Health;
-  /** Only the GM receives exact numbers. */
+  /** Only for the GM and the owner. */
   hp?: { current: number; max: number };
 }
 
@@ -112,8 +112,8 @@ export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
         conditions: token.conditions ?? [],
         ...(actor ? { actor } : {}),
       };
-      // The view of the GM links the token to its sheet instead of repeating these facts.
-      const sheet = token.actor ? sheetOf(entries, token.actor) : undefined;
+      // The GM and the owner have the sheet, so they see exact numbers.
+      const sheet = actor ? sheetOf(entries, actor) : undefined;
       if (!isUsable(sheet)) return base;
       const [current, max] = [sheet.currentHp, sheet.maxHp.total];
       const health = current <= 0 ? "down" : current * 2 <= max ? "bloodied" : "healthy";

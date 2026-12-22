@@ -14,6 +14,8 @@ export interface ExplainedRoll {
   total: number;
   lines: RollLine[];
   notes: string[];
+  /** Something that the GM has to decide about, such as an attack out of range. */
+  warning?: string;
   mark?: "critical" | "miss";
 }
 
@@ -119,9 +121,9 @@ export function explainRoll(result: RollResult): ExplainedRoll {
         notes: [
           ...(attack.criticalOnHit && !attack.critical ? [t.rolls.criticalOnHit] : []),
           ...(distance === undefined ? [] : [t.rolls.distance(distance)]),
-          ...(attack.warnings.length ? [t.rolls.outOfRange] : []),
           ...base.notes,
         ],
+        ...(attack.warnings.length ? { warning: t.rolls.outOfRange } : {}),
         ...(attack.critical ? { mark: "critical" as const } : {}),
         ...(attack.automaticMiss ? { mark: "miss" as const } : {}),
       };
