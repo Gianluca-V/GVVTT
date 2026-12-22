@@ -15,6 +15,7 @@ import {
   StretchSchema,
   WallSchema,
 } from "./entities";
+import { LOG_CATEGORIES } from "./log";
 
 const EditableKindSchema = z.enum(EDITABLE_KINDS);
 const DataSchema = z.record(z.string(), z.unknown());
@@ -147,6 +148,33 @@ export const CommandSchema = z.discriminatedUnion("type", [
     damage: amount.optional(),
     healing: amount.optional(),
     temporary: amount.optional(),
+  }),
+  z.strictObject({
+    type: z.literal("condition.set"),
+    actor: ActorRefSchema,
+    add: z.array(ConditionSchema).default([]),
+    remove: z.array(ConditionSchema).default([]),
+    /** States that are not in the manual. */
+    addStatuses: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+    removeStatuses: z.array(z.string()).default([]),
+    exhaustion: z.int().min(0).max(6).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("legendary.spend"),
+    npcId: IdSchema,
+    actionId: IdSchema.optional(),
+  }),
+  z.strictObject({ type: z.literal("legendary.resist"), npcId: IdSchema }),
+  z.strictObject({
+    type: z.literal("log.query"),
+    categories: z.array(z.enum(LOG_CATEGORIES)).optional(),
+    by: z.enum(["gm", "players"]).optional(),
+    /** What a player did, and what happened to their characters. */
+    playerId: IdSchema.optional(),
+    text: z.string().max(200).optional(),
+    /** From where to go on: the `next` of the previous page. */
+    cursor: z.string().max(100).optional(),
+    limit: z.int().min(1).max(100).default(50),
   }),
 
   z.strictObject({

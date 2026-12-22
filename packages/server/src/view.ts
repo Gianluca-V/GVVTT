@@ -1,4 +1,11 @@
-import { squaresOf } from "@gvvtt/rules";
+import {
+  type CharacterSheet,
+  type NpcSheet,
+  publicItem,
+  shownFacts,
+  squaresOf,
+  type TokenFact,
+} from "@gvvtt/rules";
 import type { EntityOf, Token } from "./entities";
 import { KINDS } from "./entities";
 import type { StoredRoll } from "./store";
@@ -88,10 +95,11 @@ function playerView(table: Table, playerId: string): View {
   for (const character of store.list("character")) {
     const { id, name, species, classes, portrait, appearance } = character;
     if (table.isOwner(playerId, id)) {
-      view.set(`character:${id}`, character);
+      const { gmNotes: _, ...own } = character;
+      view.set(`character:${id}`, own);
       view.set(
         `sheet:character:${id}`,
-        attempt(() => table.characterSheet(id)) ?? UNAVAILABLE,
+        attempt(() => publicSheet(table.characterSheet(id))) ?? UNAVAILABLE,
       );
       for (const { itemId } of character.inventory) carried.add(itemId);
     } else {
@@ -101,10 +109,12 @@ function playerView(table: Table, playerId: string): View {
 
   // Custom options for creating characters are public; items stay secret until someone has them.
   for (const kind of ["species", "class", "subclass", "background", "feat", "spell"] as const) {
-    for (const entity of store.list(kind)) view.set(`${kind}:${entity.id}`, entity);
+    for (const { gmNotes: _, ...entity } of store.list(kind)) {
+      view.set(`${kind}:${entity.id}`, entity);
+    }
   }
   for (const item of store.list("item")) {
-    if (carried.has(item.id)) view.set(`item:${item.id}`, item);
+    if (carried.has(item.id)) view.set(`item:${item.id}`, publicItem(item));
   }
 
   for (const scene of store.list("scene")) {
@@ -131,7 +141,7 @@ function playerView(table: Table, playerId: string): View {
   for (const token of store.list("token")) {
     if (!isTokenVisible(table, playerId, token)) continue;
     visibleTokens.set(token.id, token);
-    view.set(`token:${token.id}`, publicToken(table, token));
+    view.set(`token:${token.id}`, publicToken(table, playerId, token));
   }
 
   for (const combat of store.list("combat")) {
@@ -177,19 +187,90 @@ function occupiesAny(
   return false;
 }
 
-function publicToken(table: Table, token: Token) {
-  const { id, sceneId, name, size, position, image, color, light, actor } = token;
-  const base = { id, sceneId, name, size, position, image, color, ...(light ? { light } : {}) };
+/** The weapons of a sheet carry the whole item. */
+function publicSheet(sheet: CharacterSheet) {
+  return {
+    ...sheet,
+    weapons: sheet.weapons.map((weapon) => ({ ...weapon, item: publicItem(weapon.item) })),
+  };
+}
+
+/** What players find out about a token by looking at it, as far as the GM shows it. */
+export interface TokenDetails {
+  description?: string;
+  type?: string;
+  hitPoints?: { current: number; max: number; temporary: number };
+  armorClass?: number;
+  speed?: string;
+  abilities?: Record<string, number>;
+  defenses?: Pick<
+    EntityOf<"npc">,
+    "resistances" | "immunities" | "vulnerabilities" | "conditionImmunities"
+  >;
+  traits?: { name: string; description: string }[];
+  actions?: { name: string; description: string }[];
+}
+
+const texts = (list: readonly { name: string; description: string }[]) =>
+  list.map(({ name, description }) => ({ name, description }));
+
+function detailsOf(table: Table, token: Token, shows: ReadonlySet<TokenFact>): TokenDetails {
+  const { actor } = token;
+  const npc = actor?.kind === "npc" ? table.store.get("npc", actor.id) : undefined;
+  const details: TokenDetails = {};
+  const description = token.description || npc?.description;
+  if (shows.has("description") && description) details.description = description;
+  const sheet = table.trySheet(token);
+  if (!sheet) return details;
+
+  if (shows.has("hit-points")) {
+    const { currentHp: current, maxHp, temporaryHp: temporary } = sheet;
+    details.hitPoints = { current, max: maxHp.total, temporary };
+  }
+  if (shows.has("armor-class")) details.armorClass = sheet.ac.total;
+  if (shows.has("speed")) {
+    details.speed = [`${sheet.speed}`, npc?.movement].filter(Boolean).join(", ");
+  }
+  if (shows.has("abilities")) {
+    details.abilities = Object.fromEntries(
+      Object.entries(sheet.abilities).map(([ability, { score }]) => [ability, score]),
+    );
+  }
+  if (!npc) return details;
+  if (shows.has("type") && npc.creatureType) details.type = npc.creatureType;
+  if (shows.has("defenses")) {
+    const { resistances, immunities, vulnerabilities, conditionImmunities } = npc;
+    details.defenses = { resistances, immunities, vulnerabilities, conditionImmunities };
+  }
+  if (shows.has("traits")) details.traits = texts((sheet as NpcSheet).traits);
+  if (shows.has("actions")) details.actions = texts((sheet as NpcSheet).actions);
+  return details;
+}
+
+function publicToken(table: Table, playerId: string, token: Token) {
+  const { id, sceneId, name, size, position, image, emblem, color, light, actor } = token;
+  const shows = new Set(shownFacts(token, table.store.get("campaign", "main")));
+  // Nobody hides from players the state of their own characters.
+  if (table.ownsToken(playerId, id)) shows.add("conditions").add("health");
+  const details = detailsOf(table, token, shows);
+  const base = {
+    ...{ id, sceneId, name, size, position, image, color },
+    ...(emblem ? { emblem } : {}),
+    ...(light ? { light } : {}),
+    ...(Object.keys(details).length > 0 ? { details } : {}),
+  };
   const sheet = table.trySheet(token);
   if (!actor || !sheet) return base;
 
   const { currentHp, maxHp, conditions } = sheet;
   const health =
     currentHp <= 0 ? "down" : currentHp * 2 <= maxHp.total ? "bloodied" : "healthy";
+  const statuses = table.store.get(actor.kind, actor.id)?.statuses ?? [];
   return {
     ...base,
-    conditions,
-    health,
+    ...(shows.has("conditions") ? { conditions } : {}),
+    ...(shows.has("conditions") && statuses.length > 0 ? { statuses } : {}),
+    ...(shows.has("health") ? { health } : {}),
     // The id of an NPC can give away who it is, so only characters are linked.
     ...(actor.kind === "character" ? { characterId: actor.id } : {}),
   };

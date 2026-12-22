@@ -16,6 +16,7 @@ import {
   type FormulaRoll,
   heal,
   joins,
+  legendaryOf,
   nextTurn,
   npcActionDamage,
   npcAttack,
@@ -31,9 +32,11 @@ import {
   rollHealing,
   rollTest,
   type Sheet,
+  shownFacts,
   sortInitiative,
   SPANISH_SRD,
   tidyWalls,
+  type TokenFact,
   type TestRoll,
   unarmedAttack,
   weaponAttack,
@@ -56,7 +59,7 @@ import {
   type Token,
 } from "./entities";
 import { TableError, toTableError } from "./errors";
-import type { Store, StoredRoll, Transaction } from "./store";
+import type { Author, Store, StoredRoll, Transaction } from "./store";
 import { buildView, isTokenVisible } from "./view";
 import { Watch } from "./vision";
 
@@ -158,6 +161,8 @@ export class Table {
     try {
       const command = CommandSchema.parse(input);
       this.authorize(actor, command);
+      // Reading changes nothing, so nobody needs a new view.
+      if (command.type === "log.query") return this.readLog(command);
       const result = this.run(actor, command);
       this.tryToRemember(() => this.watch.remember());
       this.notify();
@@ -165,6 +170,11 @@ export class Table {
     } catch (error) {
       throw toTableError(error);
     }
+  }
+
+  private readLog({ type: _, ...filter }: CommandOf<"log.query">) {
+    const player = filter.playerId ? this.store.get("player", filter.playerId) : undefined;
+    return this.store.log({ ...filter, characterIds: player?.characterIds ?? [] });
   }
 
   /** The change is already saved, so a failing memory must not look like a failed command. */
@@ -201,15 +211,21 @@ export class Table {
     const owns = (characterId: string) => this.isOwner(playerId, characterId);
     switch (command.type) {
       case "entity.create":
-        return command.kind === "character";
+        return command.kind === "character" && !("gmNotes" in command.data);
       case "entity.update":
-        return command.kind === "character" && owns(command.id);
+        return (
+          command.kind === "character" &&
+          owns(command.id) &&
+          !("gmNotes" in command.patch) &&
+          !command.unset?.includes("gmNotes")
+        );
       case "token.move":
       case "token.light":
         return this.ownsToken(playerId, command.tokenId);
       case "spell.cast":
         return owns(command.characterId);
       case "hp.adjust":
+      case "condition.set":
         return command.actor.kind === "character" && owns(command.actor.id);
       case "roll.test":
       case "roll.healing":
@@ -236,7 +252,10 @@ export class Table {
     return ref?.kind === "character" && this.isOwner(playerId, ref.id);
   }
 
-  private run(actor: Actor, command: ParsedCommand): unknown {
+  private run(
+    actor: Actor,
+    command: Exclude<ParsedCommand, { type: "log.query" }>,
+  ): unknown {
     switch (command.type) {
       case "entity.create":
         return this.createEntities(actor, [command])[0];
@@ -256,7 +275,7 @@ export class Table {
       case "entity.restore":
         return this.restoreEntity(actor, command.kind, command.id);
       case "history.undo":
-        return this.store.undo(this.nameOf(actor), command.changeId);
+        return this.store.undo(this.authorOf(actor), command.changeId);
       case "player.invite":
         return this.invitePlayer(actor, command.name);
       case "player.new-key":
@@ -293,7 +312,24 @@ export class Table {
       case "combat.next":
         return this.change(actor, "next turn", (tx) => {
           const combat = this.find("combat", command.sceneId);
-          return tx.put("combat", { ...combat, ...nextTurn(combat, combat.entries.length) });
+          const next = { ...combat, ...nextTurn(combat, combat.entries.length), acted: [] };
+          const acting = next.entries[next.turn]?.tokenId;
+          if (acting !== undefined) this.recoverLegendary(tx, [acting]);
+          return tx.put("combat", next);
+        });
+      case "condition.set":
+        return this.setConditions(actor, command);
+      case "legendary.spend":
+        return this.spendLegendary(actor, command);
+      case "legendary.resist":
+        return this.change(actor, `legendary resistance of ${command.npcId}`, (tx) => {
+          const npc = this.find("npc", command.npcId);
+          const { resistances = 0, resistancesSpent = 0 } = legendaryOf(npc) ?? {};
+          if (resistancesSpent >= resistances) {
+            throw new TableError("invalid", "There are no legendary resistances left");
+          }
+          tx.put("npc", { ...npc, resistancesSpent: resistancesSpent + 1 });
+          return { left: resistances - resistancesSpent - 1 };
         });
       case "combat.end":
         return this.change(actor, "end combat", (tx) => {
@@ -660,6 +696,72 @@ export class Table {
     });
   }
 
+  private setConditions(actor: Actor, command: CommandOf<"condition.set">) {
+    const { kind, id } = command.actor;
+    return this.change(actor, `change conditions of ${id}`, (tx) => {
+      const entity = this.find(kind, id);
+      const change = <T extends string>(
+        before: readonly T[],
+        add: readonly T[],
+        remove: readonly string[],
+      ) => [...new Set([...before.filter((one) => !remove.includes(one)), ...add])];
+      const { conditions, statuses, exhaustion } = tx.put(kind, {
+        ...entity,
+        conditions: change(entity.conditions, command.add, command.remove),
+        statuses: change(entity.statuses ?? [], command.addStatuses, command.removeStatuses),
+        exhaustion: command.exhaustion ?? entity.exhaustion,
+      }) as Pick<EntityOf<"character">, "conditions" | "statuses" | "exhaustion">;
+      return { conditions, statuses, exhaustion };
+    });
+  }
+
+  /** One at a time, at the end of the turn of another creature. */
+  private spendLegendary(actor: Actor, { npcId, actionId }: CommandOf<"legendary.spend">) {
+    const npc = this.find("npc", npcId);
+    const action = npc.actions.find(({ id }) => id === actionId);
+    if (actionId !== undefined && action?.kind !== "legendary") {
+      throw new TableError("invalid", `"${actionId}" is not a legendary action`);
+    }
+    const { uses = 0, spent = 0 } = legendaryOf(npc) ?? {};
+    const cost = action?.cost ?? 1;
+    if (spent + cost > uses) {
+      throw new TableError("invalid", "There are not enough legendary uses left");
+    }
+    const isIts = (tokenId: string | undefined) => {
+      const ref = tokenId === undefined ? undefined : this.store.get("token", tokenId)?.actor;
+      return ref?.kind === "npc" && ref.id === npcId;
+    };
+    const combats = this.store.list("combat").filter(({ entries }) =>
+      entries.some(({ tokenId }) => isIts(tokenId)),
+    );
+    for (const { turn, entries, acted } of combats) {
+      if (isIts(entries[turn]?.tokenId)) {
+        throw new TableError("invalid", "Legendary actions are not for its own turn");
+      }
+      if (acted?.some(isIts)) {
+        throw new TableError("invalid", "It already used a legendary action in this turn");
+      }
+    }
+    const label = `legendary action of ${npcId}${action ? `: ${action.name}` : ""}`;
+    return this.change(actor, label, (tx) => {
+      tx.put("npc", { ...npc, legendarySpent: spent + cost });
+      for (const combat of combats) {
+        const its = combat.entries.map(({ tokenId }) => tokenId).filter(isIts);
+        tx.put("combat", { ...combat, acted: [...(combat.acted ?? []), ...its] });
+      }
+      return { left: uses - spent - cost };
+    });
+  }
+
+  /** The uses of legendary actions come back at the start of the turn of their creature. */
+  private recoverLegendary(tx: Transaction, tokenIds: readonly string[]): void {
+    for (const tokenId of tokenIds) {
+      const ref = this.store.get("token", tokenId)?.actor;
+      const npc = ref?.kind === "npc" ? tx.get("npc", ref.id) : undefined;
+      if (npc?.legendarySpent) tx.put("npc", { ...npc, legendarySpent: 0 });
+    }
+  }
+
   private startCombat(actor: Actor, { sceneId, tokenIds }: CommandOf<"combat.start">) {
     this.find("scene", sceneId);
     const rolled = [...new Set(tokenIds)].map((tokenId) => {
@@ -684,9 +786,10 @@ export class Table {
       tokenId: id,
       ...rest,
     }));
-    const combat = this.change(actor, "start combat", (tx) =>
-      tx.put("combat", { id: sceneId, entries }),
-    );
+    const combat = this.change(actor, "start combat", (tx) => {
+      this.recoverLegendary(tx, tokenIds);
+      return tx.put("combat", { id: sceneId, entries });
+    });
     for (const { token, result } of rolled) {
       this.log({
         ...(token.actor ? { actor: token.actor } : {}),
@@ -712,7 +815,10 @@ export class Table {
       attack,
       {
         distance,
-        targetConditions: (target && this.tokenSheet(target)?.conditions) ?? [],
+        // Players must not learn from their roll about conditions that the GM does not show.
+        targetConditions:
+          (target && this.knows(actor, target, "conditions") && this.tokenSheet(target)?.conditions) ||
+          [],
         enemyAdjacent: token ? this.hasAdjacentEnemy(actor, token) : false,
       },
       command.options ?? {},
@@ -735,11 +841,22 @@ export class Table {
       if (!this.canSee(actor, other)) return false;
       const sheet = this.tokenSheet(other);
       if (!sheet) return false;
-      const { conditions, currentHp } = sheet;
+      const { currentHp } = sheet;
+      const conditions = this.knows(actor, other, "conditions") ? sheet.conditions : [];
       return (
-        currentHp > 0 && !conditions.includes("incapacitated") && !conditions.includes("blinded")
+        (currentHp > 0 || !this.knows(actor, other, "health")) &&
+        !conditions.includes("incapacitated") && !conditions.includes("blinded")
       );
     });
+  }
+
+  /** True when this person sees that part of the details of a token. */
+  private knows(actor: Actor, token: Token, fact: TokenFact): boolean {
+    return (
+      actor.role === "gm" ||
+      this.ownsToken(actor.playerId, token.id) ||
+      shownFacts(token, this.store.get("campaign", "main")).includes(fact)
+    );
   }
 
   private canSee(actor: Actor, token: Token): boolean {
@@ -857,6 +974,10 @@ export class Table {
         }
         return {};
       });
+    } else {
+      const { id, name } = character;
+      const label = `cast ${prepared.spell.name}`;
+      this.store.note(this.authorOf(actor), label, { kind: "character", id, name });
     }
     return {
       name: prepared.spell.name,
@@ -927,6 +1048,11 @@ export class Table {
     return sheet;
   }
 
+  private authorOf(actor: Actor): Author {
+    const name = this.nameOf(actor);
+    return actor.role === "gm" ? { name } : { name, playerId: actor.playerId };
+  }
+
   nameOf(actor: Actor): string {
     if (actor.role === "gm") return actor.name;
     return this.store.get("player", actor.playerId)?.name ?? actor.playerId;
@@ -934,7 +1060,7 @@ export class Table {
 
   private transact<T>(actor: Actor, label: string, run: (tx: Transaction) => T) {
     let warnings: ReadonlyMap<string, string[]> = new Map();
-    const outcome = this.store.transact(this.nameOf(actor), label, (tx) => {
+    const outcome = this.store.transact(this.authorOf(actor), label, (tx) => {
       const result = run(tx);
       warnings = this.checkSheets(tx);
       return result;
