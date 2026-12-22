@@ -1,3 +1,4 @@
+import { SPANISH_BESTIARY } from "@gvvtt/rules/bestiary";
 import { Store, Table } from "@gvvtt/server";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -153,6 +154,26 @@ describe("campaign MCP server", () => {
     const missing = await call("add_monsters", { monsters: [{ monsterId: "tarrasca" }] });
     expect(missing).toMatchObject({ isError: true });
     expect(missing.text).toContain("tarrasca");
+  });
+
+  it("adds original creatures and variants", async () => {
+    const [queen] = await json("search_monsters", { query: "reina de la forja" });
+    expect(queen).toMatchObject({ monsterId: "forge-queen" });
+    await json("add_monsters", {
+      monsters: [
+        { monsterId: "forge-queen" },
+        { monsterId: "goblin-warrior", name: "Zub", variants: ["elite", "armored"] },
+      ],
+    });
+    expect(store.list("npc").map(({ name }) => name)).toEqual(
+      expect.arrayContaining([queen.name, "Zub"]),
+    );
+    const plain = SPANISH_BESTIARY.find(({ id }) => id === "goblin-warrior");
+    expect(store.get("npc", "zub")?.maxHp).toBeGreaterThan(plain?.maxHp ?? Infinity);
+    const wrong = await call("add_monsters", {
+      monsters: [{ monsterId: "goblin-warrior", variants: ["nope"] }],
+    });
+    expect(wrong.isError).toBe(true);
   });
 
   it("documents the fields of each kind", async () => {

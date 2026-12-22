@@ -1,5 +1,6 @@
 import { matchesSearch } from "@gvvtt/rules";
 import { npcFromMonster, SPANISH_BESTIARY } from "@gvvtt/rules/bestiary";
+import { CREATURE_VARIANTS, ORIGINAL_CREATURES, variantOfCreature } from "@gvvtt/rules/workshop";
 import {
   type Actor,
   type Command,
@@ -22,8 +23,11 @@ Create related content in one create_entities call, in dependency order: a scene
 before the token that places the NPC in the scene. Hidden tokens, "gmNotes" and journal entries
 with visibility "gm" are never shown to players. A scene with "fog" and "autoVision" shows each
 player only what their own tokens see: give it "walls", doors included, and use tokens with "light"
-for torches and braziers. Text for players should be in the language of the
-campaign.`;
+for torches and braziers. The "fogStyle" of a scene sets the color of its clouds. Players read the
+"description" of a token, item, spell or feat, never its "gmNotes"; "shows" of a token, or of the
+campaign for all of them, lists what else they learn, such as "armor-class". The "rarity" of an
+item only gives players the color of its name. An NPC with "legendary" acts between turns.
+Text for players should be in the language of the campaign.`;
 
 const Kind = z
   .enum(EDITABLE_KINDS)
@@ -44,6 +48,9 @@ const BUILT_IN = {
   background: "backgrounds",
   feat: "feats",
 } as const satisfies Partial<Record<EditableKind, string>>;
+
+/** Those of the manual and our own. */
+const CREATURES = [...SPANISH_BESTIARY, ...ORIGINAL_CREATURES];
 
 const isBuiltIn = (kind: EditableKind): kind is keyof typeof BUILT_IN => kind in BUILT_IN;
 
@@ -184,7 +191,8 @@ export function createCampaignMcpServer(table: Table): McpServer {
     "search_monsters",
     {
       description:
-        "Finds creatures of the SRD by words of their Spanish name, English id or type, such as " +
+        "Finds creatures of the SRD, and some original ones, by words of their Spanish name, " +
+        "English id or type, such as " +
         '"dragon rojo", "goblin" or "bestia". add_monsters puts them in the campaign.',
       inputSchema: z.object({
         query: z.string().default(""),
@@ -195,7 +203,7 @@ export function createCampaignMcpServer(table: Table): McpServer {
     },
     async ({ query, minChallenge, maxChallenge }) =>
       reply(() =>
-        SPANISH_BESTIARY.filter(
+        CREATURES.filter(
           ({ id, name, creatureType, challengeRating }) =>
             challengeRating >= minChallenge &&
             challengeRating <= maxChallenge &&
@@ -213,7 +221,7 @@ export function createCampaignMcpServer(table: Table): McpServer {
     "add_monsters",
     {
       description:
-        "Creates an NPC from each creature of the SRD, with its whole stat block, as one change. " +
+        "Creates an NPC from each creature of search_monsters, with its whole stat block, as one change. " +
         "Repeat a monster to have several, each with its own hit points. Returns the ids of the " +
         "new NPCs, which tokens and update_entity use.",
       inputSchema: z.object({
@@ -222,6 +230,10 @@ export function createCampaignMcpServer(table: Table): McpServer {
             z.object({
               monsterId: Id,
               name: z.string().min(1).max(120).optional().describe("Replaces the manual's name"),
+              variants: z
+                .array(z.enum(CREATURE_VARIANTS.map(({ id }) => id) as [string, ...string[]]))
+                .default([])
+                .describe("Templates to apply on top, which can be combined"),
             }),
           )
           .min(1)
@@ -231,10 +243,13 @@ export function createCampaignMcpServer(table: Table): McpServer {
     },
     async ({ monsters }) =>
       reply(() => {
-        const entities = monsters.map(({ monsterId, name }) => {
-          const monster = SPANISH_BESTIARY.find(({ id }) => id === monsterId);
+        const entities = monsters.map(({ monsterId, name, variants }) => {
+          const monster = CREATURES.find(({ id }) => id === monsterId);
           if (!monster) throw new TableError("not-found", `There is no monster "${monsterId}"`);
-          return { kind: "npc" as const, data: npcFromMonster(monster, name) };
+          const npc = variants.length
+            ? variantOfCreature(monster, variants)
+            : npcFromMonster(monster);
+          return { kind: "npc" as const, data: { ...npc, ...(name ? { name } : {}) } };
         });
         return table.execute(AGENT, { type: "entity.create-many", entities });
       }),

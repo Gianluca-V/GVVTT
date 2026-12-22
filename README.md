@@ -53,6 +53,29 @@ scale, rotation and position can be corrected in the form of the scene. Lights a
 model are ignored. Players download the model from the computer of the GM, so a lighter file starts
 sooner.
 
+The fog is drawn as clouds, in 2D and in 3D. Each scene chooses dark clouds, white ones or any
+color, how dense they are and how they move.
+
+### Secrets
+
+Anybody can press a token to read about it. Tokens, items, spells and feats have a description for
+players and separate notes for the GM, which never leave the server for a player. The GM chooses
+what players learn of the creatures, such as their hit points or armor class, for the whole
+campaign and for each token.
+
+The rarity of an item colors its name. The page does not tell players the rarity itself, but the
+rarities of the manual are public and are part of what a browser downloads.
+
+### Ready to use
+
+- **Catalog**: spells, feats, traits, skills, states and items for everybody, and creatures for the
+  GM. Editing an entry of the manual changes it only in that campaign.
+- **Variants**: templates for items and creatures, such as "+2", "of flames", elite or boss. They
+  can be combined, and the result can be edited.
+- **Props**: furniture, lights, traps and other things that go to the map with one touch.
+- **Log**: everything that happened, for the GM, by person, subject and text.
+- **Legendary actions**: the turn order counts their uses between turns.
+
 ### Connecting an AI agent
 
 With the server running, for example in Claude Code:

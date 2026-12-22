@@ -155,6 +155,15 @@ A thick ring in the color of the side over an obsidian edge, and the name on a d
 ### Fog
 A warm near-black. Covered squares are opaque for players and at 50% for the GM; remembered ones are dimmed at 62% and poor light at 28%. The soft edge is a shadow of the cover, so it only falls outwards: it must never be replaced with a blur, which would uncover the squares at the edge. In 3D the edge is hard.
 
+### States and emblems
+A state is a llama icon on a small obsidian disc at the corner of the token, four at most. An entry without an image has a gold line emblem in an iron box, never an invented picture.
+
+### Rarity
+The name of an item takes the color of its rarity, from ceniza to a bright red. For players it is only a color: no label, tooltip or accessible text may name the rarity.
+
+### Secrets of the GM
+A dashed gold box, the same language as hidden tokens and secret rolls.
+
 ### Rolls
 The total lands white-hot and cools down to bone in 900ms. A critical has a brasa edge, sparks and the word; a miss, a dashed iron edge and the word; a secret roll, a dotted gold outline and the word.
 
