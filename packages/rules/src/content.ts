@@ -171,7 +171,21 @@ const definition = {
   id: IdSchema,
   name: z.string().min(1).max(120),
   description: z.string().max(20_000).default(""),
+  image: ImageFileSchema.optional(),
+  /** Never shown to players. */
+  gmNotes: z.string().max(20_000).optional(),
 };
+
+/** From the most common to the rarest. The last one is not in the manual. */
+export const RARITIES = [
+  "common",
+  "uncommon",
+  "rare",
+  "very-rare",
+  "legendary",
+  "artifact",
+  "mythic",
+] as const;
 
 export const ItemSchema = z.strictObject({
   ...definition,
@@ -180,8 +194,18 @@ export const ItemSchema = z.strictObject({
   /** Price in gold pieces. */
   cost: z.number().min(0).default(0),
   rarity: z
-    .enum(["common", "uncommon", "rare", "very-rare", "legendary", "artifact"])
-    .optional(),
+    .enum(RARITIES)
+    .optional()
+    .describe("Players never read it: they only see its color in the name"),
+  nameColor: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .optional()
+    .describe("Color of the name, instead of the one of the rarity"),
+  hides: z
+    .array(z.enum(["description", "price", "effects"]))
+    .optional()
+    .describe("What players do not know yet, as in an item that nobody has identified"),
   attunement: z.boolean().default(false),
   /** The ordinary weapon or armor that a magic one is made from; it needs the same training. */
   base: IdSchema.optional(),

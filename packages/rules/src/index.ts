@@ -2,6 +2,7 @@ export * from "./attacks";
 export * from "./character";
 export * from "./content";
 export * from "./derive";
+export * from "./details";
 export * from "./dice";
 export * from "./effects";
 export * from "./errors";

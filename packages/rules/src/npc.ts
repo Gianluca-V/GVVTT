@@ -32,6 +32,7 @@ export const NpcActionSchema = z.strictObject({
   name: z.string().min(1).max(120),
   description: z.string().max(10_000).default(""),
   kind: z.enum(["action", "bonus-action", "reaction", "legendary"]).default("action"),
+  cost: z.int().min(1).max(5).optional().describe("Uses that a legendary action spends; 1 if missing"),
   attack: z
     .strictObject({
       type: z.enum(["melee", "ranged"]),
@@ -96,15 +97,75 @@ export const NpcSchema = z.strictObject({
     .default([]),
   actions: z.array(NpcActionSchema).default([]),
   inventory: z.array(InventoryEntrySchema).default([]),
+  legendary: z
+    .strictObject({
+      uses: z.int().min(0).max(10).default(3),
+      lairUses: z.int().min(0).max(10).optional(),
+      resistances: z.int().min(0).max(10).default(0),
+      lairResistances: z.int().min(0).max(10).optional(),
+    })
+    .optional()
+    .describe("Uses of legendary actions and resistances; if missing, its traits tell them"),
+  /** In its lair, a legendary creature has more uses. */
+  inLair: z.boolean().optional(),
+  legendarySpent: z.int().min(0).optional(),
+  resistancesSpent: z.int().min(0).optional(),
   ...vitalsShape,
 });
 export type Npc = z.infer<typeof NpcSchema>;
 export type NpcInput = z.input<typeof NpcSchema>;
 
+export interface Legendary {
+  uses: number;
+  spent: number;
+  resistances: number;
+  resistancesSpent: number;
+}
+
+/** The legendary actions and resistances of a creature, or nothing when it has neither. */
+export function legendaryOf(
+  npc: Pick<
+    Npc,
+    "legendary" | "traits" | "actions" | "inLair" | "legendarySpent" | "resistancesSpent"
+  >,
+): Legendary | undefined {
+  const { uses, lairUses, resistances, lairResistances } = npc.legendary ?? printedLegendary(npc);
+  const legendary = {
+    uses: npc.inLair ? (lairUses ?? uses) : uses,
+    spent: npc.legendarySpent ?? 0,
+    resistances: npc.inLair ? (lairResistances ?? resistances) : resistances,
+    resistancesSpent: npc.resistancesSpent ?? 0,
+  };
+  return legendary.uses || legendary.resistances ? legendary : undefined;
+}
+
+/** Stat blocks say it in words: "Usos ...: 3 (4 en la guarida)" and "(3/día o 4/día ...)". */
+function printedLegendary({
+  traits,
+  actions,
+}: Pick<Npc, "traits" | "actions">): NonNullable<Npc["legendary"]> {
+  let uses = actions.some(({ kind }) => kind === "legendary") ? 3 : 0;
+  let resistances = 0;
+  let lairUses: number | undefined;
+  let lairResistances: number | undefined;
+  for (const { name, description } of traits) {
+    const printed = /^Usos de acciones legendarias: (\d+)(?: \((\d+) en la guarida\))?/.exec(
+      description,
+    );
+    if (printed) [uses, lairUses] = [Number(printed[1]), numberOr(printed[2])];
+    const daily = /^Resistencia legendaria \((\d+)\/día(?: o (\d+)\/día en la guarida)?\)/.exec(name);
+    if (daily) [resistances, lairResistances] = [Number(daily[1]), numberOr(daily[2])];
+  }
+  return { uses, lairUses, resistances, lairResistances };
+}
+
+const numberOr = (text: string | undefined) => (text === undefined ? undefined : Number(text));
+
 export interface NpcSheet extends Sheet {
   challengeRating: number;
   actions: NpcAction[];
   traits: Npc["traits"];
+  legendary?: Legendary;
 }
 
 export function deriveNpc(npc: Npc): NpcSheet {
@@ -164,6 +225,7 @@ export function deriveNpc(npc: Npc): NpcSheet {
     npc.conditions,
   );
 
+  const legendary = legendaryOf(npc);
   return {
     id: npc.id,
     name: npc.name,
@@ -187,6 +249,7 @@ export function deriveNpc(npc: Npc): NpcSheet {
     challengeRating: npc.challengeRating,
     actions: npc.actions,
     traits: npc.traits,
+    ...(legendary ? { legendary } : {}),
   };
 }
 

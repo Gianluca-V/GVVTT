@@ -48,6 +48,7 @@ const skills: Record<Skill, string> = {
 };
 const conditions: Record<Condition, string> = {
   blinded: "Cegado",
+  burning: "En llamas",
   charmed: "Hechizado",
   deafened: "Ensordecido",
   frightened: "Asustado",

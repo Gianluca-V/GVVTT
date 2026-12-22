@@ -52,6 +52,8 @@ export type RolledDamageType = z.infer<typeof RolledDamageTypeSchema>;
 
 export const CONDITIONS = [
   "blinded",
+  /** In the manual it is a hazard, but it lasts like a condition. */
+  "burning",
   "charmed",
   "deafened",
   "frightened",
