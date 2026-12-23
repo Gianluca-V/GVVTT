@@ -13,6 +13,15 @@ import { ITEM_VARIANTS, type ItemVariant } from "./item-variants";
 
 export { ORIGINAL_CREATURES } from "./creatures";
 export { ORIGINAL_ITEMS } from "./items";
+export {
+  PREFAB_GROUPS,
+  PREFABS,
+  type Prefab,
+  type PrefabGroup,
+  type PrefabOptions,
+  prefabArea,
+  prefabAt,
+} from "./prefabs";
 export { PROP_CATEGORIES, PROP_GROUPS, PROPS, type Prop, type PropCategory, type PropGroup } from "./props";
 export { CREATURE_VARIANTS, type CreatureVariant, ITEM_VARIANTS, type ItemVariant };
 

@@ -492,6 +492,9 @@ export const PROP_CATEGORIES: readonly PropCategory[] = [
     ["floor-grass", "Pasto", "Pasto corto.", { color: LEAF }],
     ["floor-sand", "Arena", "Arena con ondas.", { color: GOLD }],
     ["floor-path", "Sendero", "Un camino de tierra entre el pasto.", { color: WOOD }],
+    ["floor-path-cross", "Cruce de senderos", "Dos caminos de tierra que se cruzan.", { color: WOOD }],
+    ["floor-water", "Agua", "Agua honda y mansa.", { color: BLUE }],
+    ["floor-water-2", "Agua, tramo chico", "Agua honda y mansa.", { size: "large", color: BLUE }],
   ]),
   category("walls", "Paredes y cercos", "building", { size: "large", color: STONE, emblem: "crate", fixed: true }, [
     ["wall-stone", "Pared de piedra", "Piedra firme."],

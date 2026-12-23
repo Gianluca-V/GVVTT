@@ -16,3 +16,4 @@ export * from "./table";
 export * from "./text";
 export * from "./types";
 export * from "./vision";
+export { tokenOfProp } from "./workshop/token";
