@@ -72,6 +72,7 @@ export function describeChange(
     case "shuffle":
       return t.history.shuffle(named);
     case "draw":
+      if (!rest) return t.history.sketch;
       return t.history.draw(named);
     case "play":
       return t.history.playCard(named);
@@ -81,6 +82,10 @@ export function describeChange(
       return t.history.share(nameOf("container", words.at(-1) ?? ""));
     case "advance":
       return Number(words[1]) < 0 ? t.history.timeBack : t.history.time;
+    case "erase":
+      return /^\d+ drawings$/.test(rest) ? t.history.eraseDrawings(words[0] ?? "") : label;
+    case "region":
+      return t.history.region(rest.replace(/^under /, ""));
     case "adjust": {
       const actor = rest.replace(/^hit points of /, "");
       if (/^\d+ creatures$/.test(actor)) return t.history.adjustMany(actor.split(" ")[0] ?? "");

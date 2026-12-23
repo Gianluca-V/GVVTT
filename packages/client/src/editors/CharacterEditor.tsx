@@ -130,6 +130,13 @@ export function CharacterEditor({ id, saved }: EditorProps<Character>) {
             onChange={(alignment) => set({ alignment })}
           />
           <TextField label={t.character.age} value={draft.age} onChange={(age) => set({ age })} />
+          <TextField
+            label={t.npc.senses}
+            hint={t.character.sensesHint}
+            value={draft.senses}
+            maxLength={300}
+            onChange={(senses) => set({ senses })}
+          />
         </div>
         <ImageField
           label={t.look.image}

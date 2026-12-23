@@ -6,9 +6,10 @@ import { assetUrl } from "../ui/controls";
 import { drift } from "./clouds";
 import type { Standing } from "./furnish";
 import type { Orbit } from "./orbit";
+import { isVideo } from "./places";
 import { playedOf } from "../effects/magic";
 import { useTable } from "../table/session";
-import { disposeOf, loadModel } from "./Stage";
+import { disposeOf, type LaidLayer, loadModel } from "./Stage";
 import { useReady } from "./keep";
 import { useStage } from "./useStage";
 
@@ -21,6 +22,7 @@ export default function Stage3D({
   sky,
   tokens,
   standings,
+  layers,
   orbit,
   box,
   seeThrough,
@@ -36,6 +38,7 @@ export default function Stage3D({
   sky: LightLevel;
   tokens: readonly SeenToken[];
   standings: readonly Standing[];
+  layers: readonly LaidLayer[];
   orbit: Orbit;
   box: { width: number; height: number };
   seeThrough: boolean;
@@ -51,7 +54,7 @@ export default function Stage3D({
     fail.current = onFail;
   });
 
-  const { columns, rows, map2d, map3d } = scene;
+  const { columns, rows, map2d, map3d, grid } = scene;
   const image = map2d?.assetId;
   const model = map3d?.assetId;
 
@@ -65,6 +68,18 @@ export default function Stage3D({
       .catch(() => stage.setFloor(scene, undefined))
       .then(drawn, drawn);
   }, [stage, columns, rows, image]);
+
+  useLayoutEffect(() => stage?.setGrid(grid), [stage, grid]);
+  useLayoutEffect(() => stage?.setLayers(layers), [stage, layers]);
+  const hasVideo = [image, ...layers.map(({ assetId }) => assetId)].some(isVideo);
+  useEffect(() => {
+    if (!stage || !hasVideo) return;
+    let frame = requestAnimationFrame(function play() {
+      if (stage.isPlaying) stage.redraw();
+      frame = requestAnimationFrame(play);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [stage, hasVideo]);
 
   useLayoutEffect(() => {
     if (!stage) return;

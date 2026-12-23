@@ -43,6 +43,7 @@ export const TokenMark = memo(function TokenMark({
 }) {
   const { entries, chosenIds, select, targets, aim } = useTable();
   const { id, name, position, size, color, health, hidden, conditions } = token;
+  const feetUp = Math.round(token.feetUp ?? position.elevation);
   const statuses = token.statuses ?? [];
   const more = conditions.length + statuses.length - STATES_SHOWN;
   const side = squaresOf(size) * SQUARE;
@@ -55,7 +56,7 @@ export const TokenMark = memo(function TokenMark({
     ...(health && health !== "healthy" ? [t.map.health[health]] : []),
     ...conditions.map((condition) => t.conditions[condition].toLowerCase()),
     ...statuses,
-    ...(position.elevation ? [t.map.elevation(Math.round(position.elevation))] : []),
+    ...(feetUp ? [t.map.elevation(feetUp)] : []),
     ...(hidden ? [t.map.hidden] : []),
     ...(isTarget ? [t.map.target] : []),
   ];
@@ -125,7 +126,7 @@ export const TokenMark = memo(function TokenMark({
       {isTarget ? <span className="token-corners" /> : null}
       <span className="token-name">
         {name}
-        {position.elevation ? <b>{t.map.elevation(Math.round(position.elevation))}</b> : null}
+        {feetUp ? <b>{t.map.elevation(feetUp)}</b> : null}
       </span>
     </button>
   );

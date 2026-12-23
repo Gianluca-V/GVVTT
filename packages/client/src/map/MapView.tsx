@@ -1,21 +1,46 @@
 import type { Command } from "@gvvtt/server";
-import { backOf, distanceBetween, fogStyleOf, isFloor, isOnAnEdge, joins, pathLength, sidesOf, squaresOf, type Wall } from "@gvvtt/rules";
 import {
+  backOf,
+  centerOf,
+  distanceBetween,
+  fogStyleOf,
+  type Grid,
+  isFloor,
+  isOnAnEdge,
+  joins,
+  pathLength,
+  shiftOf,
+  sidesOf,
+  squareAt,
+  squaresOf,
+  type Wall,
+  WALL_KINDS,
+} from "@gvvtt/rules";
+import {
+  ArrowUpRight,
   Box as BoxIcon,
   BrickWall,
   BoxSelect,
   ChevronDown,
   ChevronUp,
+  Circle,
   CloudFog,
   Cone,
   DoorOpen,
   Eraser,
+  Footprints,
+  ImagePlus,
+  KeyRound,
   Lamp,
+  Layers2,
   LocateFixed,
   MapPinned,
+  MapPinPlus,
   Maximize,
   Minus,
   MousePointer2,
+  Paintbrush,
+  Pencil,
   PenLine,
   PictureInPicture2,
   Plus,
@@ -24,8 +49,10 @@ import {
   Share2,
   Square,
   Trash2,
+  Type,
 } from "lucide-react";
 import {
+  type ChangeEvent,
   type DragEvent,
   Fragment,
   type KeyboardEvent,
@@ -55,7 +82,7 @@ import { combatOf, type Entries, isFigure, isParticles, listOf, type Position, t
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { isWriting } from "../table/shortcuts";
-import { assetUrl, Button, IconButton } from "../ui/controls";
+import { assetUrl, Button, choicesOf, IconButton, imageSize, Picture, SelectField } from "../ui/controls";
 import { type Point, SQUARE } from "./camera";
 import { AreaBar, Areas, DraftBar } from "./AreasLayer";
 import {
@@ -67,7 +94,10 @@ import {
   type SeenTemplate,
   snapped,
 } from "./areas";
-import { type Area, areaBetween, areaFrom, coverOf, shadesOf } from "./fog";
+import { FlatGrid } from "./FlatGrid";
+import { FlatLayers } from "./Layers";
+import { Flickers } from "./Flickers";
+import { type Area, areaBetween, areaFrom, coverOf, DETAIL, shadesOf } from "./fog";
 import { EffectMark } from "./EffectMark";
 import { FogLayer } from "./FogLayer";
 import { movedTogether, toggled, tokensIn } from "./group";
@@ -75,13 +105,26 @@ import { type Lens, useFlatLens, useOrbitLens } from "./lens";
 import type { Standing } from "./furnish";
 import { useMotion } from "./motion";
 import type { Place, Seen } from "./orbit";
-import { glowsOf, lightingOf } from "./lighting";
+import { LAMP_COLOR, glowsOf, lightingOf } from "./lighting";
 import { LightLayer } from "./LightLayer";
+import { Notes, type Pen, PenBar, type PenTool, sketchOf } from "./Notes";
+import {
+  drawnOn,
+  isUnder,
+  nextLock,
+  type SeenDrawing,
+  type SeenLayer,
+  type SeenPin,
+  type SeenRegion,
+  shiftRows,
+  shortened,
+} from "./places";
 import { Pointers, useSignals } from "./Pointers";
 import { hullOf, PropMarks } from "./PropMarks";
-import { measure, withTurn } from "./ruler";
+import { measure, stopAt, withTurn } from "./ruler";
 import { SelectedGroup } from "./SelectedGroup";
 import { SelectedToken } from "./SelectedToken";
+import type { LaidLayer } from "./Stage";
 import { TokenMark } from "./TokenMark";
 import { nearestWall, type Stroke, stretchesOf } from "./walls";
 import { WallsLayer } from "./WallsLayer";
@@ -112,7 +155,35 @@ function useModels(isNeeded: boolean, entries: Entries) {
   return { models, figures, failed, fail: () => setFailed(true) };
 }
 
-type Tool = "move" | "group" | "measure" | "ping" | "pull" | "reveal" | "cover" | Stroke | "erase" | "light" | "floor" | "area";
+type Tool =
+  | "move"
+  | "group"
+  | "measure"
+  | "ping"
+  | "pull"
+  | "reveal"
+  | "cover"
+  | Stroke
+  | "erase"
+  | "lock"
+  | "light"
+  | "floor"
+  | "area"
+  | "region"
+  | "pin"
+  | PenTool;
+
+const PEN_TOOLS: ReadonlySet<Tool> = new Set<PenTool>([
+  "pencil",
+  "arrow",
+  "rectangle",
+  "ellipse",
+  "text",
+  "rubber",
+]);
+const isPen = (tool: Tool): tool is PenTool => PEN_TOOLS.has(tool);
+const FIRST_PEN: Pen = { color: "#f2c14e", size: 0.12, isFilled: false, hidden: false };
+const WALL_CHOICES = ["wall", ...WALL_KINDS] as const;
 
 const isStroke = (tool: Tool): tool is Stroke =>
   tool === "wall" || tool === "room" || tool === "door";
@@ -129,12 +200,25 @@ type Gesture =
   | { kind: "fog"; from: Point; revealed: boolean }
   | { kind: "stroke"; from: Point; stroke: Stroke }
   | { kind: "erase" }
+  /** A press on a door says who opens it. */
+  | { kind: "lock" }
+  | { kind: "draw"; tool: Exclude<PenTool, "rubber">; points: Point[] }
+  | { kind: "rub"; ids: Set<string> }
+  | { kind: "region"; from: Point }
+  | { kind: "pin" }
+  /** A pin, a layer or the name of a region. */
+  | { kind: "mark"; mark: Mark; from: Point; isSizing: boolean; moved: boolean }
   | { kind: "light"; square: Point }
   /** The first press may be only where it begins, and the second one where it ends. */
   | { kind: "floor"; from: Point; isSecond: boolean }
   /** An area that somebody places, moves or turns. */
   | { kind: "area"; template: SeenTemplate; from: Point; does: "place" | "carry" | "turn"; moved: boolean }
   | { kind: "stretch"; token: SeenToken; still: Point; before: Area };
+
+type Mark =
+  | { kind: "pin"; saved: SeenPin }
+  | { kind: "layer"; saved: SeenLayer }
+  | { kind: "region"; saved: SeenRegion };
 
 /** Pixels that the pointer can shake before a press becomes a drag. */
 const SHAKE = 4;
@@ -144,7 +228,6 @@ const FINGER = 22;
 const NEAR_WALL = { mouse: 9, touch: 18 };
 /** The light of a torch, which is the most common. */
 const TORCH = { bright: 20, dim: 20 };
-const LAMP_COLOR = "#e8a93a";
 /** Squares smaller than this have no room for the names of every token. */
 const NAMES_FIT = 26;
 /** Radians that the 3D view turns for each pixel. */
@@ -156,6 +239,10 @@ const LONG_PRESS = 550;
 const RULER_PACE = 80;
 /** Milliseconds during which a scene that opens still goes to where the GM called everybody. */
 const CALL_LASTS = 5000;
+/** How bright what lies over the tokens is, by the light of the scene. */
+const ROOF_LIGHT = { bright: 1, dim: 0.72, dark: 0.48 } as const;
+/** How much a roof shows while somebody is under it. */
+const LIFTED = 0.12;
 const NOBODY: ReadonlyMap<string, Position> = new Map();
 /** What can be dropped from the computer. */
 const PICTURES = new Set(["image/png", "image/jpeg", "image/webp"]);
@@ -209,7 +296,7 @@ function SceneMap({
     useTable();
   const { upload, warn, floor, drawFloor, group, choose, chosenIds, point: signal, called, detach } =
     useTable();
-  const { targets, aimAt, placing, place } = useTable();
+  const { targets, aimAt, placing, place, edit, read } = useTable();
   const viewport = useRef<HTMLDivElement>(null);
   const [chosen, setTool] = useState<Tool>("move");
   const tool = isGm && floor ? "floor" : placing ? "area" : chosen;
@@ -236,9 +323,17 @@ function SceneMap({
   /** Where what somebody drags from the panel would stand. */
   const [landing, setLanding] = useState<Area>();
   const [building, setBuilding] = useState(false);
+  const [wallKind, setWallKind] = useState<(typeof WALL_CHOICES)[number]>("wall");
+  const [isDrawing, setDrawing] = useState(false);
+  /** The GM is moving layers, pins and regions. */
+  const [isArranging, setArranging] = useState(false);
+  const [pen, setPen] = useState(FIRST_PEN);
+  const [sketch, setSketch] = useState<SeenDrawing>();
+  /** A pin or a layer that follows the pointer, until the table answers. */
+  const [carrying, setCarrying] = useState<Mark>();
   const [toolsOpen, setToolsOpen] = useState(true);
 
-  const { columns, rows } = scene;
+  const { columns, rows, grid } = scene;
   const vision = visionOf(entries, scene.id);
   const fogStyle = fogStyleOf(scene);
   // As text, because it takes a while to work out the cover and other tokens move all the time.
@@ -248,16 +343,21 @@ function SceneMap({
   const clearing = useMemo(() => {
     const shades = shadesOf(scene, vision);
     const edges = scene.autoVision ? vision?.edges : undefined;
-    return shades && coverOf(scene, shades, edges, fogStyle, JSON.parse(built));
+    if (!shades) return undefined;
+    const cover = coverOf(scene, shades, edges, fogStyle, JSON.parse(built));
+    return shiftRows(cover, scene.columns * DETAIL, DETAIL, scene.grid);
   }, [scene, vision, fogStyle, built]);
-  const lamps = JSON.stringify(glowsOf(tokens));
+  const onSheets = useMemo(() => (grid ? tokens.map((token) => drawnOn(grid, token)) : tokens), [tokens, grid]);
+  const lamps = JSON.stringify(glowsOf(onSheets));
   const lamplight = useMemo(
     () => lightingOf(scene, JSON.parse(lamps), scene.fog && scene.autoVision ? vision : undefined),
     [scene, lamps, vision],
   );
-  const { tokens: placed, cover, lighting } = useMotion(tokens, clearing, lamplight);
+  const { tokens: placed, cover, lighting } = useMotion(onSheets, clearing, lamplight);
   // Walls only matter, and only show, while the scene works out what everybody sees.
   const walls = isGm && scene.fog && scene.autoVision ? (scene.walls ?? []) : undefined;
+  /** The doors that this person can open. */
+  const doors = isGm ? walls?.filter((wall) => wall.door) : scene.doors;
   const isBuilding = building && walls !== undefined;
   useEffect(() => {
     if (!isBuilding) setTool((current) => (needsWalls(current) ? "move" : current));
@@ -280,11 +380,11 @@ function SceneMap({
   // Things follow the pointer. Whoever walks stays, and a ghost of them shows where they will go.
   const ghosts = (drag?.moves ?? [])
     .filter(({ token }) => walks(token))
-    .map(({ token, to }) => ({ ...token, position: to }));
+    .map(({ token, to }) => drawnOn(grid, { ...token, position: to }));
   const carriedTo = useMemo(() => {
     const things = drag?.moves.filter(({ token }) => !walks(token)) ?? [];
-    return things.length ? new Map(things.map(({ token, to }) => [token.id, to])) : NOBODY;
-  }, [drag]);
+    return things.length ? new Map(things.map(({ token, to }) => [token.id, drawnOn(grid, { ...token, position: to }).position])) : NOBODY;
+  }, [drag, grid]);
   const shown = useMemo(
     () =>
       placed
@@ -321,6 +421,30 @@ function SceneMap({
   const handles = isGm ? shown.filter(({ model }) => isParticles(model)) : [];
   const sky = scene.fog && scene.autoVision ? (vision?.light ?? "bright") : "bright";
 
+  const here = <T extends { sceneId: string }>(kind: string): T[] =>
+    listOf<T>(entries, kind).filter(({ sceneId }) => sceneId === scene.id);
+  const regions = useMemo(() => here<SeenRegion>("region"), [entries, scene.id]);
+  const drawings = useMemo(() => here<SeenDrawing>("drawing"), [entries, scene.id]);
+  const savedPins = useMemo(() => here<SeenPin>("pin"), [entries, scene.id]);
+  const savedLayers = useMemo(() => here<SeenLayer>("layer"), [entries, scene.id]);
+  const pins = savedPins.map((pin) =>
+    carrying?.kind === "pin" && carrying.saved.id === pin.id ? carrying.saved : pin,
+  );
+  const laid = savedLayers.map((layer) =>
+    carrying?.kind === "layer" && carrying.saved.id === layer.id ? carrying.saved : layer,
+  );
+  // Roofs open for whoever is under them, and for the GM when they choose somebody there.
+  const inside = isGm ? tokens.filter(({ id }) => chosenIds.has(id)) : tokens.filter(({ actor }) => controls(actor));
+  const looks = JSON.stringify(
+    laid.map((layer): LaidLayer => {
+      const isLifted = layer.above && inside.some((token) => isUnder(layer, drawnOn(grid, token)));
+      const faint = isLifted ? LIFTED : layer.above && isArranging ? 0.6 : layer.hidden ? 0.5 : 1;
+      return { ...layer, url: assetUrl(layer.assetId), opacity: (layer.opacity ?? 1) * faint };
+    }),
+  );
+  // The same list while they look the same, whoever moves.
+  const layers = useMemo(() => JSON.parse(looks) as LaidLayer[], [looks]);
+
   useLayoutEffect(() => {
     const element = viewport.current;
     if (!element) return;
@@ -337,7 +461,7 @@ function SceneMap({
   const middle = { x: box.width / 2, y: box.height / 2 };
 
   useEffect(() => {
-    center.current = squareUnder(lens, middle) ?? { x: 0, y: 0 };
+    center.current = squareUnder(lens, middle, grid) ?? { x: 0, y: 0 };
   });
 
   useEffect(() => {
@@ -395,7 +519,8 @@ function SceneMap({
       return Math.hypot(x - point.x, y - point.y) - (squaresOf(token.size) * square) / 2;
     };
     const [closest] = [...faces, ...handles].sort((a, b) => reach(a) - reach(b));
-    return closest && reach(closest) <= FINGER ? closest : undefined;
+    if (!closest || reach(closest) > FINGER) return undefined;
+    return tokens.find(({ id }) => id === closest.id);
   };
 
   const cancelGesture = () => {
@@ -407,18 +532,19 @@ function SceneMap({
     setStroke(undefined);
     setBegun(undefined);
     setShifting(undefined);
+    setSketch(undefined);
+    setCarrying(undefined);
   };
 
   /** The corner of the grid closest to a point of the screen. */
-  const cornerAt = (point: Point, z = 0): Point | undefined => {
+  const cornerAt = (point: Point, z = 0, step = 1): Point | undefined => {
     const at = lens.at(point, z);
-    return (
-      at && {
-        x: Math.min(columns, Math.max(0, Math.round(at.x))),
-        y: Math.min(rows, Math.max(0, Math.round(at.y))),
-      }
-    );
+    const closest = (value: number, most: number) =>
+      Math.min(most, Math.max(0, Math.round(value / step) * step));
+    return at && { x: closest(at.x, columns), y: closest(at.y, rows) };
   };
+  /** Walls go along the squares, or anywhere near where there are none. */
+  const wallStep = !grid || grid.shape === "square" ? 1 : 0.25;
   /** The closest square of the scene. */
   const inScene = ({ x, y }: Point): Point => ({
     x: Math.min(columns - 1, Math.max(0, x)),
@@ -483,13 +609,21 @@ function SceneMap({
       gesture.current = { kind: "turn", last: point };
       return;
     }
-    const square = squareUnder(lens, point);
+    const square = squareUnder(lens, point, grid);
     const corner = (event.target as Element).closest<HTMLElement>("[data-corner]")?.dataset.corner;
     if (event.button === 0 && corner && stretched) {
       const before = { ...stretched.position, ...asArea(sidesOf(stretched)) };
       // What stays is the corner in front of it.
       const still = cornersIn(before)[(Number(corner) + 2) % 4] ?? before;
       gesture.current = { kind: "stretch", token: stretched, still, before };
+      return;
+    }
+    const noted = (event.target as Element).closest<HTMLElement>("[data-mark]");
+    const known = noted && markOf(noted.dataset.mark ?? "");
+    const pressed = lens.at(point);
+    if (event.button === 0 && known && pressed && !isPen(tool)) {
+      const isSizing = noted.dataset.sizes !== undefined;
+      gesture.current = { kind: "mark", mark: known, from: pressed, isSizing, moved: false };
       return;
     }
     const mark = (event.target as Element).closest<HTMLElement>("[data-template]");
@@ -502,7 +636,7 @@ function SceneMap({
     }
     if (event.button === 0 && tool === "area" && placing && spot) {
       // An emanation belongs to whoever is under the pointer.
-      const under = placing.shape === "emanation" ? tokenAt(tokens, squareUnder(lens, point) ?? spot) : undefined;
+      const under = placing.shape === "emanation" ? tokenAt(tokens, squareUnder(lens, point, grid) ?? spot) : undefined;
       const template: SeenTemplate = {
         ...{ id: "draft", sceneId: scene.id, name: placing.name ?? "", shape: placing.shape },
         ...{ size: placing.size, color: AREA_COLORS[placing.shape], origin: snapped(spot) },
@@ -537,8 +671,22 @@ function SceneMap({
     } else if (tool === "move" && token) {
       gesture.current = { kind: "token", token, grabbed: point, moved: false };
       if (isPlace) pointLater(point);
+    } else if (isPen(tool)) {
+      if (!pressed) return;
+      if (tool === "rubber") {
+        gesture.current = { kind: "rub", ids: new Set() };
+        rub(event);
+        return;
+      }
+      const points = [rounded(pressed)];
+      gesture.current = { kind: "draw", tool, points };
+      setSketch({ id: "sketch", sceneId: scene.id, ...sketchOf(tool, pen, points) });
+    } else if (tool === "pin") {
+      gesture.current = { kind: "pin" };
+    } else if (tool === "lock") {
+      gesture.current = { kind: "lock" };
     } else if (isStroke(tool)) {
-      const from = cornerAt(point);
+      const from = cornerAt(point, 0, wallStep);
       if (!from) return;
       gesture.current = { kind: "stroke", from, stroke: tool };
       setStroke({ stroke: tool, from, to: from });
@@ -551,8 +699,13 @@ function SceneMap({
       gesture.current = { kind: "floor", from, isSecond: begun !== undefined };
       markFloor(from, square);
     } else if (tool === "measure") {
+      const stop = pressed ? stopAt(grid, pressed) : square;
       gesture.current = { kind: "measure", isFirst: !route, moved: false };
-      setRoute({ turns: route?.turns ?? [square], tip: square });
+      setRoute({ turns: route?.turns ?? [stop], tip: stop });
+    } else if (tool === "region") {
+      gesture.current = { kind: "region", from: square };
+      const first = areaBetween(square, square, scene);
+      setArea(first && { area: first, revealed: true, isMeasured: true });
     } else if (tool === "light") {
       gesture.current = { kind: "light", square };
     } else {
@@ -561,6 +714,27 @@ function SceneMap({
       const first = areaBetween(square, square, scene);
       setArea(first && { area: first, revealed });
     }
+  };
+
+  /** What a mark on the map is about. */
+  const markOf = (data: string): Mark | undefined => {
+    const [kind, ...rest] = data.split(":");
+    const id = rest.join(":");
+    const pin = kind === "pin" && pins.find((one) => one.id === id);
+    if (pin) return { kind: "pin", saved: pin };
+    const layer = kind === "layer" && laid.find((one) => one.id === id);
+    if (layer) return { kind: "layer", saved: layer };
+    const region = kind === "region" && regions.find((one) => one.id === id);
+    return region ? { kind: "region", saved: region } : undefined;
+  };
+
+  /** Notes which drawings are under the pointer, to erase them together. */
+  const rub = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
+    const { current } = gesture;
+    if (current?.kind !== "rub") return;
+    const under = viewport.current?.ownerDocument.elementFromPoint(clientX, clientY);
+    const id = under?.closest<SVGElement>("[data-drawing]")?.dataset.drawing;
+    if (id) current.ids.add(id);
   };
 
   const aimRuler = (tip: Point) =>
@@ -572,9 +746,10 @@ function SceneMap({
     const before = pointers.current.get(event.pointerId);
     const point = pointIn(event.currentTarget, event);
     if (!before) {
-      const to = begun || route ? squareUnder(lens, point) : undefined;
+      const to = begun ? squareUnder(lens, point, grid) : undefined;
       if (to && begun) markFloor(begun, to);
-      if (to && route) aimRuler(to);
+      const tip = route ? lens.at(point) : undefined;
+      if (tip) aimRuler(stopAt(grid, tip));
       return;
     }
     pointers.current.set(event.pointerId, point);
@@ -597,7 +772,7 @@ function SceneMap({
     }
 
     const current = gesture.current;
-    const square = squareUnder(lens, point);
+    const square = squareUnder(lens, point, grid);
     switch (current?.kind) {
       case "pan": {
         const { last } = current;
@@ -624,20 +799,57 @@ function SceneMap({
         }
         current.moved = true;
         // The face is grabbed at its own height, not where it covers the floor.
-        const { z } = faceOf(token);
+        const { z } = faceOf(drawnOn(grid, token));
         const [from, to] = [lens.at(grabbed, z), lens.at(point, z)];
         if (!from || !to) return;
-        const by = { x: Math.round(to.x - from.x), y: Math.round(to.y - from.y) };
+        const by = stepOf(grid, token.position, { x: to.x - from.x, y: to.y - from.y });
         const moves = movedTogether(scene, companyOf(token), by);
         const own = moves.find((one) => one.token.id === token.id);
         if (own) setDrag({ ...own, moves });
         return;
       }
-      case "measure":
-        if (!square) return;
-        if (square.x !== route?.tip.x || square.y !== route.tip.y) current.moved = true;
-        aimRuler(square);
+      case "measure": {
+        const at = lens.at(point);
+        if (!at) return;
+        const tip = stopAt(grid, at);
+        if (tip.x !== route?.tip.x || tip.y !== route.tip.y) current.moved = true;
+        aimRuler(tip);
         return;
+      }
+      case "region": {
+        const covered = square && areaBetween(current.from, square, scene);
+        if (covered) setArea({ area: covered, revealed: true, isMeasured: true });
+        return;
+      }
+      case "rub":
+        rub(event);
+        return;
+      case "draw": {
+        const at = lens.at(point);
+        if (!at) return;
+        const [first = at] = current.points;
+        if (current.tool === "text") current.points = [rounded(at)];
+        else if (current.tool === "pencil") current.points.push(rounded(at));
+        else current.points = [first, rounded(at)];
+        setSketch({ id: "sketch", sceneId: scene.id, ...sketchOf(current.tool, pen, [...current.points]) });
+        return;
+      }
+      case "mark": {
+        const at = lens.at(point);
+        const { mark, from, isSizing } = current;
+        if (!at || !isGm || !isArranging || mark.kind === "region") return;
+        const far = Math.hypot(at.x - from.x, at.y - from.y) * lens.seen({ ...at, z: 0 }).square;
+        if (!current.moved && far < SHAKE) return;
+        current.moved = true;
+        const by = { x: at.x - from.x, y: at.y - from.y };
+        if (mark.kind === "pin") {
+          const { x, y } = mark.saved;
+          setCarrying({ kind: "pin", saved: { ...mark.saved, ...rounded({ x: x + by.x, y: y + by.y }) } });
+          return;
+        }
+        setCarrying({ kind: "layer", saved: isSizing ? grown(mark.saved, at) : { ...mark.saved, ...rounded({ x: mark.saved.x + by.x, y: mark.saved.y + by.y }) } });
+        return;
+      }
       case "box": {
         if (!square) return;
         if (square.x !== current.from.x || square.y !== current.from.y) current.moved = true;
@@ -652,7 +864,7 @@ function SceneMap({
         return;
       }
       case "stroke": {
-        const to = cornerAt(point);
+        const to = cornerAt(point, 0, wallStep);
         if (to) setStroke({ stroke: current.stroke, from: current.from, to });
         return;
       }
@@ -663,7 +875,7 @@ function SceneMap({
         const at = lens.at(point);
         if (!at) return;
         const { template, from, does } = current;
-        const origin = placedArea(template, tokens).origin;
+        const origin = placedArea(template, tokens, grid).origin;
         const angle = does === "carry" ? undefined : angleTo(origin, at);
         if (does === "turn" || (does === "place" && isDirected(template.shape))) {
           if (angle === undefined) return;
@@ -696,7 +908,6 @@ function SceneMap({
     switch (current?.kind) {
       case "pan": {
         if (current.moved) return;
-        const doors = walls?.filter((wall) => wall.door);
         const door = event.button === 0 ? wallAt(point, pointerType, doors) : undefined;
         if (!door) return select(undefined);
         await swing(door);
@@ -712,9 +923,9 @@ function SceneMap({
           if (event.shiftKey) return aim(target?.id === token.id ? undefined : token.id);
           select(token.id);
           // The model of a door swings with the door of the walls that it stands on, also in
-          // scenes where the walls do not matter yet. Only the GM knows them.
+          // scenes where the walls do not matter yet, which only the GM knows.
           const back = token.fixed && token.model ? backOf(token) : undefined;
-          const door = back && scene.walls?.find((wall) => wall.door && joins(wall, back.from, back.to));
+          const door = back && (scene.walls ?? scene.doors)?.find((wall) => wall.door && joins(wall, back.from, back.to));
           if (door) await swing(door);
           return;
         }
@@ -743,7 +954,7 @@ function SceneMap({
         choose([]);
         setAreaId(put.id);
         // Only aims: whoever placed it still has to roll or ask for something.
-        aimAt(insideOf(put, tokens).map((token) => token.id));
+        aimAt(insideOf(put, tokens, grid).map((token) => token.id));
         return;
       }
       case "measure":
@@ -801,7 +1012,7 @@ function SceneMap({
         return;
       }
       case "stroke": {
-        const drawn = stroke ? stretchesOf(current.stroke, stroke.from, stroke.to) : [];
+        const drawn = stroke ? wallsOf(stroke) : [];
         if (drawn.length) await run({ type: "wall.place", sceneId: scene.id, walls: drawn });
         setStroke((latest) => (latest === stroke ? undefined : latest));
         return;
@@ -810,6 +1021,65 @@ function SceneMap({
         const wall = wallAt(point, pointerType);
         if (!wall) return;
         await run({ type: "wall.erase", sceneId: scene.id, from: wall.from, to: wall.to });
+        return;
+      }
+      case "lock": {
+        const door = wallAt(point, pointerType, doors);
+        if (door) await run({ type: "wall.place", sceneId: scene.id, walls: [nextLock(door)] });
+        return;
+      }
+      case "region":
+        setArea(undefined);
+        if (!area) return;
+        {
+          const { x, y, width: wide, height: high } = area.area;
+          const areas = [{ x, y, columns: wide, rows: high }];
+          edit({ kind: "region", template: { sceneId: scene.id, areas } });
+        }
+        return;
+      case "pin": {
+        const at = lens.at(point);
+        if (at) edit({ kind: "pin", template: { sceneId: scene.id, ...rounded(at) } });
+        return;
+      }
+      case "rub":
+        rub(event);
+        if (current.ids.size) await run({ type: "drawing.remove", drawingIds: [...current.ids] });
+        return;
+      case "draw": {
+        const points = shortened(current.points);
+        const drawing = sketchOf(current.tool, pen, points);
+        const isNothing = current.tool === "text" ? !pen.text?.trim() : points.length < 2;
+        if (isNothing) {
+          if (current.tool === "text") warn(t.pen.noText);
+        } else await run({ type: "drawing.put", drawing: { sceneId: scene.id, ...drawing } });
+        setSketch(undefined);
+        return;
+      }
+      case "mark": {
+        const { mark, moved } = current;
+        if (moved && carrying) {
+          const { id } = mark.saved;
+          await run(
+            carrying.kind === "layer"
+              ? {
+                  type: "entity.update",
+                  kind: "layer",
+                  id,
+                  patch: (({ x, y, width, height }) => ({ x, y, width, height }))(carrying.saved),
+                }
+              : {
+                  type: "entity.update",
+                  kind: "pin",
+                  id,
+                  patch: (({ x, y }) => ({ x, y }))(carrying.saved as SeenPin),
+                },
+          );
+          return setCarrying(undefined);
+        }
+        const { journalId } = mark.kind === "pin" ? mark.saved : {};
+        if (journalId && !isArranging) return read(journalId);
+        if (isGm) edit({ kind: mark.kind, id: mark.saved.id });
         return;
       }
       case "light": {
@@ -865,7 +1135,7 @@ function SceneMap({
     if (!isGm || (!cargo && !hasFiles)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
-    const square = squareUnder(lens, pointIn(event.currentTarget, event));
+    const square = squareUnder(lens, pointIn(event.currentTarget, event), grid);
     if (!square) return setLanding(undefined);
     const area = cargo ? areaOf(entries, cargo) : { columns: 1, rows: 1 };
     const { x, y } = cornerFor(scene, square, area);
@@ -884,7 +1154,7 @@ function SceneMap({
     setLanding(undefined);
     if (!isGm || (!cargo && !files.length)) return;
     event.preventDefault();
-    const square = squareUnder(lens, pointIn(event.currentTarget, event));
+    const square = squareUnder(lens, pointIn(event.currentTarget, event), grid);
     if (!square) return;
     event.currentTarget.focus({ preventScroll: true });
     const place = async (command: Command) => {
@@ -911,7 +1181,9 @@ function SceneMap({
     if (!isGm || !selected) return;
     const press = (event: globalThis.KeyboardEvent) => {
       const isTurn =
-        event.key.toLowerCase() === "r" && (selected.model || selected.figure) && !event.ctrlKey && !event.metaKey;
+        event.key.toLowerCase() === "r" &&
+        (selected.model || selected.figure || selected.light?.angle) &&
+        !event.ctrlKey && !event.metaKey;
       if ((event.key !== "Delete" && !isTurn) || event.repeat || isWriting(event.target)) return;
       if (document.querySelector("dialog[open]")) return;
       event.preventDefault();
@@ -935,14 +1207,14 @@ function SceneMap({
   const signals = useSignals(scene.id);
   const elevationAt = (square: Point) => tokenAt(tokens, square)?.position.elevation ?? 0;
   const own = route && (route.turns.length > 1 || !isSame(route.turns[0], route.tip))
-    ? measure(isSame(route.turns.at(-1), route.tip) ? route.turns : [...route.turns, route.tip], elevationAt)
+    ? measure(isSame(route.turns.at(-1), route.tip) ? route.turns : [...route.turns, route.tip], elevationAt, grid)
     : undefined;
   useEffect(() => {
     if (tool !== "measure") setRoute(undefined);
   }, [tool]);
   // Many moves of the pointer become a few messages, and the last one always arrives.
   const told = useRef({ at: 0, isShown: false });
-  const drawn = route && isShared && own ? JSON.stringify([...route.turns, route.tip].map(middleOf)) : undefined;
+  const drawn = route && isShared && own ? JSON.stringify([...route.turns, route.tip].map(({ x, y }) => middleOf(grid, { x, y }))) : undefined;
   useEffect(() => {
     if (!drawn && !told.current.isShown) return;
     const tell = () => {
@@ -1018,22 +1290,49 @@ function SceneMap({
     if (drag) {
       const { token, to } = drag;
       return {
-        from: end(token),
-        to: end({ position: to, size: token.size }),
+        from: end(drawnOn(grid, token)),
+        to: end(drawnOn(grid, { ...token, position: to })),
         gap: { from: 0, to: squaresOf(token.size) / 2 },
-        feet: pathLength([token.position, to]),
+        feet: pathLength([token.position, to], grid),
       };
     }
     if (!own && selected && target && selected !== target) {
       return {
-        from: end(selected),
-        to: end(target),
+        from: end(drawnOn(grid, selected)),
+        to: end(drawnOn(grid, target)),
         gap: { from: squaresOf(selected.size) / 2, to: squaresOf(target.size) / 2 },
-        feet: distanceBetween(selected, target),
+        feet: distanceBetween(selected, target, grid),
       };
     }
     return undefined;
   }
+
+  const wallsOf = ({ stroke: kind, from, to }: NonNullable<typeof stroke>) =>
+    stretchesOf(kind, from, to).map((wall) =>
+      wallKind === "wall" || wall.door ? wall : { ...wall, kind: wallKind },
+    );
+  /** What everybody sees of the walls, which for players are only doors. */
+  const seenWalls = walls ?? scene.doors;
+
+  const addLayer = async ({ target: input }: ChangeEvent<HTMLInputElement>) => {
+    const file = input.files?.[0];
+    input.value = "";
+    const at = squareUnder(lens, middle, grid);
+    if (!file || !at) return;
+    const [assetId, size] = await Promise.all([upload(file), imageSize(file)]);
+    if (!assetId) return;
+    // A third of the map, with the shape of the picture.
+    const width = Math.max(1, Math.round(columns / 3));
+    const height = Math.round((size ? (width * size.height) / size.width : width) * 100) / 100;
+    await run({
+      type: "entity.create",
+      kind: "layer",
+      data: {
+        ...{ sceneId: scene.id, name: file.name.replace(/\.\w+$/, "").slice(0, 120) || t.layer.title },
+        ...{ assetId, x: at.x - Math.floor(width / 2), y: at.y - Math.floor(height / 2), width, height },
+      },
+    });
+  };
 
   const [width, height] = [columns * SQUARE, rows * SQUARE];
   const { camera } = flat;
@@ -1042,12 +1341,12 @@ function SceneMap({
     <div className="map">
       <div
         ref={viewport}
-        className={`map-view map-tool-${tool}`}
+        className={`map-view map-tool-${tool} map-enter-${scene.transition ?? "fade"}`}
         role="application"
         aria-label={t.map.label(scene.name)}
         aria-description={[
           t.map.help,
-          ...(walls ? [t.map.helpDoors] : []),
+          ...(doors?.length ? [t.map.helpDoors] : []),
           ...(solid ? [t.map.help3d] : []),
         ].join(" ")}
         tabIndex={0}
@@ -1083,6 +1382,7 @@ function SceneMap({
                 sky={sky}
                 tokens={shown}
                 standings={standings}
+                layers={layers}
                 orbit={orbit.orbit}
                 box={box}
                 seeThrough={isGm}
@@ -1092,10 +1392,10 @@ function SceneMap({
             {standings.length ? (
               <PropMarks shapes={shapes} {...box} movingIds={carriedTo} />
             ) : null}
-            {walls ? <WallsLayer walls={walls} place={lens.seen} {...box} /> : null}
+            {seenWalls?.length ? <WallsLayer walls={seenWalls} place={lens.seen} {...box} /> : null}
             {stroke ? (
               <WallsLayer
-                walls={stretchesOf(stroke.stroke, stroke.from, stroke.to)}
+                walls={wallsOf(stroke)}
                 place={lens.seen}
                 {...box}
                 drawing
@@ -1153,14 +1453,10 @@ function SceneMap({
             }}
           >
             {scene.map2d ? (
-              <img
-                className="world-image"
-                src={assetUrl(scene.map2d.assetId)}
-                alt=""
-                draggable={false}
-              />
+              <Picture className="world-image" assetId={scene.map2d.assetId} />
             ) : null}
-            <div className={scene.map2d ? "world-grid world-grid-over" : "world-grid"} />
+            <FlatLayers layers={layers.filter(({ above }) => !above)} columns={columns} />
+            <FlatGrid grid={grid} isOver={scene.map2d !== undefined} />
             {standings.length ? (
               <Suspense>
                 <FlatProps
@@ -1187,12 +1483,12 @@ function SceneMap({
             {standings.length ? (
               <PropMarks shapes={shapes} width={width} height={height} movingIds={carriedTo} />
             ) : null}
-            {walls ? (
-              <WallsLayer walls={walls} place={onSheet} width={width} height={height} />
+            {seenWalls?.length ? (
+              <WallsLayer walls={seenWalls} place={onSheet} width={width} height={height} />
             ) : null}
             {stroke ? (
               <WallsLayer
-                walls={stretchesOf(stroke.stroke, stroke.from, stroke.to)}
+                walls={wallsOf(stroke)}
                 place={onSheet}
                 width={width}
                 height={height}
@@ -1206,6 +1502,12 @@ function SceneMap({
             {ghosts.map((ghost) => (
               <TokenMark key={ghost.id} token={ghost} isGhost />
             ))}
+            <FlatLayers
+              layers={layers.filter(({ above }) => above)}
+              cover={isGm ? undefined : cover}
+              columns={columns}
+              light={ROOF_LIGHT[sky]}
+            />
             <Suspense>
               <FlatLayer
                 scene={scene}
@@ -1227,6 +1529,23 @@ function SceneMap({
             {line ? <DistanceLabel {...line} place={onSheet} /> : null}
           </div>
         )}
+        <Flickers
+          lens={lens}
+          tokens={shown}
+          lit={scene.fog && scene.autoVision ? vision?.lit : undefined}
+          grid={grid}
+        />
+        <Notes
+          lens={lens}
+          box={box}
+          grid={grid}
+          regions={isGm && !isArranging ? regions.filter(({ shown }) => shown) : regions}
+          drawings={sketch ? [...drawings, sketch] : drawings}
+          pins={pins}
+          layers={isArranging ? laid : []}
+          isArranging={isArranging}
+          isErasing={tool === "rubber"}
+        />
         <Areas
           templates={templates}
           chosenId={shifting?.id ?? areaId}
@@ -1234,8 +1553,8 @@ function SceneMap({
           outline={outlineOn}
           place={lens.seen}
         />
-        <Bubbles lens={lens} tokens={tokens} />
-        <Pointers lens={lens} box={box} signals={signals} own={own} elevationAt={elevationAt} />
+        <Bubbles lens={lens} tokens={shown} />
+        <Pointers lens={lens} box={box} signals={signals} own={own} elevationAt={elevationAt} grid={grid} />
       </div>
 
       <div
@@ -1310,12 +1629,80 @@ function SceneMap({
             <ToolButton tool="door" current={tool} onChoose={chooseTool} label={t.tools.door}>
               <DoorOpen aria-hidden />
             </ToolButton>
+            <ToolButton tool="lock" current={tool} onChoose={chooseTool} label={t.tools.lock}>
+              <KeyRound aria-hidden />
+            </ToolButton>
             <ToolButton tool="erase" current={tool} onChoose={chooseTool} label={t.tools.erase}>
               <Trash2 aria-hidden />
             </ToolButton>
             <ToolButton tool="light" current={tool} onChoose={chooseTool} label={t.tools.light}>
               <Lamp aria-hidden />
             </ToolButton>
+          </div>
+        ) : null}
+        <IconButton
+          label={t.tools.draw}
+          aria-pressed={isDrawing}
+          onClick={() => {
+            setBuilding(false);
+            setArranging(false);
+            setDrawing(!isDrawing);
+            chooseTool(isDrawing ? "move" : "pencil");
+          }}
+        >
+          <Paintbrush aria-hidden />
+        </IconButton>
+        {isDrawing ? (
+          <div className="tools-build" role="group" aria-label={t.tools.draw}>
+            {(
+              [
+                ["pencil", Pencil],
+                ["arrow", ArrowUpRight],
+                ["rectangle", Square],
+                ["ellipse", Circle],
+                ["text", Type],
+                ["rubber", Eraser],
+              ] as const
+            ).map(([one, Icon]) => (
+              <ToolButton key={one} tool={one} current={tool} onChoose={chooseTool} label={t.pen.tools[one]}>
+                <Icon aria-hidden />
+              </ToolButton>
+            ))}
+          </div>
+        ) : null}
+        {isGm ? (
+          <IconButton
+            label={t.tools.arrange}
+            aria-pressed={isArranging}
+            onClick={() => {
+              setBuilding(false);
+              setDrawing(false);
+              setArranging(!isArranging);
+              // The tools of the other groups are no longer at hand.
+              if (needsWalls(tool) || isPen(tool) || tool === "region" || tool === "pin") chooseTool("move");
+            }}
+          >
+            <Layers2 aria-hidden />
+          </IconButton>
+        ) : null}
+        {isArranging ? (
+          <div className="tools-build" role="group" aria-label={t.tools.arrange}>
+            <ToolButton tool="region" current={tool} onChoose={chooseTool} label={t.tools.region}>
+              <Footprints aria-hidden />
+            </ToolButton>
+            <ToolButton tool="pin" current={tool} onChoose={chooseTool} label={t.tools.pin}>
+              <MapPinPlus aria-hidden />
+            </ToolButton>
+            <label className="button icon-button button-quiet" title={t.tools.layer}>
+              <ImagePlus aria-hidden />
+              <input
+                className="visually-hidden"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+                aria-label={t.tools.layer}
+                onChange={addLayer}
+              />
+            </label>
           </div>
         ) : null}
         <hr />
@@ -1340,7 +1727,41 @@ function SceneMap({
           <BoxIcon aria-hidden />
         </IconButton>
       </div>
-      {tool === "floor" && floor ? (
+      {isPen(tool) ? (
+        <PenBar
+          tool={tool}
+          pen={pen}
+          onChange={setPen}
+          drawings={drawings}
+          onClose={() => {
+            setDrawing(false);
+            chooseTool("move");
+          }}
+        />
+      ) : isBuilding && (tool === "wall" || tool === "room") ? (
+        <section className="selected selected-drawing plate" aria-label={t.walls.title}>
+          <p className="selected-about" role="status">
+            {t.walls.hints[wallKind]}
+          </p>
+          <div className="selected-main">
+            <div className="area-fields">
+              <SelectField
+                label={t.walls.title}
+                value={wallKind}
+                choices={choicesOf(t.walls.kinds)}
+                required
+                onChange={(next) => setWallKind(next ?? "wall")}
+              />
+            </div>
+          </div>
+        </section>
+      ) : tool === "lock" ? (
+        <section className="selected selected-drawing plate" aria-label={t.tools.lock}>
+          <p className="selected-about" role="status">
+            {t.walls.lockHint}
+          </p>
+        </section>
+      ) : tool === "floor" && floor ? (
         <section className="selected selected-drawing plate" aria-label={floor.name}>
           <p className="selected-about" role="status">
             {begun ? t.map.floor.end : t.map.floor.hint}
@@ -1378,7 +1799,33 @@ interface Move {
   to: Position;
 }
 
-const middleOf = ({ x, y }: Point): Point => ({ x: Math.max(0, x + 0.5), y: Math.max(0, y + 0.5) });
+const middleOf = (grid: Grid | undefined, { x, y }: Point): Point => {
+  const middle = centerOf(grid, x, y);
+  return { x: Math.max(0, middle.x), y: Math.max(0, middle.y) };
+};
+
+const rounded = ({ x, y }: Point): Point => ({
+  x: Math.round(x * 100) / 100,
+  y: Math.round(y * 100) / 100,
+});
+
+/** How many squares somebody goes when they are dragged that far. */
+function stepOf(grid: Grid | undefined, { x, y }: Point, by: Point): Point {
+  if (grid?.shape === "none") return { x: Math.round(by.x * 20) / 20, y: Math.round(by.y * 20) / 20 };
+  const down = Math.round(by.y);
+  const across = Math.round(by.x + shiftOf(grid, y) - shiftOf(grid, y + down));
+  return { x: across, y: down };
+}
+
+/** A layer whose corner goes to a point. It keeps its shape, its middle and its turn. */
+function grown(layer: SeenLayer, to: Point): SeenLayer {
+  const { x, y, width, height } = layer;
+  const middle = { x: x + width / 2, y: y + height / 2 };
+  const by = Math.hypot(to.x - middle.x, to.y - middle.y) / (Math.hypot(width, height) / 2);
+  const scale = Math.min(1000 / Math.max(width, height), Math.max(0.2 / Math.min(width, height), by));
+  const [wide, high] = [width * scale, height * scale].map((side) => Math.round(side * 100) / 100) as [number, number];
+  return { ...layer, ...rounded({ x: middle.x - wide / 2, y: middle.y - high / 2 }), width: wide, height: high };
+}
 const isSame = (a: Point | undefined, b: Point) => a?.x === b.x && a.y === b.y;
 
 type Placed = Pick<SeenToken, "position" | "size" | "model" | "area">;
@@ -1566,12 +2013,13 @@ function AreaOutline({
   );
 }
 
-const needsWalls = (tool: Tool) => isStroke(tool) || tool === "erase" || tool === "light";
+const needsWalls = (tool: Tool) =>
+  isStroke(tool) || tool === "erase" || tool === "light" || tool === "lock";
 
 /** The square under a point of the screen. It can be outside the scene. */
-function squareUnder(lens: Lens, point: Point): Point | undefined {
+function squareUnder(lens: Lens, point: Point, grid: Grid | undefined): Point | undefined {
   const at = lens.at(point);
-  return at && { x: Math.floor(at.x), y: Math.floor(at.y) };
+  return at && squareAt(grid, at);
 }
 
 function pointIn(element: Element, event: { clientX: number; clientY: number }): Point {

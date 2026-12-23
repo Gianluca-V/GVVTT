@@ -1,6 +1,6 @@
-import { distanceBetween } from "@gvvtt/rules";
+import { distanceBetween, middleOf, muffled } from "@gvvtt/rules";
 import type { SeenNoise } from "@gvvtt/server";
-import type { SeenToken } from "../table/model";
+import type { SeenScene, SeenToken } from "../table/model";
 
 interface Going {
   startedAt: number;
@@ -34,11 +34,16 @@ const FROM_NOWHERE = 0.5;
 export function noisesAround(
   tokens: readonly SeenToken[],
   ear: SeenToken | undefined,
+  { grid, walls = [], fog, autoVision }: Partial<SeenScene> = {},
 ): SeenNoise[] {
   return tokens.flatMap((token) => {
     const { id, sceneId, sound } = token;
     if (!sound) return [];
-    const near = ear ? 1 - distanceBetween(ear, token) / sound.radius : FROM_NOWHERE;
+    const inTheWay = fog && autoVision ? walls : [];
+    const near = ear
+      ? (1 - distanceBetween(ear, token, grid) / sound.radius) *
+        muffled(inTheWay, middleOf(ear, grid), middleOf(token, grid))
+      : FROM_NOWHERE;
     const volume = Math.round(sound.volume * near * 100) / 100;
     return volume > 0 ? [{ id, sceneId, assetId: sound.assetId, volume }] : [];
   });

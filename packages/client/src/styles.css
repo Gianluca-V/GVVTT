@@ -541,7 +541,7 @@ input[type="color"] {
   gap: 0.5rem;
 }
 
-.image-field img {
+.image-field :is(img, video) {
   width: 4rem;
   height: 4rem;
   border: 1px solid var(--gv-hierro);
@@ -686,9 +686,12 @@ input[type="color"] {
 }
 
 .strip-scene {
+  display: flex;
   flex: 0 1 auto;
+  align-items: center;
+  gap: 0.5rem;
   min-width: 0;
-  max-width: 16rem;
+  max-width: 24rem;
   padding: 0.5rem 0.75rem;
 }
 
@@ -945,8 +948,20 @@ button.turn:hover {
 .map-tool-door,
 .map-tool-erase,
 .map-tool-light,
-.map-tool-floor {
+.map-tool-floor,
+.map-tool-lock,
+.map-tool-region,
+.map-tool-pin,
+.map-tool-pencil,
+.map-tool-arrow,
+.map-tool-rectangle,
+.map-tool-ellipse,
+.map-tool-rubber {
   cursor: crosshair;
+}
+
+.map-tool-text {
+  cursor: text;
 }
 
 .world {
@@ -1173,6 +1188,40 @@ button.turn:hover {
   stroke: var(--gv-hueso);
   stroke-linecap: butt;
   stroke-width: calc(6px * var(--unzoom));
+}
+
+.walls .door-locked,
+.walls .door-secret {
+  stroke-linecap: butt;
+  stroke-width: calc(17px * var(--unzoom));
+}
+
+.walls .door-locked {
+  stroke: #d8432f;
+}
+
+.walls .door-secret {
+  stroke: #9b6bd8;
+}
+
+.walls .wall-window,
+.walls .wall-curtain,
+.walls .wall-barrier {
+  stroke-width: calc(5px * var(--unzoom));
+}
+
+.walls .wall-window {
+  stroke: #6fc3e8;
+}
+
+.walls .wall-curtain {
+  stroke: #d889b8;
+  stroke-dasharray: calc(9px * var(--unzoom)) calc(6px * var(--unzoom));
+}
+
+.walls .wall-barrier {
+  stroke: #e8c15a;
+  stroke-dasharray: calc(1px * var(--unzoom)) calc(9px * var(--unzoom));
 }
 
 /* An open door leaves gaps to look through. */
@@ -1761,6 +1810,18 @@ button.turn:hover {
   border-radius: 4px;
   background: var(--gv-panel);
   box-shadow: 0 4px 14px rgb(0 0 0 / 50%);
+}
+
+/* On a low screen they go side by side, so that none of them is out of sight. */
+@media (max-height: 50rem) and (min-width: 48.01rem) {
+  .tools:not(.tools-folded) {
+    grid-template-columns: auto auto;
+  }
+
+  .tools > :is(hr, .tools-fold) {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+  }
 }
 
 .tools hr {
@@ -4199,6 +4260,335 @@ button.row-name:hover {
 
 .map-tool-area {
   cursor: crosshair;
+}
+
+/* What lies on the map and is not a token */
+
+.world-hexagons {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  opacity: 0.6;
+}
+
+.world-hexagons path {
+  fill: none;
+  stroke: rgb(20 16 14 / 60%);
+  stroke-width: calc(1px * var(--unzoom));
+  vector-effect: none;
+}
+
+.world-hexagons pattern path {
+  stroke-width: calc(1px * var(--unzoom) / 64);
+}
+
+.world-hexagons .hexagon-edge {
+  stroke: var(--gv-grilla);
+  stroke-width: calc(3px * var(--unzoom) / 64);
+}
+
+.layers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.layer {
+  position: absolute;
+  transition: opacity 260ms ease-out;
+}
+
+.layer > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+.flicker {
+  position: absolute;
+  background: radial-gradient(closest-side, var(--flame), transparent);
+  mix-blend-mode: screen;
+  opacity: 0.12;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.flicker-torch {
+  animation: flicker-torch 1.7s linear infinite;
+}
+
+.flicker-pulse {
+  animation: flicker-pulse 3.4s ease-in-out infinite;
+}
+
+.flicker-storm {
+  animation: flicker-storm 7s linear infinite;
+}
+
+@keyframes flicker-torch {
+  0%,
+  100% {
+    opacity: 0.1;
+  }
+
+  18% {
+    opacity: 0.2;
+  }
+
+  31% {
+    opacity: 0.12;
+  }
+
+  47% {
+    opacity: 0.24;
+  }
+
+  66% {
+    opacity: 0.14;
+  }
+
+  82% {
+    opacity: 0.21;
+  }
+}
+
+@keyframes flicker-pulse {
+  0%,
+  100% {
+    opacity: 0.04;
+  }
+
+  50% {
+    opacity: 0.32;
+  }
+}
+
+/* Two flashes together and a long pause: never more than three each second. */
+@keyframes flicker-storm {
+  0%,
+  8%,
+  14%,
+  100% {
+    opacity: 0.02;
+  }
+
+  4% {
+    opacity: 0.45;
+  }
+
+  11% {
+    opacity: 0.3;
+  }
+}
+
+.notes {
+  position: absolute;
+  inset: 0;
+  z-index: 99999;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.notes svg:not(.pin svg) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.region {
+  fill-opacity: 0.14;
+  stroke-width: 2px;
+  stroke-dasharray: 10 6;
+}
+
+.region-off {
+  opacity: 0.45;
+}
+
+.layer-edge {
+  fill: none;
+  stroke: var(--gv-hueso);
+  stroke-width: 2px;
+  stroke-dasharray: 4 4;
+}
+
+.drawing {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+text.drawing {
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: rgb(20 16 14 / 75%);
+  stroke-width: 3px;
+  dominant-baseline: middle;
+  white-space: pre;
+}
+
+.drawing-hidden {
+  opacity: 0.55;
+}
+
+.notes-erasing .drawing-own {
+  pointer-events: visible;
+}
+
+.notes-erasing .drawing-own:hover {
+  opacity: 0.4;
+}
+
+.pin,
+.layer-name,
+.region-name {
+  position: absolute;
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.pin {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid var(--gv-obsidiana);
+  border-radius: 50% 50% 50% 0;
+  background: var(--pin);
+  color: var(--gv-obsidiana);
+  outline: 1px solid var(--gv-hueso);
+  place-items: center;
+  /* Its point is on the place. */
+  transform: translate(0, -100%);
+}
+
+.pin::after {
+  content: "";
+  position: absolute;
+  inset: -0.375rem;
+}
+
+.pin:focus-visible {
+  outline: 3px solid var(--gv-llama);
+}
+
+.pin svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.pin-hidden {
+  opacity: 0.6;
+}
+
+.pin-name,
+.layer-name,
+.region-name {
+  padding: 0.125rem 0.375rem;
+  border-radius: 3px;
+  background: var(--gv-obsidiana);
+  color: var(--gv-hueso);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.pin-name {
+  position: absolute;
+  bottom: calc(100% + 0.25rem);
+  left: 0;
+  visibility: hidden;
+}
+
+.pin:hover .pin-name,
+.pin:focus-visible .pin-name {
+  visibility: visible;
+}
+
+.layer-name,
+.region-name {
+  min-height: 1.75rem;
+  cursor: grab;
+  transform: translate(-50%, -50%);
+}
+
+.region-name {
+  cursor: pointer;
+}
+
+.layer-corner {
+  background: var(--gv-llama);
+  cursor: nwse-resize;
+}
+
+.floors {
+  display: flex;
+  align-items: center;
+}
+
+.floors strong {
+  min-width: 1.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.deeds {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  gap: 0.75rem;
+  list-style: none;
+}
+
+.deeds > li {
+  padding: 0.75rem;
+  border: 1px solid var(--gv-hierro);
+  border-radius: 4px;
+}
+
+.deeds header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.map-enter-fade .world,
+.map-enter-fade .solid {
+  animation: enter-fade 320ms ease-out;
+}
+
+.map-enter-iris {
+  animation: enter-iris 700ms ease-out;
+}
+
+.map-enter-slide {
+  animation: enter-slide 460ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes enter-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes enter-iris {
+  from {
+    clip-path: circle(0% at 50% 50%);
+  }
+
+  to {
+    clip-path: circle(75% at 50% 50%);
+  }
+}
+
+@keyframes enter-slide {
+  from {
+    transform: translateX(12%);
+    opacity: 0;
+  }
 }
 
 /* Rolls that the table waits for */

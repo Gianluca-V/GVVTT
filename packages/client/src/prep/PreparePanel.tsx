@@ -1,8 +1,9 @@
 import type { Item } from "@gvvtt/rules";
 import type { ActorRef, EditableKind } from "@gvvtt/server";
 import { Copy, CopyPlus, Eye, EyeOff, MapPin, Pencil, RotateCcw, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { t } from "../i18n";
+import { LAMP_COLOR } from "../map/lighting";
 import { Section } from "../sheet/parts";
 import { linkFor } from "../table/link";
 import {
@@ -25,7 +26,66 @@ import { Bestiary } from "./Bestiary";
 import { draggable } from "./carry";
 import { describeChange, latestUndoable } from "./history";
 import { placeCommand } from "./place";
+import { readUvtt, UVTT_FILES } from "./uvtt";
 import { OriginalItems, Props } from "./Props";
+
+/** Makes a scene from a map that another program saved with its walls and its lamps. */
+function ImportMap() {
+  const { run, upload, openScene, warn } = useTable();
+  const [isBusy, setBusy] = useState(false);
+  const id = useId();
+  const bring = async (file: File) => {
+    const map = readUvtt(await file.text(), file.name.replace(/\.\w+$/, "").slice(0, 120) || t.scene.title);
+    if (!map) return warn(t.prepare.notAMap);
+    const assetId = map.image && (await upload(map.image));
+    if (map.image && !assetId) return;
+    const scene = await run<{ id: string }>({
+      type: "entity.create",
+      kind: "scene",
+      data: { ...map.scene, ...(assetId ? { map2d: { assetId } } : {}) },
+    });
+    if (!scene) return;
+    openScene(scene.id);
+    if (map.lamps.length) {
+      await run({
+        type: "entity.create-many",
+        entities: map.lamps.map(({ position, light }) => ({
+          kind: "token",
+          data: {
+            sceneId: scene.id,
+            name: t.token.lamp,
+            position: { ...position, elevation: 0 },
+            hidden: true,
+            color: LAMP_COLOR,
+            light,
+          },
+        })),
+      });
+    }
+    if (map.lost) warn(t.prepare.lostWalls(map.lost));
+  };
+  return (
+    <>
+      <label className="button button-plain" htmlFor={id} aria-disabled={isBusy} title={t.prepare.importHint}>
+        {isBusy ? t.prepare.importing : t.prepare.importMap}
+      </label>
+      <input
+        id={id}
+        className="visually-hidden"
+        type="file"
+        accept={UVTT_FILES}
+        disabled={isBusy}
+        onChange={async ({ target }) => {
+          const [file] = target.files ?? [];
+          target.value = "";
+          if (!file) return;
+          setBusy(true);
+          await bring(file).finally(() => setBusy(false));
+        }}
+      />
+    </>
+  );
+}
 
 interface Named {
   id: string;
@@ -103,7 +163,10 @@ function Scenes() {
       ) : (
         <p className="empty">{t.prepare.noScenes}</p>
       )}
-      <Button onClick={() => edit({ kind: "scene" })}>{t.prepare.newScene}</Button>
+      <div className="button-row">
+        <Button onClick={() => edit({ kind: "scene" })}>{t.prepare.newScene}</Button>
+        <ImportMap />
+      </div>
     </Section>
   );
 }

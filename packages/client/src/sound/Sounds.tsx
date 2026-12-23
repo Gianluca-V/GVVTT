@@ -33,7 +33,7 @@ export function Sounds() {
   const noises = useMemo(
     () =>
       isGm
-        ? noisesAround(tokens, selected)
+        ? noisesAround(tokens, selected, scene)
         : listOf<SeenNoise>(entries, "noise").filter(({ sceneId }) => sceneId === scene?.id),
     [entries, isGm, scene, tokens, selected],
   );

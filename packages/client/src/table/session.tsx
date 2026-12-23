@@ -49,9 +49,12 @@ export interface Editing {
     | "feat"
     | "item"
     | "journal"
+    | "layer"
     | "npc"
+    | "pin"
     | "playlist"
     | "random-table"
+    | "region"
     | "scene"
     | "spell"
     | "token"
@@ -258,6 +261,17 @@ export function TableProvider({
     ) ??
     scenes.find(({ visible }) => visible) ??
     scenes[0];
+  // Whoever goes up a stair or through a portal keeps looking at their own character.
+  const places = useRef<ReadonlyMap<string, string>>(new Map());
+  useEffect(() => {
+    const own = listOf<SeenToken>(entries, "token").filter(
+      ({ actor }) => actor?.kind === "character" && ownCharacters.includes(actor.id),
+    );
+    const before = places.current;
+    places.current = new Map(own.map(({ id, sceneId: at }) => [id, at]));
+    const gone = own.find(({ id, sceneId: at }) => before.has(id) && before.get(id) !== at);
+    if (gone && before.get(gone.id) === scene?.id) setSceneId(gone.sceneId);
+  }, [entries, ownCharacters, scene?.id]);
   const tokens = useMemo(() => (scene ? tokensOf(entries, scene.id) : []), [entries, scene]);
   const selected = tokens.find(({ id }) => id === selectedId);
   const targets = useMemo(

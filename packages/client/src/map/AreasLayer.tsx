@@ -1,4 +1,4 @@
-import { AREA_SHAPES } from "@gvvtt/rules";
+import { AREA_SHAPES, feetPerSquare } from "@gvvtt/rules";
 import { Crosshair, Eye, EyeOff, Link2, Link2Off, Trash2, X } from "lucide-react";
 import { t } from "../i18n";
 import { useTable } from "../table/session";
@@ -22,14 +22,15 @@ export function Areas({
   outline(corners: readonly Point[]): readonly Point[];
   place(place: Place): Seen;
 }) {
-  const { tokens } = useTable();
+  const { tokens, scene } = useTable();
+  const grid = scene?.grid;
   if (templates.length === 0) return null;
   return (
     <div className="areas">
       <svg aria-hidden>
         {templates.map((template) => {
           const { id, color, hidden } = template;
-          const points = outline(cornersOf(template, tokens)).map(({ x, y }) => `${x},${y}`);
+          const points = outline(cornersOf(template, tokens, grid)).map(({ x, y }) => `${x},${y}`);
           const look = [id === chosenId ? "area-chosen" : "", hidden ? "area-hidden" : ""];
           return (
             <polygon key={id} points={points.join(" ")} fill={color} stroke={color} className={look.join(" ")} />
@@ -37,7 +38,7 @@ export function Areas({
         })}
       </svg>
       {templates.map((template) => {
-        const { origin, angle = 0, size, shape } = placed(template, tokens);
+        const { origin, angle = 0, size, shape } = placed(template, tokens, grid);
         const { x, y } = place({ ...origin, z: 0 });
         const label = template.name || t.areas.shapes[shape];
         if (!canMove(template)) {
@@ -49,8 +50,8 @@ export function Areas({
         }
         const turn = (angle * Math.PI) / 180;
         const tip = place({
-          x: origin.x + (Math.cos(turn) * size) / 5,
-          y: origin.y + (Math.sin(turn) * size) / 5,
+          x: origin.x + (Math.cos(turn) * size) / feetPerSquare(grid),
+          y: origin.y + (Math.sin(turn) * size) / feetPerSquare(grid),
           z: 0,
         });
         return (
@@ -137,8 +138,8 @@ export function DraftBar({ draft }: { draft: Draft }) {
 
 /** What can be done with an area that is on the map. */
 export function AreaBar({ template, onClose }: { template: SeenTemplate; onClose(): void }) {
-  const { tokens, run, aimAt, isGm, selected } = useTable();
-  const inside = insideOf(template, tokens);
+  const { tokens, run, aimAt, isGm, selected, scene } = useTable();
+  const inside = insideOf(template, tokens, scene?.grid);
   const { id, name, shape, hidden = false, tokenId } = template;
   const holder = tokens.find((token) => token.id === tokenId);
   const change = (patch: Partial<SeenTemplate>) => {
@@ -170,7 +171,7 @@ export function AreaBar({ template, onClose }: { template: SeenTemplate; onClose
             <IconButton
               label={t.areas.release(holder.name)}
               onClick={() =>
-                change({ tokenId: undefined, origin: placed(template, tokens).origin })
+                change({ tokenId: undefined, origin: placed(template, tokens, scene?.grid).origin })
               }
             >
               <Link2Off aria-hidden />

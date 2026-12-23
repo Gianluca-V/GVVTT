@@ -1,5 +1,6 @@
 import { useTable } from "../table/session";
 import { CampaignEditor, ItemEditor, SceneEditor, TokenEditor } from "./SmallEditors";
+import { LayerEditor, PinEditor, RegionEditor } from "./PlaceEditors";
 import { CharacterEditor } from "./CharacterEditor";
 import { FeatEditor, SpellEditor } from "./EntryEditor";
 import { NpcEditor } from "./NpcEditor";
@@ -43,6 +44,12 @@ export function Editor() {
       return <ItemEditor key={key} {...props} />;
     case "journal":
       return <JournalEditor key={key} {...props} />;
+    case "layer":
+      return <LayerEditor key={key} {...props} />;
+    case "pin":
+      return <PinEditor key={key} {...props} />;
+    case "region":
+      return <RegionEditor key={key} {...props} />;
     case "npc":
       return <NpcEditor key={key} {...props} />;
     case "playlist":

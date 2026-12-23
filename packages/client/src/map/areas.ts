@@ -1,4 +1,4 @@
-import { type Area, middleOf, outlineOf, reaches, sidesOf } from "@gvvtt/rules";
+import { type Area, type Grid, middleOf, outlineOf, reaches, sidesOf } from "@gvvtt/rules";
 import type { Template } from "@gvvtt/server";
 import type { SeenToken } from "../table/model";
 import { isFigure } from "../table/model";
@@ -29,26 +29,34 @@ const holderOf = ({ tokenId }: Pick<SeenTemplate, "tokenId">, tokens: readonly S
   tokenId === undefined ? undefined : tokens.find(({ id }) => id === tokenId);
 
 /** Where an area is now, which is wherever its token has gone. */
-export function placed(template: SeenTemplate, tokens: readonly SeenToken[]): Area {
+export function placed(template: SeenTemplate, tokens: readonly SeenToken[], grid?: Grid): Area {
   const holder = holderOf(template, tokens);
-  return holder ? { ...template, origin: middleOf(holder) } : template;
+  return holder ? { ...template, origin: middleOf(holder, grid) } : template;
 }
 
-export function cornersOf(template: SeenTemplate, tokens: readonly SeenToken[]): Point[] {
+export function cornersOf(
+  template: SeenTemplate,
+  tokens: readonly SeenToken[],
+  grid?: Grid,
+): Point[] {
   const holder = holderOf(template, tokens);
   const side = holder && { side: sidesOf(holder).columns };
-  return outlineOf(placed(template, tokens), side);
+  return outlineOf(placed(template, tokens, grid), side, grid);
 }
 
 /** Whoever is inside, without the one that holds an emanation. */
-export function insideOf(template: SeenTemplate, tokens: readonly SeenToken[]): SeenToken[] {
+export function insideOf(
+  template: SeenTemplate,
+  tokens: readonly SeenToken[],
+  grid?: Grid,
+): SeenToken[] {
   const holder = holderOf(template, tokens);
   return tokens.filter(
     (token) =>
       !token.fixed &&
       (!token.model || isFigure(token)) &&
       !(template.shape === "emanation" && token === holder) &&
-      reaches(template, token, holder),
+      reaches(template, token, holder, grid),
   );
 }
 

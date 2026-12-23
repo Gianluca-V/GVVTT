@@ -7,6 +7,7 @@ import { Button, CheckField, IconButton } from "../ui/controls";
 import { SoundButton } from "../sound/SoundButton";
 import { Dialog } from "../ui/Dialog";
 import { Embers } from "../ui/Embers";
+import { Floors } from "./Floors";
 import { TokenFace } from "./TokenFace";
 import { TurnOrder } from "./TurnOrder";
 
@@ -55,6 +56,7 @@ export function CombatStrip() {
         ) : (
           <h1>{scene.name}</h1>
         )}
+        <Floors />
       </div>
       {combat ? (
         <>

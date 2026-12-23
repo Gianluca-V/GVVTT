@@ -9,6 +9,7 @@ import type {
   NpcSheet,
   Sides,
   Size,
+  Wall,
 } from "@gvvtt/rules";
 import { brighterOf, createContent, createSrdPack, publicItem, sidesOf, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
 import type { ActorRef, EntityOf, RollResult, Scene, SceneVision, TokenDetails } from "@gvvtt/server";
@@ -24,7 +25,10 @@ export type SeenScene = Omit<
   Scene,
   "gmNotes" | "visible" | "walls" | "light" | "autoVision"
 > &
-  Partial<Scene>;
+  Partial<Scene> & {
+    /** The doors that a player knows. The GM has all the walls instead. */
+    doors?: Wall[];
+  };
 export type Journal = Omit<EntityOf<"journal">, "visibility"> &
   Partial<Pick<EntityOf<"journal">, "visibility">> & {
     /** For players: who wrote it, and what they can do with it. */
@@ -43,6 +47,8 @@ export interface SeenToken {
   name: string;
   size: Size;
   position: Position;
+  /** Its height in feet, when what is drawn has another scale. */
+  feetUp?: number;
   image?: string;
   color: string;
   hidden: boolean;

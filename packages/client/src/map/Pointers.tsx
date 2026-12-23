@@ -1,11 +1,12 @@
 import type { Signal } from "@gvvtt/server";
+import type { Grid } from "@gvvtt/rules";
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import type { SeenPlayer } from "../table/model";
 import { listOf } from "../table/model";
 import { useTable } from "../table/session";
 import type { Lens } from "./lens";
-import { type Measured, measure } from "./ruler";
+import { type Measured, measure, stopAt } from "./ruler";
 
 type Ping = Extract<Signal, { kind: "ping" }> & { key: number };
 type Ruler = Extract<Signal, { kind: "ruler" }>;
@@ -19,9 +20,6 @@ const EDGE = 28;
 const COLORS = ["#7fb4ff", "#8fe08a", "#e58cff", "#ffd45a", "#6fe0d6", "#ff9f6b", "#c9b2ff", "#f58fb0"];
 
 let lastPing = 0;
-
-/** Rulers arrive as the middle of each square. */
-const squareOf = ({ x, y }: { x: number; y: number }) => ({ x: Math.floor(x), y: Math.floor(y) });
 
 /** What the others point at and measure in a scene. */
 export function useSignals(sceneId: string) {
@@ -84,6 +82,7 @@ export function Pointers({
   signals: { pings, rulers },
   own,
   elevationAt,
+  grid,
 }: {
   lens: Lens;
   box: { width: number; height: number };
@@ -91,6 +90,7 @@ export function Pointers({
   /** What this person measures, which nobody has to tell them. */
   own: Measured | undefined;
   elevationAt(square: { x: number; y: number }): number;
+  grid: Grid | undefined;
 }) {
   const colorOf = useColors();
   return (
@@ -99,7 +99,8 @@ export function Pointers({
         <Route
           key={by.id}
           lens={lens}
-          measured={measure(points.map(squareOf), elevationAt)}
+          // They arrive as the middle of each square.
+          measured={measure(points.map((point) => stopAt(grid, point)), elevationAt, grid)}
           color={colorOf(by.id)}
           name={by.name}
         />

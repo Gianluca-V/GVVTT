@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { FeatEditor, SpellEditor } from "../src/editors/EntryEditor";
 import { NpcEditor } from "../src/editors/NpcEditor";
+import { LayerEditor, PinEditor, RegionEditor } from "../src/editors/PlaceEditors";
 import { ItemEditor } from "../src/editors/SmallEditors";
 import { PlaylistEditor } from "../src/sound/PlaylistEditor";
 import {
@@ -27,6 +28,7 @@ vi.mock("../src/table/session", () => ({
     content: { classes: new Map(), items: new Map() },
     entries: new Map(),
     tokens: [],
+    scenes: [],
     isGm: true,
   }),
 }));
@@ -41,10 +43,15 @@ it.each([
   ["deck", DeckEditor, EDITABLE_SCHEMAS.deck],
   ["container", ContainerEditor, EDITABLE_SCHEMAS.container],
   ["encounter", EncounterEditor, EDITABLE_SCHEMAS.encounter],
-] as const)("creates a %s with only a name and what the form already shows", (_, Editor, schema) => {
-  renderToStaticMarkup(createElement(Editor as typeof FeatEditor, { id: undefined, saved: {} }));
+  ["region", RegionEditor, EDITABLE_SCHEMAS.region, { areas: [{ x: 1, y: 2, columns: 3, rows: 1 }] }],
+  ["pin", PinEditor, EDITABLE_SCHEMAS.pin, { x: 1.5, y: 2 }],
+  ["layer", LayerEditor, EDITABLE_SCHEMAS.layer, { assetId: `${"0".repeat(64)}.png`, x: 0, y: 0, width: 2, height: 2 }],
+] as const)("creates a %s with only a name and what the form already shows", (...[, Editor, schema, place]) => {
+  // What lies on the map comes with its place, which is where somebody pressed.
+  const saved = place ? { sceneId: "cave", ...place } : {};
+  renderToStaticMarkup(createElement(Editor as typeof FeatEditor, { id: undefined, saved }));
   const changes = form.changes();
-  const data = { id: "new", name: "Nuevo", ...changes?.patch };
+  const data = { id: "new", name: "Nuevo", ...saved, ...changes?.patch };
   expect(schema.safeParse(data).error?.issues ?? []).toEqual([]);
   // Nobody wrote anything yet, so closing the form has nothing to warn about.
   expect(changes?.untouched ?? true).toBe(true);

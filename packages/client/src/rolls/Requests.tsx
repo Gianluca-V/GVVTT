@@ -127,7 +127,7 @@ function Card({ request }: { request: SeenRequest }) {
   );
 }
 
-const TESTS: readonly (readonly [string, Test])[] = [
+export const TESTS: readonly (readonly [string, Test])[] = [
   ...ABILITIES.map((ability) => [`save:${ability}`, { kind: "save", ability } as const] as const),
   ...SKILLS.map((skill) => [`skill:${skill}`, { kind: "skill", skill } as const] as const),
   ...ABILITIES.map((ability) => [`ability:${ability}`, { kind: "ability", ability } as const] as const),

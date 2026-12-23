@@ -16,6 +16,9 @@ import { HealthIcon } from "../ui/HealthIcon";
 import { Button, IconButton, NumberField } from "../ui/controls";
 import { type OwnStates, StatePicker } from "./States";
 
+/** Besides darkvision, which has its own sum. */
+const SENSES = ["blindsight", "tremorsense", "truesight", "seesInvisible"] as const;
+
 /** A part of the sheet that folds. */
 export function Section({
   title,
@@ -146,6 +149,11 @@ export function Vitals({
           sum={{ lines: [{ label: origin.darkvision, value: t.feet(sheet.darkvision) }] }}
         />
       ) : null}
+      {SENSES.map((sense) =>
+        sheet.senses[sense] ? (
+          <Box key={sense} label={t.sheet.senses[sense]} value={t.feet(sheet.senses[sense] ?? 0)} />
+        ) : null,
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { distanceBetween } from "@gvvtt/rules";
+import { centerOf, distanceBetween, feetPerSquare, type Grid, squareAt } from "@gvvtt/rules";
 import type { SeenToken } from "../table/model";
 import type { Point } from "./camera";
 import type { Place } from "./orbit";
@@ -22,19 +22,30 @@ export interface Measured {
 export function measure(
   squares: readonly Point[],
   elevationAt: (square: Point) => number,
-  feetPerSquare = 5,
+  grid?: Grid,
 ): Measured {
-  const place = ({ x, y }: Point): Place => ({ x: x + 0.5, y: y + 0.5, z: elevationAt({ x, y }) / feetPerSquare });
+  const place = ({ x, y }: Point): Place => ({
+    ...centerOf(grid, x, y),
+    z: elevationAt({ x, y }) / feetPerSquare(grid),
+  });
   const legs = squares.slice(1).map((to, index): Leg => {
     const from = squares[index] ?? to;
     const [a, b] = [from, to].map((point) => ({
       size: "medium" as const,
       position: { ...point, elevation: elevationAt(point) },
     })) as [Pick<SeenToken, "position" | "size">, Pick<SeenToken, "position" | "size">];
-    return { from: place(from), to: place(to), feet: distanceBetween(a, b) };
+    return { from: place(from), to: place(to), feet: distanceBetween(a, b, grid) };
   });
   return { legs, feet: legs.reduce((sum, { feet }) => sum + feet, 0) };
 }
+
+/** The square where a ruler stops. Without squares, the very place that somebody points at. */
+export const stopAt = (grid: Grid | undefined, point: Point): Point =>
+  grid?.shape === "none" ? { x: point.x - 0.5, y: point.y - 0.5 } : squareAt(grid, point);
+
+/** Feet between two points of the map, counted as the table does. */
+export const squaresBetween = (grid: Grid | undefined, from: Point, to: Point): number =>
+  measure([stopAt(grid, from), stopAt(grid, to)], () => 0, grid).feet;
 
 /** Adds where somebody turns. Touching the same square again ends the measuring. */
 export function withTurn(squares: readonly Point[], next: Point): Point[] | undefined {

@@ -1,4 +1,4 @@
-import { isFloor, type Item, nameColorOf, shownFacts, sidesOf, TOKEN_FACTS } from "@gvvtt/rules";
+import { type Grid, isFloor, type Item, nameColorOf, shownFacts, sidesOf, TOKEN_FACTS } from "@gvvtt/rules";
 import type { EntityOf } from "@gvvtt/server";
 import { useWorkshop } from "../catalog/Details";
 import { t } from "../i18n";
@@ -12,6 +12,7 @@ import {
   choicesOf,
   ImageField,
   NumberField,
+  RangeField,
   SelectField,
   TextField,
   ToggleSet,
@@ -20,6 +21,7 @@ import { useDraft } from "../ui/draft";
 import { EMBLEMS } from "../ui/emblems";
 import { FolderField } from "../ui/folders";
 import { ItemName } from "../ui/ItemName";
+import { Group } from "./CharacterEditor";
 import { type EditorProps, EntityForm } from "./EntityForm";
 import { SoundFields } from "../sound/SoundFields";
 import { CalendarFields } from "../story/CalendarFields";
@@ -109,6 +111,7 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
       <ImageField
         label={t.scene.map}
         assetId={draft.map2d?.assetId}
+        withVideos
         onChange={(assetId, size) =>
           set({
             map2d: assetId ? { assetId } : undefined,
@@ -135,7 +138,6 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
           min={1}
           max={200}
           required
-          hint={t.scene.gridHint}
         />
         <NumberField
           label={t.scene.rows}
@@ -152,12 +154,50 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
         onChange={(visible) => set({ visible })}
       />
       <FogFields draft={draft} set={set} />
+      {draft.fog && draft.autoVision ? (
+        <CheckField
+          label={t.scene.passWalls}
+          checked={draft.passWalls ?? false}
+          onChange={(passWalls) => set({ passWalls })}
+        />
+      ) : null}
       {id && saved.fog ? (
         <div className="button-row">
           <Button onClick={() => coverAll(true)}>{t.scene.revealAll}</Button>
           <Button onClick={() => coverAll(false)}>{t.scene.coverAll}</Button>
         </div>
       ) : null}
+      <GridFields grid={draft.grid} onChange={(grid) => set({ grid })} />
+      <Group title={t.scene.place}>
+        <div className="fields">
+          <TextField
+            label={t.scene.building}
+            hint={t.scene.buildingHint}
+            value={draft.floor?.building}
+            maxLength={120}
+            onChange={(building) =>
+              set({ floor: building ? { building, level: draft.floor?.level ?? 0 } : undefined })
+            }
+          />
+          {draft.floor ? (
+            <NumberField
+              label={t.scene.level}
+              value={draft.floor.level}
+              min={-50}
+              max={200}
+              required
+              onChange={(level = 0) => draft.floor && set({ floor: { ...draft.floor, level } })}
+            />
+          ) : null}
+          <SelectField
+            label={t.scene.transition}
+            value={draft.transition}
+            empty={t.scene.transitions.fade}
+            choices={choicesOf(t.scene.transitions).filter(([id]) => id !== "fade" || draft.transition === "fade")}
+            onChange={(transition) => set({ transition })}
+          />
+        </div>
+      </Group>
       <AreaField
         label={t.description}
         value={draft.description}
@@ -169,6 +209,72 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
         onChange={(gmNotes) => set({ gmNotes })}
       />
     </EntityForm>
+  );
+}
+
+const SQUARES: Grid = { shape: "square", size: 5, unit: "ft" };
+
+/** Which shape has what everybody stands on, and how much it measures. */
+function GridFields({ grid, onChange }: { grid: Grid | undefined; onChange(grid: Grid | undefined): void }) {
+  const { shape, size, unit, color, opacity } = grid ?? SQUARES;
+  const change = (next: Partial<Grid>) => {
+    const { color: tint, opacity: strength, ...rest } = { ...SQUARES, ...grid, ...next };
+    const all = {
+      ...rest,
+      ...(tint === undefined ? {} : { color: tint }),
+      ...(strength === undefined ? {} : { opacity: strength }),
+    };
+    const isPlain = JSON.stringify(all) === JSON.stringify(SQUARES);
+    onChange(isPlain ? undefined : all);
+  };
+  return (
+    <Group title={t.scene.grid}>
+      <div className="fields">
+        <SelectField
+          label={t.scene.shape}
+          value={shape}
+          choices={choicesOf(t.scene.shapes)}
+          required
+          onChange={(next) => next && change({ shape: next })}
+        />
+        <NumberField
+          label={t.scene.measures}
+          value={size}
+          min={0.1}
+          max={10_000}
+          step={0.1}
+          required
+          onChange={(next) => next && change({ size: next })}
+        />
+        <SelectField
+          label={t.scene.unit}
+          value={unit}
+          choices={choicesOf(t.scene.units)}
+          required
+          onChange={(next) => next && change({ unit: next })}
+        />
+      </div>
+      {shape === "none" ? null : (
+        <>
+          <RangeField
+            label={t.scene.lines}
+            value={opacity ?? 0.35}
+            min={0}
+            max={1}
+            step={0.05}
+            onChange={(next) => change({ opacity: next })}
+          />
+          <CheckField
+            label={t.scene.lineColor}
+            checked={color !== undefined}
+            onChange={(on) => change({ color: on ? "#000000" : undefined } as Partial<Grid>)}
+          />
+          {color ? (
+            <ColorField label={t.token.color} value={color} onChange={(next) => change({ color: next })} />
+          ) : null}
+        </>
+      )}
+    </Group>
   );
 }
 

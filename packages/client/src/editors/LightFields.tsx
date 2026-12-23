@@ -1,7 +1,7 @@
 import type { LightRadius } from "@gvvtt/rules";
 import { t } from "../i18n";
 import { FLAME } from "../map/lighting";
-import { CheckField, ColorField, NumberField } from "../ui/controls";
+import { CheckField, choicesOf, ColorField, NumberField, SelectField } from "../ui/controls";
 
 const TORCH: LightRadius = { bright: 20, dim: 20 };
 
@@ -43,6 +43,35 @@ export function LightFields({
             label={t.light.color}
             value={light.color ?? FLAME}
             onChange={(color) => onChange({ ...light, color })}
+          />
+          <NumberField
+            label={t.light.angle}
+            hint={t.light.angleHint}
+            value={light.angle}
+            onChange={(angle) => {
+              const { angle: _, ...rest } = light;
+              onChange(angle === undefined ? rest : { ...rest, angle });
+            }}
+            min={10}
+            max={360}
+          />
+          <SelectField
+            label={t.light.animation}
+            value={light.animation}
+            empty={t.light.still}
+            choices={choicesOf(t.light.animations)}
+            onChange={(animation) => {
+              const { animation: _, ...rest } = light;
+              onChange(animation ? { ...rest, animation } : rest);
+            }}
+          />
+          <CheckField
+            label={t.light.darkness}
+            checked={light.darkness ?? false}
+            onChange={(on) => {
+              const { darkness: _, ...rest } = light;
+              onChange(on ? { ...rest, darkness: true } : rest);
+            }}
           />
         </div>
       ) : null}
