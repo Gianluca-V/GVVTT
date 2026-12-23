@@ -921,15 +921,18 @@ const textiles: Models = {
   },
   rug: (kit) => {
     kit.grounded = false;
+    kit.rest(0.018);
     carpet(kit, 2.8, 1.8);
   },
   "rug-round": (kit) => {
     kit.grounded = false;
+    kit.rest(0.021);
     for (let ring = 7; ring >= 1; ring--) kit.rod("cloth", ring % 2 ? kit.tint : mix(kit.tint, PAINT.cream, 0.7), ring * 0.128, 0.012 + (8 - ring) * 0.0012, [0, 0, 0], { sides: 36 });
     kit.around(44, 0.93, () => kit.box("cloth", PAINT.cream, [0.02, 0.008, 0.08], [0, 0, 0], { bevel: 0 }));
   },
   "rug-runner": (kit) => {
     kit.grounded = false;
+    kit.rest(0.016);
     kit.box("cloth", kit.tint, [1, 0.014, 4], [0, 0, 0], { bevel: 0, vary: 0.03 });
     for (const x of [-1, 1]) {
       kit.box("cloth", PAINT.gold, [0.05, 0.016, 4], [x * 0.44, 0, 0], { bevel: 0 });
@@ -939,6 +942,7 @@ const textiles: Models = {
   },
   "rug-bear": (kit) => {
     kit.grounded = false;
+    kit.rest(0.045);
     const fur = kit.tint;
     const half = [[0.1, 0.62], [0.2, 0.55], [0.5, 0.76], [0.66, 0.7], [0.68, 0.56], [0.44, 0.3], [0.38, 0.05], [0.42, -0.25], [0.46, -0.42], [0.7, -0.66], [0.66, -0.82], [0.5, -0.86], [0.26, -0.62], [0.1, -0.68]] as const;
     const skin = (by: number) => [...half.map(([x, y]) => [x * by, y * by] as const), ...half.toReversed().map(([x, y]) => [-x * by, y * by] as const)];

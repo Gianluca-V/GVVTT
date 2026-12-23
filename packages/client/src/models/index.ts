@@ -1,3 +1,6 @@
+import { squaresOf } from "@gvvtt/rules";
+import { type Prop, PROPS } from "@gvvtt/rules/workshop";
+import { Box3 } from "three";
 import { BUILDING } from "./building";
 import { DANGER } from "./danger";
 import { FURNITURE } from "./furniture";
@@ -14,7 +17,7 @@ const built = new Map<string, Built>();
 
 /** The parts of a model. Each one is built once, and again for each color of its cloth. */
 export function modelOf(id: string, tint: string): Built | undefined {
-  const build = MODELS[id];
+  const build = Object.hasOwn(MODELS, id) ? MODELS[id] : undefined;
   if (!build) return undefined;
   const key = `${id} ${tint}`;
   const known = built.get(key);
@@ -24,4 +27,24 @@ export function modelOf(id: string, tint: string): Built | undefined {
   const made = kit.finish();
   built.set(key, made);
   return made;
+}
+
+const props = new Map(PROPS.map((prop) => [prop.id, prop]));
+export const propOf = (id: string): Prop | undefined => props.get(id);
+/** The squares per side that a model is built for. */
+export const sideOf = (id: string): number => squaresOf(props.get(id)?.size ?? "medium");
+
+const boxes = new WeakMap<Built, Box3>();
+
+/** The box around a model, in its own measures. */
+export function boxOf(model: Built): Box3 {
+  const known = boxes.get(model);
+  if (known) return known;
+  const box = new Box3();
+  for (const part of model.parts.values()) {
+    part.computeBoundingBox();
+    if (part.boundingBox) box.union(part.boundingBox);
+  }
+  boxes.set(model, box);
+  return box;
 }

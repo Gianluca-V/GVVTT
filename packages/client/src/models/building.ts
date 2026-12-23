@@ -93,8 +93,8 @@ function grassFloor(kit: Kit, isFree: (x: number, z: number) => boolean) {
 }
 
 const floors: Models = {
-  "floor-wood": (kit) => woodFloor(kit, 4, painted(kit, "#9a6b43", PAINT.oak)),
-  "floor-wood-2": (kit) => woodFloor(kit, 2, painted(kit, "#9a6b43", PAINT.oak)),
+  "floor-wood": (kit) => woodFloor(kit, 4, painted(kit, "#9a6b43", "#7d5c40")),
+  "floor-wood-2": (kit) => woodFloor(kit, 2, painted(kit, "#9a6b43", "#7d5c40")),
   "floor-planks": (kit) => woodFloor(kit, 4, painted(kit, "#9a6b43", PAINT.gray), { gaps: 0.05, vary: 0.22 }),
   "floor-stone": (kit) => stoneFloor(kit, 4),
   "floor-stone-2": (kit) => stoneFloor(kit, 2),
@@ -284,7 +284,7 @@ const GAP = 0.64;
 const HIGH = 0.88;
 
 /** A wall of one square with a hole in its middle, from `low` to `high`. */
-function framed(kit: Kit, style: Style, { gap = GAP, low = 0, high = HIGH, width = 1 } = {}) {
+function framed(kit: Kit, style: Style, { gap = GAP, low = 0, high = HIGH, width = 1, mark = PAINT.walnut as string } = {}) {
   const color = COLORS[style];
   const z = -width / 2;
   const jamb = (width - gap) / 2;
@@ -297,6 +297,9 @@ function framed(kit: Kit, style: Style, { gap = GAP, low = 0, high = HIGH, width
     for (const side of [-1, 1]) kit.box("wood", PAINT.walnut, [jamb, 0.09, THICK], [side * (gap / 2 + jamb / 2), 0, z], { bevel: 0.008 });
   }
   coping(kit, style, color, width, z);
+  // Over the hole, a beam tells it apart from the wall for those who look from above.
+  kit.box("wood", shade(PAINT.walnut, 0.75), [gap, 0.02, THICK + 0.07], [0, WALL - 0.005, z], { bevel: 0.004, vary: 0 });
+  kit.box("plain", mark, [gap - 0.07, 0.024, THICK * 0.45], [0, WALL - 0.005, z], { bevel: 0, vary: 0 });
   // The frame of the hole.
   const [frame, paint] = style === "stone" ? [0.045, PAINT.walnut] : [0.055, PAINT.walnut];
   for (const side of [-1, 1]) kit.box("wood", paint, [frame, high - low, THICK + 0.03], [side * (gap / 2 - frame / 2), low, z], { bevel: 0.006 });
@@ -348,13 +351,13 @@ function panelDoor(kit: Kit, color: string) {
 const LEAF_WIDTH = GAP - 0.1;
 const LEAF_HEIGHT = HIGH - 0.075;
 const door = (kit: Kit, style: Style, open: boolean, build: (wide: number, high: number) => void) => {
-  framed(kit, style);
+  framed(kit, style, { mark: "#a8713f" });
   leaf(kit, -LEAF_WIDTH / 2, open ? -0.44 : -0.5, LEAF_WIDTH, LEAF_HEIGHT, open ? -98 : 0, build);
 };
 
 function window(kit: Kit, style: Style, fill: (wide: number, high: number) => void) {
   const [gap, low, high] = [0.58, 0.36, 0.86];
-  framed(kit, style, { gap, low, high });
+  framed(kit, style, { gap, low, high, mark: "#a9cfe0" });
   kit.at([0, low + 0.05, -0.5], 0, () => fill(gap - 0.1, high - low - 0.1));
 }
 
@@ -365,6 +368,71 @@ function barred(kit: Kit, iron: string, wide: number, high: number, count: numbe
 
 const doorWood = (kit: Kit, color: string) => painted(kit, "#9a6b43", color);
 
+const doubleDoor = (kit: Kit, open: boolean) => {
+  const gap = 1.36;
+  framed(kit, "stone", { gap, width: 2, high: 0.92, mark: "#a8713f" });
+  const wide = (gap - 0.1) / 2 - 0.004;
+  // Each leaf turns on its outer edge.
+  const swing = (side: number, build: () => void) =>
+    kit.at([side * (wide + 0.004), 0.024, open ? -0.93 : -1], [0, open ? side * 97 : 0, 0], () => kit.at([-side * (wide / 2), 0, 0], 0, build));
+  for (const side of [-1, 1]) swing(side, () => {
+    const high = 0.84;
+    boards(kit, doorWood(kit, PAINT.oak), [wide, high, 0.06], [0, 0, 0], 4);
+    for (const face of [-1, 1]) {
+      for (const y of [0.08, 0.38, 0.68]) {
+        kit.box("metal", PAINT.dark, [wide * 0.94, 0.065, 0.01], [0, y, face * 0.034], { bevel: 0.002 });
+        nails(kit, [-0.36, -0.12, 0.12, 0.36].map((part) => [part * wide, y + 0.032, face * 0.042] as Spot), 0.014, PAINT.iron);
+      }
+      kit.at([side * -wide * 0.32, 0.5, face * 0.055], [90, 0, 0], () => kit.ring("metal", PAINT.brass, 0.055, 0.011, [0, 0, 0], { sides: 18 }));
+    }
+  });
+};
+
+const ironDoor = (kit: Kit, open: boolean) => {
+  const iron = painted(kit, "#7b8794", "#666d75");
+  door(kit, "stone", open, (wide, high) => {
+    kit.box("metal", iron, [wide, high, 0.05], [0, 0, 0], { bevel: 0.008 });
+    for (const side of [-1, 1]) {
+      for (const y of [0.02, high / 2 - 0.03, high - 0.08]) {
+        kit.box("metal", PAINT.dark, [wide, 0.06, 0.012], [0, y, side * 0.028], { bevel: 0.003 });
+        nails(kit, [-0.42, -0.21, 0, 0.21, 0.42].map((part) => [part * wide, y + 0.03, side * 0.036] as Spot), 0.012, PAINT.steel);
+      }
+      kit.box("plain", "#120f0e", [0.2, 0.07, 0.004], [0, high * 0.72, side * 0.026], { bevel: 0 });
+      for (const x of [-0.06, 0, 0.06]) kit.rod("metal", PAINT.steel, 0.007, 0.07, [x, high * 0.72, side * 0.03], { sides: 6 });
+    }
+    handle(kit, wide * 0.36, high * 0.36, PAINT.steel);
+  });
+};
+
+const grate = (kit: Kit, open: boolean) => {
+  const iron = painted(kit, "#7b8794", "#5d646c");
+  framed(kit, "stone", { gap: 1.44, width: 2, high: 0.94, mark: iron });
+  // Raised, only its points show under the beam.
+  kit.at([0, open ? 0.72 : 0.03, -1], 0, () => {
+    const [wide, high] = [1.34, open ? 0.24 : 0.86];
+    for (let index = 0; index < 9; index++) {
+      const x = -wide / 2 + (index + 0.5) * (wide / 9);
+      kit.box("metal", iron, [0.04, high - 0.07, 0.04], [x, 0.07, 0], { bevel: 0.005 });
+      kit.rod("metal", iron, [0.003, 0.027], 0.07, [x, 0, 0], { sides: 4 });
+    }
+    for (let index = 0; index < (open ? 1 : 5); index++) {
+      const y = 0.12 + index * 0.17;
+      kit.box("metal", iron, [wide, 0.035, 0.05], [0, y, 0], { bevel: 0.005 });
+      for (let nail = 0; nail < 9; nail++) kit.ball("metal", PAINT.steel, 0.013, [-wide / 2 + (nail + 0.5) * (wide / 9), y + 0.017, 0.028], { sides: 5 });
+    }
+  });
+};
+
+const cellDoor = (kit: Kit, open: boolean) => {
+  const iron = painted(kit, "#7b8794", "#5d646c");
+  framed(kit, "stone", { gap: 0.8, mark: iron });
+  leaf(kit, -0.355, open ? -0.44 : -0.5, 0.71, LEAF_HEIGHT, open ? -98 : 0, () => {
+    barred(kit, iron, 0.71, LEAF_HEIGHT, 8);
+    kit.box("metal", PAINT.dark, [0.11, 0.14, 0.06], [0.24, 0.34, 0], { bevel: 0.01 });
+    kit.box("plain", "#120f0e", [0.012, 0.04, 0.004], [0.24, 0.39, 0.031], { bevel: 0 });
+  });
+};
+
 const doors: Models = {
   "door-stone": (kit) => door(kit, "stone", false, boardDoor(kit, doorWood(kit, PAINT.oak), PAINT.dark)),
   "door-stone-open": (kit) => door(kit, "stone", true, boardDoor(kit, doorWood(kit, PAINT.oak), PAINT.dark)),
@@ -372,63 +440,14 @@ const doors: Models = {
   "door-plaster-open": (kit) => door(kit, "plaster", true, panelDoor(kit, painted(kit, "#6a4a2f", "#8a5a3a"))),
   "door-wood": (kit) => door(kit, "wood", false, boardDoor(kit, doorWood(kit, PAINT.pine), undefined)),
   "door-wood-open": (kit) => door(kit, "wood", true, boardDoor(kit, doorWood(kit, PAINT.pine), undefined)),
-  "door-double": (kit) => {
-    const gap = 1.36;
-    framed(kit, "stone", { gap, width: 2, high: 0.92 });
-    const wide = (gap - 0.1) / 2 - 0.004;
-    for (const side of [-1, 1]) kit.at([side * (wide / 2 + 0.004), 0.024, -1], 0, () => {
-      const high = 0.84;
-      boards(kit, doorWood(kit, PAINT.oak), [wide, high, 0.06], [0, 0, 0], 4);
-      for (const face of [-1, 1]) {
-        for (const y of [0.08, 0.38, 0.68]) {
-          kit.box("metal", PAINT.dark, [wide * 0.94, 0.065, 0.01], [0, y, face * 0.034], { bevel: 0.002 });
-          nails(kit, [-0.36, -0.12, 0.12, 0.36].map((part) => [part * wide, y + 0.032, face * 0.042] as Spot), 0.014, PAINT.iron);
-        }
-        kit.at([side * -wide * 0.32, 0.5, face * 0.055], [90, 0, 0], () => kit.ring("metal", PAINT.brass, 0.055, 0.011, [0, 0, 0], { sides: 18 }));
-      }
-    });
-  },
-  "door-iron": (kit) => {
-    const iron = painted(kit, "#7b8794", "#666d75");
-    door(kit, "stone", false, (wide, high) => {
-      kit.box("metal", iron, [wide, high, 0.05], [0, 0, 0], { bevel: 0.008 });
-      for (const side of [-1, 1]) {
-        for (const y of [0.02, high / 2 - 0.03, high - 0.08]) {
-          kit.box("metal", PAINT.dark, [wide, 0.06, 0.012], [0, y, side * 0.028], { bevel: 0.003 });
-          nails(kit, [-0.42, -0.21, 0, 0.21, 0.42].map((part) => [part * wide, y + 0.03, side * 0.036] as Spot), 0.012, PAINT.steel);
-        }
-        kit.box("plain", "#120f0e", [0.2, 0.07, 0.004], [0, high * 0.72, side * 0.026], { bevel: 0 });
-        for (const x of [-0.06, 0, 0.06]) kit.rod("metal", PAINT.steel, 0.007, 0.07, [x, high * 0.72, side * 0.03], { sides: 6 });
-      }
-      handle(kit, wide * 0.36, high * 0.36, PAINT.steel);
-    });
-  },
-  portcullis: (kit) => {
-    const iron = painted(kit, "#7b8794", "#5d646c");
-    framed(kit, "stone", { gap: 1.44, width: 2, high: 0.94 });
-    kit.at([0, 0.03, -1], 0, () => {
-      const [wide, high] = [1.34, 0.86];
-      for (let index = 0; index < 9; index++) {
-        const x = -wide / 2 + (index + 0.5) * (wide / 9);
-        kit.box("metal", iron, [0.04, high - 0.07, 0.04], [x, 0.07, 0], { bevel: 0.005 });
-        kit.rod("metal", iron, [0.003, 0.027], 0.07, [x, 0, 0], { sides: 4 });
-      }
-      for (let index = 0; index < 5; index++) {
-        const y = 0.12 + index * 0.17;
-        kit.box("metal", iron, [wide, 0.035, 0.05], [0, y, 0], { bevel: 0.005 });
-        for (let nail = 0; nail < 9; nail++) kit.ball("metal", PAINT.steel, 0.013, [-wide / 2 + (nail + 0.5) * (wide / 9), y + 0.017, 0.028], { sides: 5 });
-      }
-    });
-  },
-  bars: (kit) => {
-    const iron = painted(kit, "#7b8794", "#5d646c");
-    framed(kit, "stone", { gap: 0.8 });
-    kit.at([0, 0.024, -0.5], 0, () => {
-      barred(kit, iron, 0.71, LEAF_HEIGHT, 8);
-      kit.box("metal", PAINT.dark, [0.11, 0.14, 0.06], [0.24, 0.34, 0], { bevel: 0.01 });
-      kit.box("plain", "#120f0e", [0.012, 0.04, 0.004], [0.24, 0.39, 0.031], { bevel: 0 });
-    });
-  },
+  "door-double": (kit) => doubleDoor(kit, false),
+  "door-double-open": (kit) => doubleDoor(kit, true),
+  "door-iron": (kit) => ironDoor(kit, false),
+  "door-iron-open": (kit) => ironDoor(kit, true),
+  portcullis: (kit) => grate(kit, false),
+  "portcullis-open": (kit) => grate(kit, true),
+  bars: (kit) => cellDoor(kit, false),
+  "bars-open": (kit) => cellDoor(kit, true),
   "window-stone": (kit) => window(kit, "stone", (wide, high) => {
     // Pieces of colored glass between lead lines.
     const tint = kit.tint;

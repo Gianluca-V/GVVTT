@@ -696,6 +696,7 @@ const stairs: Models = {
   },
   stage: (kit) => {
     const y = 0.3;
+    kit.rest(y, [-1.93, -1.98, 1.93, 1.28]);
     kit.box("wood", shade(PAINT.walnut, 0.6), [3.7, y - 0.05, 3.1], [0, 0, -0.35], { bevel: 0 });
     for (let index = 0; index < 13; index++) kit.box("wood", PAINT.pine, [0.29, y - 0.05, 0.03], [-1.77 + index * 0.295, 0, 1.215], { vary: 0.14 });
     planks(kit, PAINT.oak, [3.86, 0.055, 3.26], [0, y - 0.05, -0.35], 15, 0.02);
@@ -707,7 +708,6 @@ const stairs: Models = {
     for (const x of [-1.42, 1.42]) drape(kit, PAINT.red, 0.84, 1.36, [x, y + 0.01, -1.8], 5, 0.06);
     kit.box("cloth", PAINT.red, [3.76, 0.2, 0.05], [0, y + 1.2, -1.78], { bevel: 0.015 });
     kit.box("cloth", PAINT.gold, [3.76, 0.03, 0.055], [0, y + 1.2, -1.78], { bevel: 0 });
-    kit.rest(y);
   },
 };
 
@@ -777,7 +777,7 @@ function stall(kit: Kit, goods: () => void) {
     for (const x of [-1.05, 1.05]) kit.box("wood", PAINT.walnut, [0.06, 0.4, 0.26], [x, 0, 0]);
   });
   kit.at([0, TABLE, 0.36], 0, goods);
-  kit.rest(TABLE);
+  kit.rest(TABLE, [-1.3, 0, 1.3, 0.72]);
 }
 
 /** What is on the shelf at the back of a stall. */

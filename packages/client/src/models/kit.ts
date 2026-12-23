@@ -47,7 +47,11 @@ export interface Built {
   glow: Spot | undefined;
   /** Height of the place where small things stand on it. */
   top: number;
+  /** The part of the model where that place is, when it is not all of it: x, z, x, z. */
+  shelf?: Shelf;
 }
+
+export type Shelf = readonly [left: number, back: number, right: number, front: number];
 
 interface Heap {
   positions: number[];
@@ -67,6 +71,7 @@ export class Kit {
   private state: number;
   private glowAt: Spot | undefined;
   private topAt = 0;
+  private shelf: Shelf | undefined;
   /** Parts close to the floor get the shade of the corner that they make with it. */
   grounded = true;
 
@@ -122,8 +127,9 @@ export class Kit {
     this.glowAt = [x, y, z];
   }
 
-  rest(height: number): void {
+  rest(height: number, shelf?: Shelf): void {
     this.topAt = height;
+    this.shelf = shelf;
   }
 
   box(surface: Surface, color: string, size: Spot, spot: Spot, options: PartOptions & { bevel?: number } = {}) {
@@ -431,7 +437,7 @@ export class Kit {
       put("color", colors, 3);
       parts.set(surface, shape);
     }
-    return { parts, glow: this.glowAt, top: this.topAt };
+    return { parts, glow: this.glowAt, top: this.topAt, ...(this.shelf ? { shelf: this.shelf } : {}) };
   }
 
   /**
