@@ -58,7 +58,8 @@ describe("walls", () => {
     as(curtain, curtain.ana)(go("t-aria", 5));
     const short = withWall();
     patch(short, "scene", "cave", { walls: [{ from: { x: 3, y: 0 }, to: { x: 3, y: 2 } }] });
-    as(short, short.ana)(go("t-aria", 5));
+    // Two squares down and two up again, instead of straight.
+    expect(as(short, short.ana)(go("t-aria", 5))).toMatchObject({ distance: 25 });
     expect(placeOf(short, "t-aria")).toEqual(["cave", 5, 0]);
   });
 

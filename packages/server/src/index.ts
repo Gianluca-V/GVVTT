@@ -13,5 +13,6 @@ export * from "./table";
 export * from "./view";
 export type { SceneVision } from "./vision";
 export type { VoiceMember, VoiceMessage } from "./voice";
+export { DRAWING_SHAPES, type Deed, PIN_ICONS, type Region } from "./places";
 export { PACE } from "./walks";
 export * from "./web";

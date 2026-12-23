@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { centerOf, feetPerSquare, type Grid } from "./grid";
+import { centerOf, feetPerSquare, type Grid, shiftOf } from "./grid";
 import { distanceBetween, type Placement, type Sides, sidesOf } from "./table";
 
 export const AREA_SHAPES = ["sphere", "cone", "cube", "line", "emanation"] as const;
@@ -22,9 +22,10 @@ export interface Area {
 /** Whoever holds an area. An emanation begins at their edges, and the others at their middle. */
 export type Holder = Placement & { model?: string | undefined; area?: Sides | undefined };
 
-export const middleOf = (holder: Holder): { x: number; y: number } => {
+export const middleOf = (holder: Holder, grid?: Grid): { x: number; y: number } => {
   const { columns, rows } = sidesOf(holder);
-  return { x: holder.position.x + columns / 2, y: holder.position.y + rows / 2 };
+  const { x, y } = holder.position;
+  return { x: x + columns / 2 + shiftOf(grid, y), y: y + rows / 2 };
 };
 
 /** Whether an area covers a point of the map. An emanation without a holder is a sphere. */
@@ -53,7 +54,7 @@ export function reaches(area: Area, creature: Holder, holder?: Holder, grid?: Gr
   if (area.shape === "emanation" && holder) {
     return distanceBetween(holder, creature, grid) <= area.size;
   }
-  const held = holder ? { ...area, origin: middleOf(holder) } : area;
+  const held = holder ? { ...area, origin: middleOf(holder, grid) } : area;
   const { columns, rows } = sidesOf(creature);
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++) {

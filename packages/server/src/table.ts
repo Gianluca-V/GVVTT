@@ -1483,9 +1483,11 @@ export class Table {
     const going = this.wayOf(actor, scene, token, path);
     const result = this.change(actor, `move ${token.name}`, (tx) => {
       this.arrive(tx, going);
-      const { goal, isStopped } = going;
-      const steps = isStopped ? [token.position, goal] : [token.position, ...path];
-      return { distance: pathLength(steps, scene.grid) };
+      const { goal, isStopped, way } = going;
+      const asked = [token.position, ...(isStopped ? [goal] : path)];
+      // Going around a wall takes longer than what somebody pointed at.
+      const walked = [token.position, ...way];
+      return { distance: Math.max(...[asked, walked].map((steps) => pathLength(steps, scene.grid))) };
     });
     this.walks.begin(this.find("token", token.id), going.way);
     this.unleash(going);

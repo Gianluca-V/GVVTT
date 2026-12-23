@@ -1,4 +1,4 @@
-import { centerOf } from "./grid";
+import { centerOf, type Grid, hexagonsBetween, squareAt } from "./grid";
 import type { Sides } from "./table";
 import { blocks, type Corner, type Grounds, stopsSteps, type Wall } from "./vision";
 
@@ -7,6 +7,36 @@ const [STRAIGHT, DIAGONAL] = [10, 14];
 /** Farther around than this many times the direct way, plus some squares, is no way at all. */
 const DETOUR = { times: 2, squares: 6 };
 const AROUND = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => ({ x, y }))).filter(({ x, y }) => x || y);
+
+/** In a grid of hexagons, the ones above and below depend on how its row is shifted. */
+const AROUND_HEXAGON = [0, 1].map((odd) => [
+  { x: -1, y: 0 },
+  { x: 1, y: 0 },
+  ...[-1, 1].flatMap((y) => [odd - 1, odd].map((x) => ({ x, y }))),
+]);
+
+const isHex = (grid: Grid | undefined): boolean => grid?.shape === "hex";
+
+const stepsBetween = (grid: Grid | undefined, from: Corner, to: Corner): number =>
+  isHex(grid)
+    ? hexagonsBetween(from, to)
+    : Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
+
+/** The squares of a straight line, without the first one. */
+function lineBetween(grid: Grid | undefined, from: Corner, to: Corner): Corner[] {
+  const steps = stepsBetween(grid, from, to);
+  const [start, end] = isHex(grid)
+    ? [centerOf(grid, from.x, from.y), centerOf(grid, to.x, to.y)]
+    : [from, to];
+  return Array.from({ length: steps }, (_, index) => {
+    const part = (index + 1) / steps;
+    const at = { x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part };
+    // Between two hexagons, always the same one.
+    return isHex(grid)
+      ? squareAt(grid, { x: at.x - 0.001, y: at.y })
+      : { x: Math.round(at.x), y: Math.round(at.y) };
+  });
+}
 
 /**
  * The squares that somebody walks through to get from one place to another, without the first one.
@@ -40,15 +70,14 @@ export function routeBetween(
     // Whoever is put on top of a wall can still get there.
     ((next.x === to.x && next.y === to.y) || isWhole(next));
 
-  const steps = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
-  const direct = Array.from({ length: steps }, (_, index) => ({
-    x: Math.round(from.x + ((to.x - from.x) * (index + 1)) / steps),
-    y: Math.round(from.y + ((to.y - from.y) * (index + 1)) / steps),
-  }));
-  if (direct.every((next, index) => canStep(direct[index - 1] ?? from, next))) return direct;
+  const steps = stepsBetween(grid, from, to);
+  const direct = lineBetween(grid, from, to);
+  const areTogether = direct.every((next, index) => stepsBetween(grid, direct[index - 1] ?? from, next) === 1);
+  if (areTogether && direct.every((next, index) => canStep(direct[index - 1] ?? from, next))) return direct;
 
   const most = steps * DETOUR.times + DETOUR.squares;
   const left = ({ x, y }: Corner) => {
+    if (isHex(grid)) return STRAIGHT * hexagonsBetween({ x, y }, to);
     const [across, down] = [Math.abs(to.x - x), Math.abs(to.y - y)];
     return STRAIGHT * Math.max(across, down) + (DIAGONAL - STRAIGHT) * Math.min(across, down);
   };
@@ -75,11 +104,11 @@ export function routeBetween(
         return route;
       }
       if (at.steps === most) continue;
-      for (const { x: right, y: down } of AROUND) {
+      for (const { x: right, y: down } of isHex(grid) ? (AROUND_HEXAGON[at.y & 1] ?? []) : AROUND) {
         const next = { x: at.x + right, y: at.y + down };
         const isInside =
           next.x >= 0 && next.y >= 0 && next.x + sides.columns <= columns && next.y + sides.rows <= rows;
-        const spent = at.cost + (right && down ? DIAGONAL : STRAIGHT);
+        const spent = at.cost + (right && down && !isHex(grid) ? DIAGONAL : STRAIGHT);
         const key = squareKey(next.x, next.y);
         if (!isInside || spent >= (best.get(key) ?? Number.POSITIVE_INFINITY)) continue;
         if (!canStep(at, next)) continue;
@@ -109,9 +138,9 @@ function wallsBySquare(walls: readonly Wall[]): Map<number, Wall[]> {
     const length = Math.hypot(across, down);
     for (let y = Math.min(from.y, to.y) - 2; y <= Math.max(from.y, to.y) + 1; y++) {
       for (let x = Math.min(from.x, to.x) - 2; x <= Math.max(from.x, to.x) + 1; x++) {
-        // A step is at most a diagonal long.
+        // A step is at most a diagonal long, and a row of hexagons can be shifted.
         const away = length && Math.abs(across * (y + 0.5 - from.y) - down * (x + 0.5 - from.x)) / length;
-        if (away > 1.5) continue;
+        if (away > 2) continue;
         const key = squareKey(x, y);
         const list = near.get(key);
         if (list) list.push(wall);
