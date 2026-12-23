@@ -33,7 +33,7 @@ Assumptions, for the whole feature:
 - [x] T3 (S7) quick bar, bars, view as player, folders, pause, windows, dice · inline · d815601
 - [x] T4 (S8, S9, S10, S11) templates, requests, damage and effects · inline · b128a81, 5e9ee6d
 - [x] T5 (S14) chat, sound, voice · inline · 550caf6, a8b94e5
-- [ ] T6 (S15) journal, show, tables, decks, party, loot, encounters, calendar · inline
+- [x] T6 (S15) journal, show, tables, decks, party, loot, encounters, calendar · inline · b0d4c1d, f3ef3f0
 - [ ] T7 (S13) walls, sight, lights, regions, levels, grids, drawings, pins, import · inline
 - [ ] T8 (S12) rules · inline
 - [ ] T9 (S16) export, backups, campaigns, roles, languages, modules · inline
@@ -52,3 +52,5 @@ Assumptions, for the whole feature:
 - Decision: asked rolls live only in memory, since they are worth nothing after the session. Players give others only what the manual says of a spell that they know; everything on an NPC is applied by the GM.
 - T5 (2026-12-23): `server/test/talk.test.ts`, `live.test.ts` (voice) and `web.test.ts` (sounds and parts of files), `client/test/talk.test.ts`. 2096 tests passed. Browser with the GM and a player: the same second of a song in both, a voice and a camera (made by the page, not a real microphone) from one to the other, whispers, bubbles and an unknown command.
 - Decision: voices go straight from page to page. Over the internet they need `GVVTT_STUN` and https; without them they work within the same network or computer. The GM reads every whisper, and the page says so.
+- T6 (2026-12-23): `rules/test/story.test.ts`, `server/test/story.test.ts` and `client/test/story.test.ts`. 2143 tests passed, typecheck clean. Browser with the GM and a player: an entry with links, a table, a roll and a secret that only arrives once revealed, "Mostrar ahora", taking from a chest, a shop that refuses who has no coins, drawing and playing cards, a table, an encounter on the map with its experience, the calendar. Not checked there: a PDF inside an entry (its upload is tested).
+- Decision: secrets are `:::secreto` ... `:::` inside the text, `:::revelado` once told. Players write entries of their own, which the GM reads. Shops pay half. Passing time ends the effects that last less. Players see the passives and languages of their companions, not the rest of the sheet.
