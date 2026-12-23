@@ -30,8 +30,8 @@ Assumptions, for the whole feature:
 ## Tasks
 - [x] T1 (S1, S2, S3, S4, S5) signals, turns, copies and undo · inline · 6dbff9b, 7e14d87
 - [x] T2 (S6) groups of tokens · inline · 6dbff9b, 7e14d87
-- [ ] T3 (S7) quick bar, bars, view as player, folders, pause, windows, dice · inline
-- [ ] T4 (S8, S9, S10, S11) templates, requests, damage and effects · inline
+- [x] T3 (S7) quick bar, bars, view as player, folders, pause, windows, dice · inline · d815601
+- [x] T4 (S8, S9, S10, S11) templates, requests, damage and effects · inline · b128a81, 5e9ee6d
 - [ ] T5 (S14) chat, sound, voice · inline
 - [ ] T6 (S15) journal, show, tables, decks, party, loot, encounters, calendar · inline
 - [ ] T7 (S13) walls, sight, lights, regions, levels, grids, drawings, pins, import · inline
@@ -47,3 +47,6 @@ Assumptions, for the whole feature:
 - Baseline: 58 files, 1990 tests passed; typecheck clean.
 - T1 and T2 (2026-12-23): server tests first in `server/test/table-comfort.test.ts` and `live.test.ts`; client logic in `client/test/comfort.test.ts`. 2020 tests passed, typecheck clean. Checked in the browser against a table in memory: box, moving together, Ctrl+D, Ctrl+Z, ruler with turns, ping, order of turns, pause. Also done there, from S7: pause and looking as a player.
 - Incident: `npm run build` replaced the page that the table of the user on port 4000 was serving. Restored with the identical files, built from 6dd18d2. Since then, builds for tests go to another folder.
+- T3 (2026-12-23): `server/test/profile.test.ts` and `client/test/comfort.test.ts`. 2035 tests passed. Browser: quick bar and its keys, bars, folders and separate windows.
+- T4 (2026-12-23): rules in `areas.ts`, `damage.ts` and `buffs.ts` (`rules/test/combat.test.ts`); server in `server/test/fight.test.ts`; client in `client/test/fight.test.ts`. 2073 tests passed, typecheck clean. Browser, as the GM: the area of a fireball aims at who is inside, asks both for the saving throw, rolls the damage and proposes half of it, and half again for the one that resists fire.
+- Decision: asked rolls live only in memory, since they are worth nothing after the session. Players give others only what the manual says of a spell that they know; everything on an NPC is applied by the GM.
