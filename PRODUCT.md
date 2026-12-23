@@ -37,6 +37,7 @@ Live sessions with several people, together with preparation by the GM alone. Pl
 - Each scene chooses manual fog or automatic vision, and the look of its clouds.
 - Players never receive hidden tokens, GM notes or the breakdown of GM rolls.
 - Players never read the rarity of an item: they only see the color of its name.
+- Props and whole places have their own models, made in code and lit by the lamps of the scene.
 - Rules content comes from the SRD 5.2 and original creatures, items and props; anything else is entered as custom content.
 - Out of scope for the first version: voice and video, mobile app, 3D model editor.
 - The page adapts to phones. The user did not ask for it and has not confirmed it as a commitment.

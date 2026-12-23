@@ -73,8 +73,14 @@ rarities of the manual are public and are part of what a browser downloads.
   GM. Editing an entry of the manual changes it only in that campaign.
 - **Variants**: templates for items and creatures, such as "+2", "of flames", elite or boss. They
   can be combined, and the result can be edited.
-- **Props**: furniture, lights, traps and other things that go to the map with one touch, or
-  where they are dropped. Characters, NPCs, items, creatures of the catalog and images of the
+- **Props**: hundreds of pieces of furniture, lights, plants, traps, floors, walls and doors, by
+  category and with a search. Each has a model that the 2D and the 3D map share, takes the light of
+  the lamps around it and casts a shadow. They go to the map with one touch, or where they are
+  dropped, and `R` turns the selected one.
+- **Whole places**: a tavern, shops, a camp, a crypt and more, with or without their floor and in
+  any of four directions. Everything in them is a prop of its own, and their walls and doors also
+  block what players see. Touching a door opens it.
+- **Dragging**: characters, NPCs, items, creatures of the catalog and images of the
   computer can be dragged to the map too.
 - **Log**: everything that happened, for the GM, by person, subject and text.
 - **Legendary actions**: the turn order counts their uses between turns.
@@ -91,8 +97,8 @@ With the server running, for example in Claude Code:
 claude mcp add --transport http gvvtt http://127.0.0.1:4001/mcp
 ```
 
-The agent can create, edit, delete and restore everything in the campaign. Each change is recorded
-and can be undone.
+The agent can create, edit, delete and restore everything in the campaign, and furnish scenes with
+props and whole places. Each change is recorded and can be undone.
 
 ## Development
 

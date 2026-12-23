@@ -24,11 +24,11 @@ Delivery: ask-on-risk; push and PR belong to the user. Test runner: `npx vitest 
 - [x] T6 (S4) dice on the screen · inline · the commit that checks this
 - [x] T7 browser check, build, restart, docs · inline
 - [x] T8 (S2, S10) answers to the user · inline
-- [ ] T9 (S8) tokens with a model, a rotation and a fixed place; walls of a prefab in one change · inline
-- [ ] T10 (S8) kit, materials and models of every category, 2D and 3D from the same geometry · inline
-- [ ] T11 (S8) the props on the 2D and 3D maps, lit by the lamps · inline
-- [ ] T12 (S8) panel of categories with pictures, and the prefab scenes · inline
-- [ ] T13 (S8) MCP, docs, browser check · inline
+- [x] T9 (S8) tokens with a model, a rotation and a fixed place; walls of a prefab in one change · inline · b228544
+- [x] T10 (S8) kit, materials and models of every category, 2D and 3D from the same geometry · inline · 291fee6, 9735eca
+- [x] T11 (S8) the props on the 2D and 3D maps, lit by the lamps · inline · ebd01f7, f4d7366, 9aa76b1
+- [x] T12 (S8) panel of categories with pictures, and the prefab scenes · inline · a68d4b0, d748029
+- [x] T13 (S8) MCP, docs, browser check · inline · 8bb6672, e8b0116 and the commit of the docs
 
 ## Log
 - L1 (2026-12-23), request, verbatim:
@@ -53,3 +53,7 @@ Delivery: ask-on-risk; push and PR belong to the user. Test runner: `npx vitest 
 - Native review of the server, rules and MCP slice (26a7da2..031007e): approved and acknowledged. The whole range did not fit in one review, so the pages were not reviewed. Its two remarks, expertise in the first level of a rogue and a weak test of light, are fixed.
 - L2 (2026-12-23), the user changed the model, verbatim: "continua con el desarrollo de la utileria en 2d y 3d. no pares hasta terminar todos los modelos. no pidas revision de cambios de gentle AI." S11 is over, T9 is split into T9 to T13, and no native review runs.
 - Decision: models are geometry made in code, with no files to download. The 2D map draws the same model from above, so both views always agree and light works in the two. A piece that is "fixed" (floors, walls) is part of the place: a drag never moves it and players remember it where they explored.
+- L3 (2026-12-23), the user, verbatim: "cuando termines apaga el equipo luego de 15 minutos".
+- T9 to T13: 371 props in 38 categories, each with its model, and 26 whole places. 860 tests pass, types and build are clean, and the panel, the maps, the doors, dragging and turning were checked in the browser as GM and as player. Drawing the busiest place takes from 3 to 4 ms.
+- Found while checking as a player: the fog of the squares outside hid the walls of a room, and whoever was outside never received them. The cover now reaches the far side of a wall, and a wall is known from the squares behind it too. A door also opens in scenes without automatic vision.
+- No native review and no independent verifier ran for T9 to T13: the user asked for no review.

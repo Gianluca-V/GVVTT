@@ -153,7 +153,10 @@ A thick ring in the color of the side over an obsidian edge, and the name on a d
 **The Two-Tone Rule.** A mark over the map pairs hueso with obsidiana, because the image below can be any color. The grid does it too: a bone line at 18% beside an obsidian one.
 
 ### Fog
-A warm near-black. Covered squares are opaque for players and at 50% for the GM; remembered ones are dimmed at 62% and poor light at 28%. The soft edge is a shadow of the cover, so it only falls outwards: it must never be replaced with a blur, which would uncover the squares at the edge. In 3D the edge is hard.
+A warm near-black. Covered squares are opaque for players and at 50% for the GM; remembered ones are dimmed at 62% and poor light at 28%. The soft edge is a shadow of the cover, so it only falls outwards: it must never be replaced with a blur, which would uncover the squares at the edge. In 3D the edge is hard. A wall that stands between two squares shows up to its far side, and the edge starts behind it.
+
+### Props
+A model is geometry made in code, never a downloaded file, and the 2D map draws the same one from above: both views always agree. Wood, stone, cloth and metal come from one palette in `packages/client/src/models`, and only what burns or is magic glows. Colors stay a little dull, so tokens are the brightest thing on the table. Floors, rugs, walls and doors are part of the place: a drag moves the map, not them.
 
 ### States and emblems
 A state is a llama icon on a small obsidian disc at the corner of the token, four at most. An entry without an image has a gold line emblem in an iron box, never an invented picture.
