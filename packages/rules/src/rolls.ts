@@ -1,4 +1,5 @@
 import type { Attack, DamageComponent } from "./attacks";
+import { COVER_BONUS, type Cover } from "./cover";
 import type { D20Stat, Sheet } from "./derive";
 import {
   type D20Roll,
@@ -19,6 +20,8 @@ export interface RollOptions {
   bonus?: string | undefined;
   /** Conditions of the roller that do not apply this time. */
   ignoreConditions?: readonly Condition[] | undefined;
+  /** Of the target of an attack, or of whoever makes a saving throw of Dexterity. */
+  cover?: Cover | undefined;
 }
 
 export type Test =
@@ -35,6 +38,10 @@ export interface TestRoll {
 
 export function rollTest(sheet: Sheet, test: Test, options: RollOptions, rng: Rng): TestRoll {
   const stat = applyOptions(statOf(sheet, test), options);
+  const bonus = test.kind === "save" && test.ability === "dex" ? COVER_BONUS[options.cover ?? "none"] : 0;
+  if (bonus > 0) {
+    stat.parts = [...stat.parts, { source: { kind: "situation", id: "cover" }, value: bonus }];
+  }
   return { d20: rollD20(stat, rng), automaticFailure: stat.automaticFailure };
 }
 
@@ -77,6 +84,8 @@ export interface AttackContext {
   targetConditions?: readonly Condition[] | undefined;
   /** An enemy that can see the attacker is within 5 feet of them. */
   enemyAdjacent?: boolean | undefined;
+  /** What the map says of it. Whoever rolls can know better. */
+  cover?: Cover | undefined;
 }
 
 export interface AttackRoll {
@@ -87,7 +96,9 @@ export interface AttackRoll {
   automaticMiss: boolean;
   /** If the attack hits, it is a critical hit because of the state of the target. */
   criticalOnHit: boolean;
-  warnings: "out-of-range"[];
+  warnings: ("out-of-range" | "total-cover")[];
+  /** What adds to the armor class of the target. Missing without cover. */
+  cover?: Cover;
 }
 
 const EXPOSED: ReadonlySet<Condition> = new Set([
@@ -106,6 +117,7 @@ export function rollAttack(
   rng: Rng,
 ): AttackRoll {
   const { distance } = context;
+  const cover = options.cover ?? context.cover ?? "none";
   const target = expandConditions(context.targetConditions ?? []);
   const adjacent = distance === undefined ? attack.delivery === "melee" : distance <= 5;
 
@@ -141,7 +153,11 @@ export function rollAttack(
     critical: d20.natural >= attack.criticalFrom,
     automaticMiss: d20.natural === 1,
     criticalOnHit: adjacent && (target.includes("paralyzed") || target.includes("unconscious")),
-    warnings: outOfRange ? ["out-of-range"] : [],
+    warnings: [
+      ...(outOfRange ? (["out-of-range"] as const) : []),
+      ...(cover === "total" ? (["total-cover"] as const) : []),
+    ],
+    ...(cover === "none" ? {} : { cover }),
   };
 }
 

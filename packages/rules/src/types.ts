@@ -103,7 +103,8 @@ export type Situation =
   | "magic-weapon"
   | "unknown"
   | "minimum"
-  | "statblock";
+  | "statblock"
+  | "cover";
 
 export interface FlatPart {
   source: Source;

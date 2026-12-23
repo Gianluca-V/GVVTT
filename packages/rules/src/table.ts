@@ -119,6 +119,18 @@ export function pathLength(path: readonly Position[], grid?: Grid): number {
   return Math.round(steps * feet);
 }
 
+/** What a way costs of the speed: every foot of difficult terrain counts twice. */
+export function wayCost(
+  path: readonly Position[],
+  isDifficult: (at: Position) => boolean,
+  grid?: Grid,
+): number {
+  return path.slice(1).reduce((sum, to, index) => {
+    const feet = pathLength([path[index] ?? to, to], grid);
+    return sum + (isDifficult(to) ? feet * 2 : feet);
+  }, 0);
+}
+
 export interface HitPoints {
   damageTaken: number;
   temporaryHp: number;

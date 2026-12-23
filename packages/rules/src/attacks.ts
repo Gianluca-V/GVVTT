@@ -6,7 +6,7 @@ import {
   type FixedStat,
   type Sheet,
 } from "./derive";
-import { type DiceTerm, parseFormula } from "./dice";
+import { type DiceTerm, formatTerms, parseFormula } from "./dice";
 import { type FilterFacts, filterMatches } from "./effects";
 import { hiddenMark } from "./details";
 import { RuleError } from "./errors";
@@ -219,7 +219,10 @@ export function unarmedAttack(sheet: CharacterSheet): Attack {
   };
 }
 
-export function npcAttack(sheet: NpcSheet, actionId: string): Attack {
+/** A creature, or a character that has turned into one. */
+export type ActingSheet = Sheet & Pick<NpcSheet, "actions">;
+
+export function npcAttack(sheet: ActingSheet, actionId: string): Attack {
   const action = sheet.actions.find((candidate) => candidate.id === actionId);
   if (!action) throw new RuleError("action-not-found", actionId);
   if (!action.attack) throw new RuleError("action-is-not-an-attack", actionId);
@@ -247,7 +250,7 @@ export function npcAttack(sheet: NpcSheet, actionId: string): Attack {
 }
 
 /** Damage of an NPC action, whether it uses an attack roll or a saving throw. */
-export function npcActionDamage(sheet: NpcSheet, actionId: string): DamageComponent[] {
+export function npcActionDamage(sheet: ActingSheet, actionId: string): DamageComponent[] {
   const action = sheet.actions.find((candidate) => candidate.id === actionId);
   if (!action) throw new RuleError("action-not-found", actionId);
   if (action.attack) return npcAttack(sheet, actionId).damage;
@@ -271,8 +274,15 @@ export interface PreparedSpell {
   projectiles: number;
 }
 
+/** Whoever knows some spells: a character or a creature. */
+export type Caster = Pick<
+  CharacterSheet,
+  "id" | "level" | "abilities" | "spells" | "spellcasting"
+> &
+  Sheet;
+
 export function prepareSpell(
-  sheet: CharacterSheet,
+  sheet: Caster,
   spellId: string,
   options: { slotLevel?: number } = {},
 ): PreparedSpell {
@@ -286,7 +296,7 @@ export function prepareSpell(
     sheet.spellcasting[0];
   if (!casting) throw new RuleError("cannot-cast-spells", sheet.id);
 
-  const slotLevel = spell.level === 0 ? 0 : (options.slotLevel ?? spell.level);
+  const slotLevel = spell.level === 0 ? 0 : (options.slotLevel ?? known.slotLevel ?? spell.level);
   if (slotLevel < spell.level) throw new RuleError("slot-too-low", spellId);
 
   const upcast = slotLevel - spell.level;
@@ -359,8 +369,8 @@ function addDice(formula: string, extra: string | undefined, times: number): str
         term.kind === "dice" &&
         term.sides === added.sides &&
         term.sign === added.sign &&
-        !term.keep &&
-        !added.keep,
+        isPlain(term) &&
+        isPlain(added),
     );
     if (match) match.count += added.count * times;
     else terms.push({ ...added, count: added.count * times });
@@ -368,14 +378,5 @@ function addDice(formula: string, extra: string | undefined, times: number): str
   return formatTerms(terms);
 }
 
-function formatTerms(terms: ReturnType<typeof parseFormula>): string {
-  return terms
-    .map((term, index) => {
-      const sign = term.sign < 0 ? "- " : index === 0 ? "" : "+ ";
-      if (term.kind === "flat") return `${sign}${term.value}`;
-      const keep = term.keep ? `k${term.keep.which === "highest" ? "h" : "l"}${term.keep.count}` : "";
-      return `${sign}${term.count}d${term.sides}${keep}`;
-    })
-    .join(" ");
-}
-
+const isPlain = ({ keep, reroll, explodes, success }: DiceTerm) =>
+  !keep && !reroll && !explodes && !success;

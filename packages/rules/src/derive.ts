@@ -1,4 +1,5 @@
 import { type Character, conditionsOf, type InventoryEntry, totalLevel } from "./character";
+import type { Form } from "./creature";
 import type {
   Armor,
   ArmorTraining,
@@ -106,18 +107,31 @@ export interface Sheet {
   facts: Pick<FilterFacts, "armor" | "shield">;
 }
 
+export interface KnownSpell {
+  spell: Spell;
+  classId?: string;
+  prepared: boolean;
+  /** Only for creatures: the version that they always cast. */
+  slotLevel?: number;
+  /** Only for creatures: times a day, and those that are left today. */
+  uses?: number;
+  left?: number;
+}
+
 export interface CharacterSheet extends Sheet {
   features: Feature[];
   weapons: EquippedWeapon[];
   martialArtsDie?: string;
   spellcasting: Spellcasting[];
-  spells: { spell: Spell; classId?: string; prepared: boolean }[];
+  spells: KnownSpell[];
   /** Maximum slots by spell level, starting at level 1. */
   spellSlots: number[];
   pactMagic?: { slots: number; level: number };
   carriedWeight: number;
   carryingCapacity: number;
   attunedItems: number;
+  /** What it has turned into: it attacks with the actions of that creature. */
+  form?: Pick<Form, "kind" | "name" | "movement" | "actions" | "traits">;
   /** References to content that no longer exists, as `kind:id`. */
   missingContent: string[];
 }
@@ -147,7 +161,8 @@ export interface DeriveOptions {
   activate?: readonly string[];
 }
 
-export function deriveCharacter(
+/** The numbers of a character with its own body. */
+export function deriveOwnShape(
   character: Character,
   content: Content,
   options: DeriveOptions = {},

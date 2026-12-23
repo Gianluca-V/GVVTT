@@ -9,21 +9,12 @@ import {
   lookShape,
   WeaponTrainingSchema,
 } from "./content";
+import { AbilityScoresSchema, FormSchema } from "./creature";
 import { AbilitySchema, ConditionSchema, DamageTypeSchema, SizeSchema, SkillSchema } from "./types";
 
 const longText = z.string().max(50_000).default("");
 const shortText = z.string().max(500).default("");
 const counter = z.int().min(0).default(0);
-
-const score = z.int().min(1).max(30).default(10);
-export const AbilityScoresSchema = z.strictObject({
-  str: score,
-  dex: score,
-  con: score,
-  int: score,
-  wis: score,
-  cha: score,
-});
 
 export const CreatureRefSchema = z.strictObject({
   kind: z.enum(["character", "npc"]),
@@ -78,6 +69,8 @@ export const InventoryEntrySchema = z.strictObject({
   equipped: z.boolean().default(false),
   attuned: z.boolean().default(false),
   notes: shortText,
+  opened: z.int().min(1).max(1000).optional().describe("Pieces already used of an open pack of ammunition"),
+  fired: z.int().min(1).max(100_000).optional().describe("Shot since somebody last gathered them"),
 });
 export type InventoryEntry = z.infer<typeof InventoryEntrySchema>;
 
@@ -184,6 +177,22 @@ export const CharacterSchema = z
       })
       .prefault({}),
     heroicInspiration: z.boolean().default(false),
+    form: FormSchema.extend({
+      worn: z
+        .array(
+          z.strictObject({
+            tokenId: IdSchema,
+            size: SizeSchema,
+            image: ImageFileSchema.optional(),
+            ...lookShape,
+          }),
+        )
+        .max(50)
+        .default([])
+        .describe("How its tokens looked before"),
+    })
+      .optional()
+      .describe("What it has turned into, such as a bear. Its own numbers wait for it"),
     experience: counter,
   })
   .refine((character) => totalLevel(character) <= 20, {

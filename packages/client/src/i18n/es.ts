@@ -107,6 +107,7 @@ const situations: Record<Situation, string> = {
   unknown: "origen desconocido",
   minimum: "mínimo de 0",
   statblock: "perfil de la criatura",
+  cover: "cobertura",
 };
 const masteries: Record<(typeof WEAPON_MASTERIES)[number], string> = {
   cleave: "Hender",

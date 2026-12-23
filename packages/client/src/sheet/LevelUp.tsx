@@ -3,7 +3,7 @@ import {
   type Ability,
   applyLevel,
   type Character,
-  deriveCharacter,
+  deriveOwnShape,
   type Feat,
   type LevelPlan,
   planLevel,
@@ -252,7 +252,7 @@ export function LevelUp({ character, onClose }: { character: Character; onClose(
   }
 
   function hitPointsStep({ hitDie, averageDie, level }: LevelPlan) {
-    const constitution = deriveCharacter(character, content).abilities.con.modifier;
+    const constitution = deriveOwnShape(character, content).abilities.con.modifier;
     const total = Math.max(1, (choices.hitDie ?? averageDie) + constitution);
     const roll = async () => {
       setBusy(true);
