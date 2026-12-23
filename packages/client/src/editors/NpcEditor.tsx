@@ -12,6 +12,7 @@ import {
   ToggleSet,
 } from "../ui/controls";
 import { useDraft } from "../ui/draft";
+import { FolderField } from "../ui/folders";
 import { newId } from "../ui/ids";
 import { Group, RemoveRow, ScoreFields } from "./CharacterEditor";
 import { type EditorProps, EntityForm } from "./EntityForm";
@@ -54,6 +55,7 @@ export function NpcEditor({ id, saved }: EditorProps<Npc>) {
       onCreated={(created) => openSheet({ kind: "npc", id: created })}
     >
       <Group title={t.character.identity}>
+        <FolderField kind="npc" value={draft.folder} onChange={(folder) => set({ folder })} />
         <div className="fields">
           <TextField
             label={t.name}

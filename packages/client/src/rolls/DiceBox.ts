@@ -138,7 +138,10 @@ export class DiceBox {
     delay: number,
   ): Thrown {
     const { geometry, faces } = solidOf(shapeOf(die.sides));
-    const look = die.dropped ? LOOKS.dropped : die.sides === 20 ? LOOKS.d20 : LOOKS.other;
+    const own = die.look && { ...die.look, edge: die.look.ink };
+    const look = die.dropped
+      ? LOOKS.dropped
+      : (own ?? (die.sides === 20 ? LOOKS.d20 : LOOKS.other));
     const skin = new MeshStandardMaterial({
       color: look.body,
       roughness: 0.38,

@@ -1,7 +1,7 @@
 import type { Content } from "@gvvtt/rules";
 import type { Monster } from "@gvvtt/rules/bestiary";
 import type { Prop } from "@gvvtt/rules/workshop";
-import type { ActorRef, Command, EditableKind } from "@gvvtt/server";
+import type { ActorRef, Command, EditableKind, RollResult } from "@gvvtt/server";
 import type { LucideIcon } from "lucide-react";
 import {
   createContext,
@@ -17,9 +17,11 @@ import {
 } from "react";
 import { failureText, t } from "../i18n";
 import { CommandFailure, type LiveConnection, type Snapshot } from "../live/connection";
+import { explainRoll } from "../rolls/explain";
 import { whenDiceLand } from "../rolls/falling";
 import { buildRoll, isBonus, PLAIN_OPTIONS, type RollOptions, type RollRequest } from "../rolls/request";
-import { linkAs } from "./link";
+import { linkAs, linkOnly } from "./link";
+import { type Step, stepOf } from "./profile";
 import {
   byName,
   createContentReader,
@@ -86,6 +88,10 @@ export interface TableSession {
   duplicate(): void;
   /** The GM is seeing the table as a player. */
   isWatching: boolean;
+  /** Opens only the map, or only one tab, in a window for another screen. */
+  detach(part: Tab | "map"): void;
+  /** The last thing that a button of the quick bar could repeat. */
+  lastAction: { step: Step; name: string } | undefined;
   /** For the GM: opens the table as that player sees it. */
   watchLink(playerId: string): string;
   /** Characters that this person controls. The GM controls everything. */
@@ -140,6 +146,15 @@ export interface TableSession {
   center: RefObject<{ x: number; y: number }>;
 }
 
+/** How to call what somebody has just done, for a button that repeats it. */
+function nameOfAction(command: Command, result: unknown, content: Content): string {
+  if (command.type === "roll.formula") return command.label || command.formula;
+  if (command.type === "spell.cast") return content.spells.get(command.spellId)?.name ?? command.spellId;
+  const { name, result: rolled } = (result ?? {}) as { name?: string; result?: RollResult };
+  if (rolled) return explainRoll(rolled).title;
+  return name ?? t.macros.title;
+}
+
 const SessionContext = createContext<TableSession | undefined>(undefined);
 
 export function useTable(): TableSession {
@@ -151,10 +166,13 @@ export function useTable(): TableSession {
 export function TableProvider({
   connection,
   accessKey,
+  viewer,
   children,
 }: {
   connection: LiveConnection;
   accessKey: string;
+  /** The player whose view the GM is looking at. */
+  viewer?: string | undefined;
   children: ReactNode;
 }) {
   const { status, role, entries, isWatching = false } = useSyncExternalStore(
@@ -180,6 +198,7 @@ export function TableProvider({
   const [failure, setFailure] = useState<string>();
   const [floor, setFloor] = useState<Prop>();
   const [question, setQuestion] = useState<Question>();
+  const [lastAction, setLastAction] = useState<{ step: Step; command: Command; result: unknown }>();
   const answering = useRef<(answer: Answer) => void>(undefined);
   const center = useRef({ x: 0, y: 0 });
 
@@ -220,6 +239,8 @@ export function TableProvider({
         const result = await connection.execute(command);
         // The log asks on its own, so it must not clear what the person has not read yet.
         if (command.type !== "log.query") setFailure(undefined);
+        const step = stepOf(command);
+        if (step) setLastAction({ step, command, result });
         return (result ?? {}) as Result;
       } catch (error) {
         const { code, message } =
@@ -397,6 +418,14 @@ export function TableProvider({
     isWatching,
     isPaused: (entries.get("campaign:main") as { paused?: boolean } | undefined)?.paused === true,
     point,
+    detach: (part) => {
+      const link = linkOnly(accessKey, part, viewer);
+      window.open(link, "_blank", part === "map" ? "popup" : "popup,width=460,height=900");
+    },
+    lastAction: lastAction && {
+      step: lastAction.step,
+      name: nameOfAction(lastAction.command, lastAction.result, content),
+    },
     watchLink: (playerId) => linkAs(accessKey, playerId),
     target,
     aim: setTargetId,

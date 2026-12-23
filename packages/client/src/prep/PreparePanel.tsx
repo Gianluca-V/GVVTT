@@ -18,6 +18,7 @@ import {
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { Button, IconButton, TextField, ToggleSet } from "../ui/controls";
+import { Folders } from "../ui/folders";
 import { ItemName } from "../ui/ItemName";
 import { Bestiary } from "./Bestiary";
 import { draggable } from "./carry";
@@ -28,6 +29,7 @@ import { OriginalItems, Props } from "./Props";
 interface Named {
   id: string;
   name: string;
+  folder?: string;
 }
 
 export function PreparePanel() {
@@ -64,8 +66,10 @@ function Scenes() {
   return (
     <Section title={t.prepare.scenes}>
       {scenes.length ? (
+        <Folders items={scenes}>
+          {(some) => (
         <ul className="rows">
-          {scenes.map(({ id, name, visible }) => (
+          {some.map(({ id, name, visible }) => (
             <li key={id} className={visible ? "" : "row-hidden"}>
               <button
                 type="button"
@@ -92,6 +96,8 @@ function Scenes() {
             </li>
           ))}
         </ul>
+          )}
+        </Folders>
       ) : (
         <p className="empty">{t.prepare.noScenes}</p>
       )}
@@ -119,8 +125,10 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
   return (
     <Section title={isNpc ? t.prepare.npcs : t.prepare.characters}>
       {actors.length ? (
+        <Folders items={actors}>
+          {(some) => (
         <ul className="rows">
-          {actors.map(({ id, name }) => (
+          {some.map(({ id, name }) => (
             <li key={id}>
               <button
                 type="button"
@@ -147,6 +155,8 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
             </li>
           ))}
         </ul>
+          )}
+        </Folders>
       ) : (
         <p className="empty">{isNpc ? t.prepare.noNpcs : t.prepare.noCharacters}</p>
       )}

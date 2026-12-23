@@ -68,6 +68,8 @@ export interface SeenToken {
   gmNotes?: string;
   shows?: EntityOf<"token">["shows"];
   health?: Health;
+  /** When it draws its hit points, unlike the others. */
+  bar?: EntityOf<"token">["bar"];
   /** Only for the GM and the owner. */
   hp?: { current: number; max: number };
 }
@@ -95,6 +97,8 @@ export interface SeenRoll {
   result?: RollResult;
   kind?: RollResult["kind"];
   total?: number;
+  /** The colors that whoever rolled chose for their dice. */
+  dice?: { body: string; ink: string };
 }
 
 export interface HistoryItem {

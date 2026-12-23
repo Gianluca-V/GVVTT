@@ -16,6 +16,7 @@ import {
   Minus,
   MousePointer2,
   PenLine,
+  PictureInPicture2,
   Plus,
   RotateCw,
   Ruler,
@@ -192,7 +193,8 @@ function SceneMap({
 }) {
   const { isGm, entries, tokens, selected, select, target, aim, controls, run, center } =
     useTable();
-  const { upload, warn, floor, drawFloor, group, choose, chosenIds, point: signal, called } = useTable();
+  const { upload, warn, floor, drawFloor, group, choose, chosenIds, point: signal, called, detach } =
+    useTable();
   const viewport = useRef<HTMLDivElement>(null);
   const [chosen, setTool] = useState<Tool>("move");
   const tool = isGm && floor ? "floor" : chosen;
@@ -1223,6 +1225,9 @@ function SceneMap({
             <RotateCw aria-hidden />
           </IconButton>
         ) : null}
+        <IconButton label={t.tools.detach} onClick={() => detach("map")}>
+          <PictureInPicture2 aria-hidden />
+        </IconButton>
         <IconButton label={t.tools.solid} aria-pressed={solid} onClick={() => onSolid(!solid)}>
           <BoxIcon aria-hidden />
         </IconButton>

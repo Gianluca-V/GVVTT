@@ -9,9 +9,11 @@ import {
 import { z } from "zod";
 import {
   ActorRefSchema,
+  DiceLookSchema,
   EDITABLE_KINDS,
   MAX_SQUARES,
   PositionSchema,
+  profileShape,
   StretchSchema,
   WallSchema,
 } from "./entities";
@@ -155,6 +157,12 @@ export const CommandSchema = z.discriminatedUnion("type", [
     }),
   }),
   z.strictObject({ type: z.literal("player.remove"), playerId: IdSchema }),
+  z.strictObject({
+    type: z.literal("profile.set"),
+    macros: profileShape.macros,
+    /** `null` goes back to the dice of the table. */
+    dice: DiceLookSchema.nullable().optional(),
+  }),
 
   z.strictObject({ type: z.literal("token.move"), ...moveShape }),
   z.strictObject({
@@ -324,6 +332,19 @@ export const CommandSchema = z.discriminatedUnion("type", [
     secret: z.boolean().optional(),
   }),
 ]);
+
+/** What a button of the quick bar can do. */
+const MACRO_STEPS: ReadonlySet<string> = new Set([
+  "roll.test",
+  "roll.attack",
+  "roll.damage",
+  "roll.healing",
+  "roll.formula",
+  "ability.use",
+  "spell.cast",
+]);
+export const isMacroStep = ({ type }: { type?: unknown }): boolean =>
+  typeof type === "string" && MACRO_STEPS.has(type);
 
 /** What callers send; missing optional fields get their defaults. */
 export type Command = z.input<typeof CommandSchema>;

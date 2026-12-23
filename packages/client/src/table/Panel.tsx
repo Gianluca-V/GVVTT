@@ -6,9 +6,10 @@ import {
   LibraryBig,
   PanelRightClose,
   PanelRightOpen,
+  PictureInPicture2,
   ScrollText,
 } from "lucide-react";
-import type { KeyboardEvent } from "react";
+import { type KeyboardEvent, useEffect, useRef } from "react";
 import { t } from "../i18n";
 import { CatalogPanel } from "../catalog/CatalogPanel";
 import { JournalPanel } from "../prep/JournalPanel";
@@ -31,8 +32,13 @@ const ICONS = {
 };
 
 /** The panel on the side. Folded, only its tabs remain and the map takes the room. */
-export function Panel() {
-  const { tab, setTab, panelOpen, setPanelOpen, isGm, actor } = useTable();
+export function Panel({ only }: { only?: string | undefined }) {
+  const { tab, setTab, panelOpen, setPanelOpen, isGm, actor, detach } = useTable();
+  const first = useRef(only);
+  useEffect(() => {
+    if (first.current && first.current in ICONS) setTab(first.current as Tab);
+    first.current = undefined;
+  });
   const tabs: Tab[] = [
     ...(["sheet", "rolls", "journal", "catalog"] as const),
     ...(isGm ? (["prepare", "log"] as const) : []),
@@ -71,7 +77,13 @@ export function Panel() {
             );
           })}
         </div>
+        {only === undefined && panelOpen ? (
+          <IconButton className="panel-fold" label={t.tabs.detach} onClick={() => detach(tab)}>
+            <PictureInPicture2 aria-hidden />
+          </IconButton>
+        ) : null}
         <IconButton
+          hidden={only !== undefined}
           className="panel-fold"
           label={panelOpen ? t.tabs.fold : t.tabs.unfold}
           aria-expanded={panelOpen}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { LiveConnection } from "./live/connection";
-import { linkKey, linkViewer } from "./table/link";
+import { linkKey, linkPart, linkViewer } from "./table/link";
 import { TableProvider } from "./table/session";
 import { TableScreen } from "./table/TableScreen";
 import { Welcome } from "./table/Welcome";
@@ -36,8 +36,8 @@ export function App() {
   if (!key) return <Welcome />;
   if (!connection) return null;
   return (
-    <TableProvider key={`${key}:${viewer}`} connection={connection} accessKey={key}>
-      <TableScreen />
+    <TableProvider key={`${key}:${viewer}`} connection={connection} accessKey={key} viewer={viewer}>
+      <TableScreen only={linkPart(location.href)} />
     </TableProvider>
   );
 }

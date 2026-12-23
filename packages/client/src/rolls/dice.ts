@@ -10,6 +10,8 @@ export interface Die {
   label?: string;
   /** Rolled, but it does not count, such as the lower one of an advantage. */
   dropped: boolean;
+  /** The colors that whoever rolled chose for their dice. */
+  look?: { body: string; ink: string };
 }
 
 /** More than these would only hide the table. */
@@ -22,9 +24,9 @@ export const shapeOf = (sides: number): Shape => SHAPES.find((faces) => faces >=
 
 /** The dice of a roll, with the faces that the server rolled. */
 export function diceOf(roll: SeenRoll): Die[] {
-  const { result } = roll;
-  if (!result) return [{ sides: 20, dropped: false }];
-  return everyDie(result).slice(0, MOST_DICE);
+  const { result, dice: look } = roll;
+  const dice = result ? everyDie(result).slice(0, MOST_DICE) : [{ sides: 20, dropped: false }];
+  return look ? dice.map((die) => ({ ...die, look })) : dice;
 }
 
 function everyDie(result: NonNullable<SeenRoll["result"]>): Die[] {

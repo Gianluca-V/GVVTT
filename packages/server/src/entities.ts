@@ -53,6 +53,29 @@ export const WallSchema = StretchSchema.extend({
 
 export const MAX_WALLS = 2000;
 
+/** A name that several entities share, to list them together. */
+export const FolderSchema = z.string().trim().min(1).max(60).optional();
+
+const BarSchema = z.enum(["always", "hurt", "chosen", "never"]);
+const ColorSchema = z.string().regex(/^#[0-9a-f]{6}$/i, "Use a color such as #c9500f");
+
+export const MAX_STEPS = 5;
+/** One button of the quick bar. Its steps are commands, checked when they are saved. */
+export const MacroSchema = z.strictObject({
+  id: IdSchema,
+  name: z.string().trim().min(1).max(40),
+  steps: z.array(z.record(z.string(), z.unknown())).min(1).max(MAX_STEPS),
+});
+export type Macro = z.infer<typeof MacroSchema>;
+
+export const DiceLookSchema = z.strictObject({ body: ColorSchema, ink: ColorSchema });
+
+/** What each person arranges for themselves. */
+export const profileShape = {
+  macros: z.array(MacroSchema).max(20).optional().describe("Their quick bar"),
+  dice: DiceLookSchema.optional().describe("The colors of their dice"),
+};
+
 export const CampaignSchema = z.strictObject({
   id: z.literal("main").default("main"),
   name: name.default("Campaña"),
@@ -63,6 +86,11 @@ export const CampaignSchema = z.strictObject({
   gmNotes: longText,
   shows: ShowsSchema.optional().describe("What players see of the tokens that do not say it"),
   paused: z.boolean().optional().describe("Players cannot move or act on the map meanwhile"),
+  bars: BarSchema.optional().describe(
+    "When tokens draw their hit points, for those who may know them. Without it, when hurt",
+  ),
+  /** The macros and the dice of the GM. */
+  ...profileShape,
 });
 
 export const JournalSchema = z.strictObject({
@@ -70,6 +98,7 @@ export const JournalSchema = z.strictObject({
   title: name,
   content: longText,
   visibility: z.enum(["gm", "players"]).default("gm"),
+  folder: FolderSchema,
   order: z.int().default(0),
 });
 
@@ -79,6 +108,7 @@ export const SceneSchema = z
     name,
     description: longText,
     gmNotes: longText,
+    folder: FolderSchema,
     visible: z.boolean().default(false),
     columns: z.int().min(1).max(MAX_SQUARES).default(30),
     rows: z.int().min(1).max(MAX_SQUARES).default(20),
@@ -145,6 +175,7 @@ export const TokenSchema = z.strictObject({
   shows: ShowsSchema.optional().describe(
     "What players see when they look at it; if missing, what the campaign says",
   ),
+  bar: BarSchema.optional().describe("When it draws its hit points, unlike the others"),
   /** Drawing for a token without an image, such as a chest. */
   emblem: z.string().regex(/^[a-z-]{1,40}$/).optional(),
   ...lookShape,
@@ -201,6 +232,7 @@ export const PlayerSchema = z.strictObject({
   id: IdSchema,
   name,
   characterIds: z.array(IdSchema).default([]),
+  ...profileShape,
 });
 
 /** Kinds that the GM and the AI agent edit directly. */

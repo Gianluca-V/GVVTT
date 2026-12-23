@@ -10,12 +10,13 @@ import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
 import { Confirmation } from "./Confirmation";
 import { Panel } from "./Panel";
+import { QuickBar } from "./QuickBar";
 import { listOf, type SeenPlayer } from "./model";
 import { useTable } from "./session";
 import { useShortcuts } from "./shortcuts";
 import { Welcome } from "./Welcome";
 
-export function TableScreen() {
+export function TableScreen({ only }: { only?: string | undefined }) {
   const { status, failure, clearFailure, editing, edit, inspected, inspect, entries, isWatching, isPaused } =
     useTable();
   useShortcuts();
@@ -29,8 +30,10 @@ export function TableScreen() {
       </main>
     );
   }
+  const hasMap = only === undefined || only === "map";
   return (
-    <div className="screen">
+    <div className={only === undefined ? "screen" : "screen screen-part"}>
+      {hasMap ? (
       <main className="stage">
         <Guard>
           <CombatStrip />
@@ -46,6 +49,9 @@ export function TableScreen() {
             <LatestRoll />
           </Guard>
         </div>
+        <Guard>
+          <QuickBar />
+        </Guard>
         <div className="notices">
           {isWatching ? (
             <p className="notice" role="status">
@@ -75,7 +81,8 @@ export function TableScreen() {
           ) : null}
         </div>
       </main>
-      <Panel />
+      ) : null}
+      {only === "map" ? null : <Panel only={only} />}
       <Guard key={`details:${inspected?.kind}`} onRetry={() => inspect(undefined)}>
         <Details />
       </Guard>

@@ -1,9 +1,12 @@
 import { isFormula } from "@gvvtt/rules";
+import { Zap } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { listOf, newestFirst, type SeenRoll } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, TextField } from "../ui/controls";
+import { MacroEditor } from "../table/QuickBar";
+import { DiceLooks } from "./DiceLooks";
 import { RollEntry } from "./RollEntry";
 
 const DICE = [4, 6, 8, 10, 12, 20, 100];
@@ -11,6 +14,7 @@ const DICE = [4, 6, 8, 10, 12, 20, 100];
 export function RollPanel() {
   const { entries, run, rollOptions } = useTable();
   const [formula, setFormula] = useState("");
+  const [arranging, setArranging] = useState(false);
   const rolls = listOf<SeenRoll>(entries, "roll").sort(newestFirst);
   const rollFree = (text: string) =>
     run({
@@ -47,6 +51,12 @@ export function RollPanel() {
             {t.rolls.roll}
           </Button>
         </form>
+        <Button onClick={() => setArranging(true)}>
+          <Zap aria-hidden />
+          {t.macros.title}
+        </Button>
+        {arranging ? <MacroEditor onClose={() => setArranging(false)} /> : null}
+        <DiceLooks />
       </section>
       <section className="section">
         <h2>{t.rolls.log}</h2>

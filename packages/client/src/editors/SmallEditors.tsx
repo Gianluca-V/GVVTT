@@ -18,6 +18,7 @@ import {
 } from "../ui/controls";
 import { useDraft } from "../ui/draft";
 import { EMBLEMS } from "../ui/emblems";
+import { FolderField } from "../ui/folders";
 import { ItemName } from "../ui/ItemName";
 import { type EditorProps, EntityForm } from "./EntityForm";
 import { LightFields } from "./LightFields";
@@ -61,6 +62,14 @@ export function CampaignEditor({ id, saved }: EditorProps<EntityOf<"campaign">>)
         onChange={(shows) => set({ shows })}
       />
       <p className="field-hint">{t.details.showsAlwaysHint}</p>
+      <SelectField
+        label={t.bars.all}
+        value={draft.bars ?? "hurt"}
+        onChange={(bars) => set({ bars })}
+        choices={choicesOf(t.bars.when)}
+        hint={t.bars.hint}
+        required
+      />
     </EntityForm>
   );
 }
@@ -81,6 +90,7 @@ export function JournalEditor({ id, saved }: EditorProps<EntityOf<"journal">>) {
         maxLength={120}
         required
       />
+      <FolderField kind="journal" value={draft.folder} onChange={(folder) => set({ folder })} />
       <AreaField
         label={t.journal.text}
         value={draft.content}
@@ -124,6 +134,7 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
         maxLength={120}
         required
       />
+      <FolderField kind="scene" value={draft.folder} onChange={(folder) => set({ folder })} />
       <ImageField
         label={t.scene.map}
         assetId={draft.map2d?.assetId}
@@ -263,6 +274,15 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
           />
         </label>
       </div>
+      {draft.actor ? (
+        <SelectField
+          label={t.bars.one}
+          value={draft.bar}
+          onChange={(bar) => set({ bar })}
+          choices={choicesOf(t.bars.when)}
+          empty={t.bars.same}
+        />
+      ) : null}
       <LightFields light={draft.light} onChange={(light) => set({ light })} />
       {isSomebody ? (
         <LookField value={draft} onChange={set} />

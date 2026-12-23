@@ -68,6 +68,7 @@ export const NpcSchema = z.strictObject({
   /** Only the GM sees these. */
   backstory: z.string().max(50_000).default(""),
   gmNotes: z.string().max(50_000).default(""),
+  folder: z.string().trim().min(1).max(60).optional(),
 
   ac: z.int().min(0).max(40),
   maxHp: z.int().min(1),

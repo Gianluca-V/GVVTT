@@ -61,6 +61,7 @@ import {
   type Command,
   type CommandOf,
   CommandSchema,
+  isMacroStep,
   type ParsedCommand,
 } from "./commands";
 import type { Happening, StagedCue } from "./cues";
@@ -74,7 +75,7 @@ import {
   type Scene,
   type Token,
 } from "./entities";
-import { TableError, toTableError } from "./errors";
+import { invalid, TableError, toTableError } from "./errors";
 import type { Author, Store, StoredRoll, Transaction } from "./store";
 import { buildView, isTokenVisible } from "./view";
 import { numbered } from "./copies";
@@ -407,6 +408,7 @@ export class Table {
           (command.tokenId === undefined || this.ownsToken(playerId, command.tokenId))
         );
       case "roll.formula":
+      case "profile.set":
       case "signal.ruler":
         return true;
       case "signal.ping":
@@ -472,6 +474,8 @@ export class Table {
         return { playerId: command.playerId, key: this.issueKey(command.playerId) };
       case "player.update":
         return this.updatePlayer(actor, command);
+      case "profile.set":
+        return this.setProfile(actor, command);
       case "player.remove":
         return this.change(actor, `remove player ${command.playerId}`, (tx) => {
           this.find("player", command.playerId);
@@ -985,6 +989,27 @@ export class Table {
           : { characterIds: [...new Set(patch.characterIds)] }),
       });
       return { id, name, characterIds };
+    });
+  }
+
+  private setProfile(actor: Actor, { macros, dice }: CommandOf<"profile.set">) {
+    for (const step of macros?.flatMap(({ steps }) => steps) ?? []) {
+      if (!isMacroStep(step)) {
+        throw new TableError("invalid", "A macro can only roll, cast or use something");
+      }
+      const parsed = CommandSchema.safeParse(step);
+      if (!parsed.success) throw invalid(parsed.error);
+    }
+    return this.change(actor, "change profile", (tx) => {
+      const { dice: before, ...own } =
+        actor.role === "gm" ? this.find("campaign", "main") : this.find("player", actor.playerId);
+      const chosen = dice === undefined ? before : (dice ?? undefined);
+      tx.put(actor.role === "gm" ? "campaign" : "player", {
+        ...own,
+        ...(macros ? { macros } : {}),
+        ...(chosen ? { dice: chosen } : {}),
+      });
+      return {};
     });
   }
 

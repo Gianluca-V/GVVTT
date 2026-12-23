@@ -3,6 +3,7 @@ import { t } from "../i18n";
 import { type Campaign, type Journal, listOf } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, IconButton } from "../ui/controls";
+import { Folders } from "../ui/folders";
 
 export function JournalPanel() {
   const { entries, isGm, edit } = useTable();
@@ -43,7 +44,8 @@ export function JournalPanel() {
       ) : null}
       <section className="section">
         {journal.length ? (
-          journal.map(({ id, title, content, visibility }) => (
+          <Folders items={journal}>
+            {(some) => some.map(({ id, title, content, visibility }) => (
             <details key={id} className={visibility === "gm" ? "entry entry-gm" : "entry"}>
               <summary>
                 {title}
@@ -54,7 +56,8 @@ export function JournalPanel() {
                 <Button onClick={() => edit({ kind: "journal", id })}>{t.edit}</Button>
               ) : null}
             </details>
-          ))
+            ))}
+          </Folders>
         ) : (
           <p className="empty">{t.journal.empty}</p>
         )}

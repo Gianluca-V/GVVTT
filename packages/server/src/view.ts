@@ -70,6 +70,7 @@ function gmView(table: Table): View {
       at: roll.at,
       ...record,
       ...(target ? { targetName: target } : {}),
+      ...diceOf(table, record),
     });
   }
   for (const entry of table.store.historySummary(RECENT_CHANGES)) {
@@ -88,14 +89,24 @@ function playerView(table: Table, playerId: string): View {
 
   const campaign = store.get("campaign", "main");
   if (campaign) {
-    const { id, name, synopsis, paused } = campaign;
-    view.set("campaign:main", { id, name, synopsis, ...(paused ? { paused } : {}) });
+    const { id, name, synopsis, paused, bars } = campaign;
+    view.set("campaign:main", {
+      ...{ id, name, synopsis },
+      ...(paused ? { paused } : {}),
+      ...(bars ? { bars } : {}),
+    });
   }
-  for (const { id, title, content, visibility, order } of store.list("journal")) {
-    if (visibility === "players") view.set(`journal:${id}`, { id, title, content, order });
+  for (const { id, title, content, visibility, order, folder } of store.list("journal")) {
+    if (visibility !== "players") continue;
+    view.set(`journal:${id}`, { id, title, content, order, ...(folder ? { folder } : {}) });
   }
-  for (const { id, name, characterIds } of store.list("player")) {
-    view.set(`player:${id}`, { id, name, characterIds, self: id === playerId });
+  for (const { id, name, characterIds, macros, dice } of store.list("player")) {
+    const self = id === playerId;
+    view.set(`player:${id}`, {
+      ...{ id, name, characterIds, self },
+      ...(self && macros ? { macros } : {}),
+      ...(self && dice ? { dice } : {}),
+    });
   }
 
   const carried = new Set<string>();
@@ -314,15 +325,16 @@ function detailsOf(table: Table, token: Token, shows: ReadonlySet<TokenFact>): T
 
 function publicToken(table: Table, playerId: string, token: Token) {
   const { id, sceneId, name, size, position, image, emblem, color, light, actor } = token;
-  const { model, figure, rotation, fixed, area } = token;
+  const { model, figure, rotation, fixed, area, bar } = token;
   const glow = table.lightOf(token);
   const shows = new Set(shownFacts(token, table.store.get("campaign", "main")));
   // Nobody hides from players the state of their own characters.
-  if (table.ownsToken(playerId, id)) shows.add("conditions").add("health");
+  if (table.ownsToken(playerId, id)) shows.add("conditions").add("health").add("hit-points");
   const details = detailsOf(table, token, shows);
   const base = {
     ...{ id, sceneId, name, size, position, image, color },
     ...(emblem ? { emblem } : {}),
+    ...(bar ? { bar } : {}),
     ...(model ? { model } : {}),
     ...(figure ? { figure } : {}),
     ...(rotation ? { rotation } : {}),
@@ -361,6 +373,12 @@ function publicCombat(combat: EntityOf<"combat">, visible: ReadonlyMap<string, T
   };
 }
 
+/** The colors that whoever rolled chose for their dice. */
+function diceOf({ store }: Table, { playerId }: RollRecord): object {
+  const owner = playerId === undefined ? store.get("campaign", "main") : store.get("player", playerId);
+  return owner?.dice ? { dice: owner.dice } : {};
+}
+
 function publicRoll(
   table: Table,
   roll: StoredRoll,
@@ -393,6 +411,7 @@ function publicRoll(
     at: roll.at,
     actorName,
     ...(target === undefined ? {} : { targetName: target }),
+    ...diceOf(table, record),
   };
   // The GM rolls with what only the GM knows, such as hidden enemies nearby or a hidden target.
   const complete =
