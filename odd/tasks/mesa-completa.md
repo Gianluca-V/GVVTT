@@ -28,8 +28,8 @@ Assumptions, for the whole feature:
 - An official content store and a public group finder need licences and a service that this project does not have. They are not code of this repository, and are reported as not done.
 
 ## Tasks
-- [ ] T1 (S1, S2, S3, S4, S5) signals, turns, copies and undo · inline
-- [ ] T2 (S6) groups of tokens · inline
+- [x] T1 (S1, S2, S3, S4, S5) signals, turns, copies and undo · inline · 6dbff9b, 7e14d87
+- [x] T2 (S6) groups of tokens · inline · 6dbff9b, 7e14d87
 - [ ] T3 (S7) quick bar, bars, view as player, folders, pause, windows, dice · inline
 - [ ] T4 (S8, S9, S10, S11) templates, requests, damage and effects · inline
 - [ ] T5 (S14) chat, sound, voice · inline
@@ -45,3 +45,5 @@ Assumptions, for the whole feature:
 - L2 (2026-12-23), after the list, verbatim:
   > implemetalo todo.
 - Baseline: 58 files, 1990 tests passed; typecheck clean.
+- T1 and T2 (2026-12-23): server tests first in `server/test/table-comfort.test.ts` and `live.test.ts`; client logic in `client/test/comfort.test.ts`. 2020 tests passed, typecheck clean. Checked in the browser against a table in memory: box, moving together, Ctrl+D, Ctrl+Z, ruler with turns, ping, order of turns, pause. Also done there, from S7: pause and looking as a player.
+- Incident: `npm run build` replaced the page that the table of the user on port 4000 was serving. Restored with the identical files, built from 6dd18d2. Since then, builds for tests go to another folder.
