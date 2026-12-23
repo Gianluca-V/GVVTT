@@ -85,6 +85,10 @@ export const CommandSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("entity.create-many"),
     entities: z.array(NewEntitySchema).min(1).max(200),
+    /** Walls for a scene that already exists, as part of the same change. */
+    walls: z
+      .strictObject({ sceneId: IdSchema, walls: z.array(WallSchema).min(1).max(100) })
+      .optional(),
   }),
   z.strictObject({
     type: z.literal("entity.update"),

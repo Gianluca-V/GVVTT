@@ -71,6 +71,15 @@ export class Watch {
     return (this.sight(scene, playerId)[square.y]?.[square.x] ?? "0") !== "0";
   }
 
+  /** Whether a player sees that square or the party has been there. */
+  isKnown(scene: Scene, playerId: string, { x, y }: { x: number; y: number }): boolean {
+    return (
+      scene.revealed[y]?.[x] === "1" ||
+      this.table.store.explored(scene.id)[y]?.[x] === "1" ||
+      this.isInSight(scene, playerId, { x, y })
+    );
+  }
+
   vision(scene: Scene, playerId?: string): SceneVision {
     const { revealed } = scene;
     const explored = this.table.store.explored(scene.id);

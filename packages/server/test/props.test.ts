@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import type { Command } from "../src/index";
+import { createEncounter, GM } from "./helpers";
+
+const wall = { from: { x: 3, y: 0 }, to: { x: 3, y: 10 } };
+const prop = (id: string, x: number, more: Record<string, unknown> = {}) => ({
+  id,
+  sceneId: "cave",
+  name: id,
+  model: "wall-stone",
+  position: { x, y: 5 },
+  ...more,
+});
+const move = (x: number): Command => ({
+  type: "token.move",
+  tokenId: "t-aria",
+  path: [{ x, y: 5, elevation: 0 }],
+});
+
+describe("props with a model", () => {
+  it("tells players which model it is and how it is turned", () => {
+    const { table, gm, ana } = createEncounter();
+    gm({ type: "entity.create", kind: "token", data: prop("arch", 5, { rotation: 90, fixed: true }) });
+    gm({ type: "entity.create", kind: "token", data: prop("plain", 6) });
+    expect(table.view(ana).get("token:arch")).toMatchObject({
+      model: "wall-stone",
+      rotation: 90,
+      fixed: true,
+    });
+    const plain = table.view(ana).get("token:plain");
+    expect(plain).not.toHaveProperty("rotation");
+    expect(plain).not.toHaveProperty("fixed");
+  });
+
+  it("keeps the place in the memory of players, but neither what is loose nor its light", () => {
+    const { table, gm, ana } = createEncounter();
+    gm({
+      type: "entity.update",
+      kind: "scene",
+      id: "cave",
+      patch: { fog: true, autoVision: true, walls: [wall] },
+    });
+    const light = { bright: 10, dim: 10 };
+    gm({ type: "entity.create", kind: "token", data: prop("hearth", 2, { fixed: true, light }) });
+    gm({ type: "entity.create", kind: "token", data: prop("chair", 1) });
+    gm({ type: "entity.create", kind: "token", data: prop("beyond", 8, { fixed: true, light }) });
+    gm(move(0));
+    const seen = (id: string) => table.view(ana).get(`token:${id}`);
+    expect(seen("hearth")).toHaveProperty("light");
+    expect(seen("chair")).toBeDefined();
+    expect(seen("beyond")).toBeUndefined();
+    gm(move(6));
+    expect(seen("hearth")).toMatchObject({ model: "wall-stone" });
+    expect(seen("hearth")).not.toHaveProperty("light");
+    expect(seen("hearth")).not.toHaveProperty("glow");
+    expect(seen("chair")).toBeUndefined();
+    expect(seen("beyond")).toHaveProperty("light");
+  });
+
+  it("builds a place with its walls as one change", () => {
+    const { table, gm } = createEncounter();
+    const before = table.store.get("scene", "cave")?.walls ?? [];
+    gm({
+      type: "entity.create-many",
+      entities: [{ kind: "token", data: prop("bar", 5) }],
+      walls: { sceneId: "cave", walls: [wall] },
+    });
+    expect(table.store.get("scene", "cave")?.walls).toHaveLength(before.length + 1);
+    table.execute(GM, { type: "history.undo" });
+    expect(table.store.get("scene", "cave")?.walls ?? []).toEqual(before);
+    expect(table.store.get("token", "bar")).toBeUndefined();
+    const outside = { from: { x: 0, y: 0 }, to: { x: 150, y: 0 } };
+    expect(() =>
+      gm({
+        type: "entity.create-many",
+        entities: [{ kind: "token", data: prop("bar", 5) }],
+        walls: { sceneId: "cave", walls: [outside] },
+      }),
+    ).toThrow("outside scene");
+    expect(table.store.get("token", "bar")).toBeUndefined();
+  });
+});

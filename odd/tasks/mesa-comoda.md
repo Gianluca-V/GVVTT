@@ -24,7 +24,11 @@ Delivery: ask-on-risk; push and PR belong to the user. Test runner: `npx vitest 
 - [x] T6 (S4) dice on the screen · inline · the commit that checks this
 - [x] T7 browser check, build, restart, docs · inline
 - [x] T8 (S2, S10) answers to the user · inline
-- [ ] T9 (S8, S11) categories, prefab scenes and their models · waits for the user to change the AI model
+- [ ] T9 (S8) tokens with a model, a rotation and a fixed place; walls of a prefab in one change · inline
+- [ ] T10 (S8) kit, materials and models of every category, 2D and 3D from the same geometry · inline
+- [ ] T11 (S8) the props on the 2D and 3D maps, lit by the lamps · inline
+- [ ] T12 (S8) panel of categories with pictures, and the prefab scenes · inline
+- [ ] T13 (S8) MCP, docs, browser check · inline
 
 ## Log
 - L1 (2026-12-23), request, verbatim:
@@ -47,4 +51,5 @@ Delivery: ask-on-risk; push and PR belong to the user. Test runner: `npx vitest 
 - T6: the server rolls, the page only shows it. A roll whose dice are not public throws a blank d20. 430 tests pass; dragging, Supr, light, dice and a level up checked in the browser.
 - Verification by an independent reader (item 2): `lit` told of lamps out of sight, and the sheet told the light of an item with hidden effects. Both fixed, with masteries and spells of multiclass characters and the dice that a formula does not keep. 434 tests pass. NPCs give light with their token, not with their inventory.
 - Native review of the server, rules and MCP slice (26a7da2..031007e): approved and acknowledged. The whole range did not fit in one review, so the pages were not reviewed. Its two remarks, expertise in the first level of a rogue and a weak test of light, are fixed.
-- Next: T9, when the user has changed the AI model.
+- L2 (2026-12-23), the user changed the model, verbatim: "continua con el desarrollo de la utileria en 2d y 3d. no pares hasta terminar todos los modelos. no pidas revision de cambios de gentle AI." S11 is over, T9 is split into T9 to T13, and no native review runs.
+- Decision: models are geometry made in code, with no files to download. The 2D map draws the same model from above, so both views always agree and light works in the two. A piece that is "fixed" (floors, walls) is part of the place: a drag never moves it and players remember it where they explored.

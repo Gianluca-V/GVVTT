@@ -263,7 +263,7 @@ export class Table {
       case "entity.create":
         return this.createEntities(actor, [command])[0];
       case "entity.create-many":
-        return this.createEntities(actor, command.entities);
+        return this.createEntities(actor, command.entities, command.walls);
       case "entity.update":
         return this.updateEntity(actor, command);
       case "entity.delete":
@@ -386,14 +386,16 @@ export class Table {
       data: Record<string, unknown>;
       replaceDeleted?: boolean | undefined;
     }[],
+    built?: CommandOf<"entity.create-many">["walls"],
   ): { kind: EditableKind; id: string; changeId?: number; warnings: string[] }[] {
     const [first] = entities;
     const label =
       entities.length === 1 && first
         ? `create ${first.kind} ${first.data.name ?? first.data.title ?? first.data.id ?? ""}`.trim()
         : `create ${entities.length} entities`;
-    const { result, changeId, warnings } = this.transact(actor, label, (tx) =>
-      entities.map(({ kind, data, replaceDeleted }) => {
+    const { result, changeId, warnings } = this.transact(actor, label, (tx) => {
+      if (built) tx.put("scene", this.withWalls(built));
+      return entities.map(({ kind, data, replaceDeleted }) => {
         const id = data.id ?? this.freeId(tx, kind, String(data.name ?? data.title ?? kind));
         const isTaken = (one: string) =>
           replaceDeleted ? tx.get(kind, one) !== undefined : this.idExists(tx, kind, one);
@@ -408,8 +410,8 @@ export class Table {
           tx.put("player", { ...player, characterIds: [...player.characterIds, entity.id] });
         }
         return { kind, id: entity.id };
-      }),
-    );
+      });
+    });
     return result.map((created) => ({
       ...created,
       ...(changeId === undefined ? {} : { changeId }),
@@ -644,19 +646,24 @@ export class Table {
   }
 
   private placeWalls(actor: Actor, { sceneId, walls }: CommandOf<"wall.place">) {
-    const { columns, rows } = this.find("scene", sceneId);
+    const scene = this.withWalls({ sceneId, walls });
+    return this.changeWalls(actor, sceneId, "place walls", () => scene.walls);
+  }
+
+  private withWalls({ sceneId, walls }: Pick<CommandOf<"wall.place">, "sceneId" | "walls">): Scene {
+    const scene = this.find("scene", sceneId);
+    const { columns, rows } = scene;
     for (const { x, y } of walls.flatMap(({ from, to }) => [from, to])) {
       if (x > columns || y > rows) {
         throw new TableError("invalid", `Corner ${x},${y} is outside scene "${sceneId}"`);
       }
     }
-    return this.changeWalls(actor, sceneId, "place walls", (before) => {
-      const after = walls.reduce(placeWall, before);
-      if (after.length > MAX_WALLS) {
-        throw new TableError("invalid", `A scene can have ${MAX_WALLS} walls at most`);
-      }
-      return after;
-    });
+    // Scenes saved before walls existed have no list.
+    const after = walls.reduce(placeWall, scene.walls ?? []);
+    if (after.length > MAX_WALLS) {
+      throw new TableError("invalid", `A scene can have ${MAX_WALLS} walls at most`);
+    }
+    return { ...scene, walls: after };
   }
 
   private setDoor(actor: Actor, { sceneId, from, to, open }: CommandOf<"door.set">) {

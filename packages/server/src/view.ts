@@ -144,7 +144,14 @@ function playerView(table: Table, playerId: string): View {
   for (const token of store.list("token")) {
     if (!isTokenVisible(table, playerId, token)) continue;
     visibleTokens.set(token.id, token);
-    view.set(`token:${token.id}`, publicToken(table, playerId, token));
+    const { light, glow, ...seen } = publicToken(table, playerId, token);
+    // A lamp that somebody only remembers could have gone out since.
+    const shines = !token.fixed || isInSight(table, playerId, token);
+    view.set(`token:${token.id}`, {
+      ...seen,
+      ...(light && shines ? { light } : {}),
+      ...(glow && shines ? { glow } : {}),
+    });
   }
 
   for (const combat of store.list("combat")) {
@@ -170,6 +177,17 @@ export function isTokenVisible(table: Table, playerId: string, token: Token): bo
   if (table.ownsToken(playerId, token.id)) return true;
   if (token.hidden) return false;
   if (!scene.fog) return true;
+  // The place itself does not go away when nobody looks at it.
+  if (token.fixed && !token.actor && seesAlone(scene)) {
+    return occupiesAny(token, (x, y) => table.watch.isKnown(scene, playerId, { x, y }));
+  }
+  return isInSight(table, playerId, token);
+}
+
+/** Whether the fog of its scene leaves some square of a token in sight. */
+function isInSight(table: Table, playerId: string, token: Token): boolean {
+  const scene = table.store.get("scene", token.sceneId);
+  if (!scene?.fog) return true;
   return occupiesAny(token, (x, y) =>
     seesAlone(scene)
       ? table.watch.isInSight(scene, playerId, { x, y })
@@ -287,6 +305,7 @@ function detailsOf(table: Table, token: Token, shows: ReadonlySet<TokenFact>): T
 
 function publicToken(table: Table, playerId: string, token: Token) {
   const { id, sceneId, name, size, position, image, emblem, color, light, actor } = token;
+  const { model, rotation, fixed } = token;
   const glow = table.lightOf(token);
   const shows = new Set(shownFacts(token, table.store.get("campaign", "main")));
   // Nobody hides from players the state of their own characters.
@@ -295,6 +314,9 @@ function publicToken(table: Table, playerId: string, token: Token) {
   const base = {
     ...{ id, sceneId, name, size, position, image, color },
     ...(emblem ? { emblem } : {}),
+    ...(model ? { model } : {}),
+    ...(rotation ? { rotation } : {}),
+    ...(fixed ? { fixed } : {}),
     ...(light ? { light } : {}),
     ...(glow && glow !== light ? { glow } : {}),
     ...(Object.keys(details).length > 0 ? { details } : {}),

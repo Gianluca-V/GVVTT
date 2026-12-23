@@ -145,6 +145,24 @@ export const TokenSchema = z.strictObject({
   ),
   /** Drawing for a token without an image, such as a chest. */
   emblem: z.string().regex(/^[a-z-]{1,40}$/).optional(),
+  model: z
+    .string()
+    .regex(/^[a-z0-9-]{1,60}$/)
+    .optional()
+    .describe("Prop to draw instead of a round token, in 2D and 3D: an id of search_props"),
+  rotation: z
+    .int()
+    .min(0)
+    .max(359)
+    .optional()
+    .describe("Degrees that its model is turned clockwise. At 0, its front looks south"),
+  fixed: z
+    .boolean()
+    .optional()
+    .describe(
+      "Part of the place, like a floor or a wall: it is not dragged, and players still see it " +
+        "where they have already been",
+    ),
   size: SizeSchema.default("medium"),
   position: PositionSchema,
   hidden: z.boolean().default(false),
