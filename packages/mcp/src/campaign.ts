@@ -37,7 +37,9 @@ for torches and braziers. The "fogStyle" of a scene sets the color of its clouds
 campaign for all of them, lists what else they learn, such as "armor-class". The "rarity" of an
 item only gives players the color of its name. An NPC with "legendary" acts between turns.
 To furnish a scene, use search_props: add_prefab builds a whole place, such as a tavern, with its
-walls and doors, and add_props puts single things, all with a model in 2D and 3D.
+walls and doors, and add_props puts single things, people and particles, all with a model in 2D
+and 3D. The "model" of a character, an NPC or a token is how it looks: the id of a prop, or of a
+creature of search_monsters after "creature-".
 Text for players should be in the language of the campaign.`;
 
 const Kind = z
@@ -270,10 +272,12 @@ export function createCampaignMcpServer(table: Table): McpServer {
     "search_props",
     {
       description:
-        "Finds furniture, lights, plants, traps, floors, walls and doors with a 2D and 3D model, " +
-        "and prefabs, which are whole places such as a tavern, by words of their Spanish name, " +
-        "id or category. Without a query, lists the categories and every prefab. A size of large " +
-        "takes 2 by 2 squares, huge 3 by 3 and gargantuan 4 by 4.",
+        "Finds furniture, lights, plants, traps, floors, walls, doors, figures of people and " +
+        "moving particles with a 2D and 3D model, and prefabs, which are whole places such as a " +
+        "tavern, by words of their Spanish name, id or category. Without a query, lists the " +
+        "categories and every prefab. A size of large takes 2 by 2 squares, huge 3 by 3 and " +
+        "gargantuan 4 by 4. The ids that begin with fx- are particles, such as a flare or a " +
+        "portal, and those with fx-sky- are weather that covers the whole scene from any square.",
       inputSchema: z.object({ query: z.string().default("") }),
       annotations: readOnly,
     },

@@ -158,6 +158,12 @@ A warm near-black. Covered squares are opaque for players and at 50% for the GM;
 ### Props
 A model is geometry made in code, never a downloaded file, and the 2D map draws the same one from above: both views always agree. Wood, stone, cloth and metal come from one palette in `packages/client/src/models`, and only what burns or is magic glows. Colors stay a little dull, so tokens are the brightest thing on the table. Floors, rugs, walls and doors are part of the place: a drag moves the map, not them.
 
+### Creatures and people
+A creature is a model in code too. In 3D it stands on the map; in 2D it is a round token with the picture of that model, because the ring, the health and the states live there. An uploaded image wins in 2D and an uploaded GLB in 3D.
+
+### Effects
+Effects are data: layers of particles and shapes in `packages/client/src/effects`, played the same on both maps. The color says the kind of magic or damage and the shape says what it does. One lasts under four seconds, leaves nothing behind and never hides the result of the dice: it starts when they have landed. Particles placed as props go on for as long as they are there; only the GM sees the handle that moves them. With reduced motion each one is a still picture that shows for a moment, and placed particles do not move.
+
 ### States and emblems
 A state is a llama icon on a small obsidian disc at the corner of the token, four at most. An entry without an image has a gold line emblem in an iron box, never an invented picture.
 

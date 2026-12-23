@@ -170,6 +170,8 @@ describe("campaign MCP server", () => {
     );
     const { props } = await json("search_props", { query: "arbol" });
     expect(props).toContainEqual(expect.objectContaining({ propId: "tree" }));
+    const weather = await json("search_props", { query: "clima" });
+    expect(weather.props).toContainEqual(expect.objectContaining({ propId: "fx-sky-rain" }));
 
     const added = await json("add_prefab", { sceneId: "inn", prefabId: "tavern", x: 1, y: 1 });
     expect(added.length).toBe(store.list("token").length);
@@ -183,8 +185,10 @@ describe("campaign MCP server", () => {
       props: [
         { propId: "torch", x: 18, y: 2, rotation: 90, name: "Antorcha vieja" },
         { propId: "pit-trap", x: 18, y: 6 },
+        { propId: "fx-sky-rain", x: 0, y: 0 },
       ],
     });
+    expect(store.list("token")).toContainEqual(expect.objectContaining({ model: "fx-sky-rain" }));
     expect(store.get("token", torch.id)).toMatchObject({
       ...{ name: "Antorcha vieja", model: "torch", rotation: 90, hidden: false },
       light: { bright: 20 },

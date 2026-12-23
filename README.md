@@ -73,7 +73,15 @@ rarities of the manual are public and are part of what a browser downloads.
   GM. Editing an entry of the manual changes it only in that campaign.
 - **Variants**: templates for items and creatures, such as "+2", "of flames", elite or boss. They
   can be combined, and the result can be edited.
-- **Props**: hundreds of pieces of furniture, lights, plants, traps, floors, walls and doors, by
+- **Bestiary**: every creature of the manual has a model of its own. They are sorted by kind and
+  filtered by challenge rating, and go to the map like the props.
+- **Looks**: players choose or upload the image and the 3D model (GLB) of their character, and the
+  GM those of the NPCs and of any token.
+- **Effects**: each spell, feature, attack, skill, state and power of a creature has its own
+  animation on both maps, seen only by whoever sees who does it. What some dice decide waits for
+  them to land.
+- **Particles**: fire, smoke, water, magic, dangers and weather for the whole scene, as props.
+- **Props**: hundreds of pieces of furniture, lights, plants, traps, people, floors, walls and doors, by
   category and with a search. Each has a model that the 2D and the 3D map share, takes the light of
   the lamps around it and casts a shadow. They go to the map with one touch, or where they are
   dropped, and `R` turns the selected one.
