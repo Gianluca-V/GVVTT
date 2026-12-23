@@ -1,3 +1,4 @@
+import { withModel } from "../npc";
 import type { Monster } from "../srd/bestiary";
 import type { Ability, DamageType } from "../types";
 import { averageOf } from "./average";
@@ -104,7 +105,7 @@ const scores = (str: number, dex: number, con: number, int: number, wis: number,
   cha,
 });
 
-export const ORIGINAL_CREATURES: readonly Monster[] = [
+const CREATURES: readonly Monster[] = [
   {
     id: "wandering-ember",
     name: "Ascua errante",
@@ -399,3 +400,5 @@ export const ORIGINAL_CREATURES: readonly Monster[] = [
     ],
   },
 ];
+
+export const ORIGINAL_CREATURES: readonly Monster[] = CREATURES.map(withModel);

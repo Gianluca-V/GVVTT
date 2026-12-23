@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AbilityScoresSchema, InventoryEntrySchema, vitalsShape } from "./character";
-import { FormulaSchema, IdSchema, ImageFileSchema } from "./content";
+import { FormulaSchema, IdSchema, ImageFileSchema, lookShape } from "./content";
 import {
   deriveShared,
   fixed,
@@ -62,6 +62,7 @@ export const NpcSchema = z.strictObject({
   alignment: z.string().max(120).default(""),
   challengeRating: z.number().min(0).max(30).default(0),
   portrait: ImageFileSchema.optional(),
+  ...lookShape,
   /** What players may read. */
   description: z.string().max(50_000).default(""),
   /** Only the GM sees these. */
@@ -114,6 +115,11 @@ export const NpcSchema = z.strictObject({
 });
 export type Npc = z.infer<typeof NpcSchema>;
 export type NpcInput = z.input<typeof NpcSchema>;
+
+/** Every creature that comes with the program has a model, whose id comes from its own. */
+export function withModel<T extends { id: string }>(creature: T): T & { model: string } {
+  return { ...creature, model: `creature-${creature.id}` };
+}
 
 export interface Legendary {
   uses: number;

@@ -308,7 +308,7 @@ function detailsOf(table: Table, token: Token, shows: ReadonlySet<TokenFact>): T
 
 function publicToken(table: Table, playerId: string, token: Token) {
   const { id, sceneId, name, size, position, image, emblem, color, light, actor } = token;
-  const { model, rotation, fixed } = token;
+  const { model, figure, rotation, fixed } = token;
   const glow = table.lightOf(token);
   const shows = new Set(shownFacts(token, table.store.get("campaign", "main")));
   // Nobody hides from players the state of their own characters.
@@ -318,6 +318,7 @@ function publicToken(table: Table, playerId: string, token: Token) {
     ...{ id, sceneId, name, size, position, image, color },
     ...(emblem ? { emblem } : {}),
     ...(model ? { model } : {}),
+    ...(figure ? { figure } : {}),
     ...(rotation ? { rotation } : {}),
     ...(fixed ? { fixed } : {}),
     ...(light ? { light } : {}),

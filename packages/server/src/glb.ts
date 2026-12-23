@@ -5,6 +5,7 @@ const DocumentSchema = z.object({
   asset: z.object({ version: z.string().startsWith("2.") }),
   extensionsRequired: z.array(z.string()).default([]),
   buffers: z.array(z.object({ uri: z.string().optional() })).default([]),
+  accessors: z.array(z.object({ count: z.number() })).default([]),
   images: z.array(z.object({ uri: z.string().optional() })).default([]),
 });
 
@@ -40,6 +41,8 @@ export function checkModel(file: Buffer): "ok" | "damaged" | "unsupported" {
   }
   const { success, data } = DocumentSchema.safeParse(content);
   if (!success) return "damaged";
+  // Numbers that the file does not hold would only fill the memory of whoever opens it.
+  if (data.accessors.some(({ count }) => count > file.length)) return "damaged";
   const needsFiles = [...data.buffers, ...data.images].some(({ uri }) => uri !== undefined);
   const compressed = data.extensionsRequired.some((name) => COMPRESSED.includes(name));
   return needsFiles || compressed ? "unsupported" : "ok";

@@ -12,6 +12,27 @@ import {
 export const ImageFileSchema = z.string().regex(/^[0-9a-f]{64}\.(png|jpg|webp)$/);
 export const ModelFileSchema = z.string().regex(/^[0-9a-f]{64}\.glb$/);
 
+/** A model that somebody uploaded for a creature. The page fits it to the squares of its token. */
+export const FigureSchema = z.strictObject({
+  assetId: ModelFileSchema,
+  scale: z.number().min(0.1).max(10).default(1).describe("1 fills the squares of its token"),
+  turn: z.int().min(0).max(359).default(0).describe("Degrees clockwise until its front looks south"),
+});
+export type Figure = z.infer<typeof FigureSchema>;
+
+/** What a character or a creature looks like on the map, besides its portrait. */
+export const lookShape = {
+  model: z
+    .string()
+    .regex(/^[a-z0-9-]{1,60}$/)
+    .optional()
+    .describe(
+      "Model that comes with the program, drawn in 2D and 3D: an id of search_props, or " +
+        "`creature-` and the id of a creature of the manual",
+    ),
+  figure: FigureSchema.optional().describe("GLB file uploaded for it; it goes before `model`"),
+};
+
 export const IdSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "Use lowercase letters, digits and hyphens");

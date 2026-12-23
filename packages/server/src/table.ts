@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   type Attack,
   applyDamage,
@@ -95,6 +96,13 @@ const SRD_ITEM_IDS: ReadonlySet<string> = new Set(SRD_PACK.items?.map(({ id }) =
 const secureRng: Rng = (sides) => randomInt(1, sides + 1);
 /** The models that also exist open, with the same name and `-open` after it. */
 const DOOR_MODEL = /^(door-[a-z]+|portcullis|bars)(-open)?$/;
+type Dressed = Pick<EntityOf<"npc">, "id" | "name" | "portrait" | "model" | "figure">;
+/** What a token wears, and where its character or creature keeps it. */
+const LOOKS = [
+  ["image", "portrait"],
+  ["model", "model"],
+  ["figure", "figure"],
+] as const;
 const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
 
 /** Every change to a campaign goes through `execute`, whoever asks for it. */
@@ -433,6 +441,9 @@ export class Table {
       for (const field of unset ?? []) delete next[field];
       const entity = this.putTidy(tx, kind, { ...next, id });
       this.checkReferences(tx, kind, entity, previous);
+      if (kind === "character" || kind === "npc") {
+        this.dressTokens(tx, kind, previous as Dressed, entity as Dressed);
+      }
       if (actor.role === "player") {
         this.assertKnownItems(entity as EntityOf<"character">, this.find("character", id).inventory);
       }
@@ -443,6 +454,26 @@ export class Table {
       ...(changeId === undefined ? {} : { changeId }),
       warnings: warningsFor(warnings, { kind, id }),
     };
+  }
+
+  /**
+   * A new look goes to the tokens that still wear the old one. Those that the GM dressed in another
+   * way, or renamed to hide who they are, stay as they were.
+   */
+  private dressTokens(tx: Transaction, kind: ActorRef["kind"], old: Dressed, now: Dressed): void {
+    for (const token of this.store.list("token")) {
+      if (token.actor?.kind !== kind || token.actor.id !== now.id) continue;
+      if (kind === "npc" && !token.name.toLowerCase().includes(old.name.toLowerCase())) continue;
+      const next: Record<string, unknown> = { ...token };
+      let isNew = false;
+      for (const [worn, own] of LOOKS) {
+        if (isDeepStrictEqual(old[own], now[own]) || !isDeepStrictEqual(token[worn], old[own])) continue;
+        isNew = true;
+        if (now[own] === undefined) delete next[worn];
+        else next[worn] = now[own];
+      }
+      if (isNew) tx.put("token", next);
+    }
   }
 
   /** Walls that come as data can overlap, and a door under a wall would open to nothing. */

@@ -8,6 +8,7 @@ import {
   ImageFileSchema,
   ItemSchema,
   LightRadiusSchema,
+  lookShape,
   ModelFileSchema,
   NpcSchema,
   SizeSchema,
@@ -145,11 +146,7 @@ export const TokenSchema = z.strictObject({
   ),
   /** Drawing for a token without an image, such as a chest. */
   emblem: z.string().regex(/^[a-z-]{1,40}$/).optional(),
-  model: z
-    .string()
-    .regex(/^[a-z0-9-]{1,60}$/)
-    .optional()
-    .describe("Prop to draw instead of a round token, in 2D and 3D: an id of search_props"),
+  ...lookShape,
   rotation: z
     .int()
     .min(0)

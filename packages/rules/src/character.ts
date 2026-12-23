@@ -5,6 +5,7 @@ import {
   FeatureSchema,
   IdSchema,
   ImageFileSchema,
+  lookShape,
   WeaponTrainingSchema,
 } from "./content";
 import { AbilitySchema, ConditionSchema, SizeSchema, SkillSchema } from "./types";
@@ -81,6 +82,7 @@ export const CharacterSchema = z
     /** Not even the owner of the character sees these. */
     gmNotes: z.string().max(50_000).optional(),
     portrait: ImageFileSchema.optional(),
+    ...lookShape,
 
     /** Final scores, already including the background and level increases. */
     abilities: AbilityScoresSchema.prefault({}),
