@@ -9,7 +9,8 @@ import {
   PictureInPicture2,
   ScrollText,
 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useRef } from "react";
+import type { SeenMessage } from "@gvvtt/server";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../i18n";
 import { CatalogPanel } from "../catalog/CatalogPanel";
 import { JournalPanel } from "../prep/JournalPanel";
@@ -20,6 +21,8 @@ import { RollPanel } from "../rolls/RollPanel";
 import { SheetPanel } from "../sheet/SheetPanel";
 import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
+import { GM_ID } from "../talk/chat";
+import { listOf, type SeenPlayer } from "./model";
 import { type Tab, useTable } from "./session";
 
 const ICONS = {
@@ -31,6 +34,19 @@ const ICONS = {
   log: History,
 };
 
+/** How many messages of the others arrived since this person last looked at them. */
+function useUnread(isLooking: boolean): number {
+  const { entries, isGm } = useTable();
+  const messages = useMemo(() => listOf<SeenMessage>(entries, "chat"), [entries]);
+  const newest = Math.max(0, ...messages.map(({ id }) => id));
+  // What was said before opening the page is not new.
+  const [seen, setSeen] = useState(newest);
+  if (isLooking && seen < newest) setSeen(newest);
+  const self = listOf<SeenPlayer>(entries, "player").find((player) => player.self)?.id;
+  const own = isGm ? GM_ID : self;
+  return isLooking ? 0 : messages.filter(({ id, by }) => id > seen && by !== own).length;
+}
+
 /** The panel on the side. Folded, only its tabs remain and the map takes the room. */
 export function Panel({ only }: { only?: string | undefined }) {
   const { tab, setTab, panelOpen, setPanelOpen, isGm, actor, detach } = useTable();
@@ -39,6 +55,7 @@ export function Panel({ only }: { only?: string | undefined }) {
     if (first.current && first.current in ICONS) setTab(first.current as Tab);
     first.current = undefined;
   });
+  const unread = useUnread(panelOpen && tab === "rolls");
   const tabs: Tab[] = [
     ...(["sheet", "rolls", "journal", "catalog"] as const),
     ...(isGm ? (["prepare", "log"] as const) : []),
@@ -73,6 +90,11 @@ export function Panel({ only }: { only?: string | undefined }) {
               >
                 <Icon aria-hidden />
                 <span>{t.tabs[id]}</span>
+                {id === "rolls" && unread ? (
+                  <b className="unread" aria-label={`${unread} ${t.chat.unread}`}>
+                    {unread}
+                  </b>
+                ) : null}
               </button>
             );
           })}

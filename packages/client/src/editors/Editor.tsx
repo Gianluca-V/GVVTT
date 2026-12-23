@@ -3,6 +3,7 @@ import { CampaignEditor, ItemEditor, JournalEditor, SceneEditor, TokenEditor } f
 import { CharacterEditor } from "./CharacterEditor";
 import { FeatEditor, SpellEditor } from "./EntryEditor";
 import { NpcEditor } from "./NpcEditor";
+import { PlaylistEditor } from "../sound/PlaylistEditor";
 
 /** The form that is open, if any. */
 export function Editor() {
@@ -29,6 +30,8 @@ export function Editor() {
       return <JournalEditor key={key} {...props} />;
     case "npc":
       return <NpcEditor key={key} {...props} />;
+    case "playlist":
+      return <PlaylistEditor key={key} {...props} />;
     case "scene":
       return <SceneEditor key={key} {...props} />;
     case "token":

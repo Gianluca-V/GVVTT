@@ -1,4 +1,9 @@
-import type { Command, Cue, ServerMessage, Signal } from "@gvvtt/server";
+import type { Command, Cue, ServerMessage, Signal, VoiceMessage } from "@gvvtt/server";
+
+/** What a page says about its voice. */
+export type VoiceRequest =
+  | { type: "voice.join" | "voice.leave" }
+  | { type: "voice.signal"; to: string; data: unknown };
 
 export type ConnectionStatus = "connecting" | "online" | "reconnecting" | "unauthorized";
 
@@ -49,12 +54,17 @@ export class LiveConnection {
   private readonly listeners = new Set<() => void>();
   private readonly watchers = new Set<(cue: Cue) => void>();
   private readonly pointers = new Set<(signal: Signal) => void>();
+  private readonly hearers = new Set<(message: VoiceMessage) => void>();
   private readonly pending = new Map<number, Pending>();
   private socket: WebSocket | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private attempts = 0;
   private lastCommand = 0;
   private closed = false;
+  /** Milliseconds that the clock of the server is ahead of this one. */
+  private ahead = 0;
+  /** Servers that tell a page its public address. */
+  stun: readonly string[] = [];
   /** The first patch of each connection replaces everything. */
   private expectsFullView = true;
 
@@ -80,6 +90,20 @@ export class LiveConnection {
     this.pointers.add(watcher);
     return () => this.pointers.delete(watcher);
   };
+
+  /** Tells who is talking, and how to connect to them. */
+  onVoice = (hearer: (message: VoiceMessage) => void): (() => void) => {
+    this.hearers.add(hearer);
+    return () => this.hearers.delete(hearer);
+  };
+
+  /** The time of the server. */
+  now = (): number => Date.now() + this.ahead;
+
+  talk(message: VoiceRequest): void {
+    const { socket } = this;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  }
 
   execute(command: Command): Promise<unknown> {
     const { socket } = this;
@@ -117,6 +141,8 @@ export class LiveConnection {
   private receive(message: ServerMessage): void {
     switch (message.type) {
       case "welcome":
+        this.ahead = message.now - Date.now();
+        this.stun = message.stun ?? [];
         this.publish({ role: message.role, isWatching: message.isWatching ?? false });
         return;
       case "patch": {
@@ -133,6 +159,10 @@ export class LiveConnection {
         return;
       case "signal":
         for (const watcher of this.pointers) watcher(message.signal);
+        return;
+      case "voice":
+      case "voice.signal":
+        for (const hearer of this.hearers) hearer(message);
         return;
       case "result": {
         const pending = this.pending.get(message.id);

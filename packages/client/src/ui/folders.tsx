@@ -53,7 +53,7 @@ export function FolderField({
   value,
   onChange,
 }: {
-  kind: "scene" | "npc" | "journal";
+  kind: "scene" | "npc" | "journal" | "playlist";
   value: string | undefined;
   onChange(folder: string | undefined): void;
 }) {

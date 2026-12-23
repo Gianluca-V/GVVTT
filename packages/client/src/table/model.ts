@@ -67,6 +67,8 @@ export interface SeenToken {
   description?: string;
   gmNotes?: string;
   shows?: EntityOf<"token">["shows"];
+  /** Only for the GM: players hear it without knowing from where. */
+  sound?: EntityOf<"token">["sound"];
   health?: Health;
   /** When it draws its hit points, unlike the others. */
   bar?: EntityOf<"token">["bar"];

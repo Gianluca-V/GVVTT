@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import { combatOf } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, CheckField, IconButton } from "../ui/controls";
+import { SoundButton } from "../sound/SoundButton";
 import { Dialog } from "../ui/Dialog";
 import { Embers } from "../ui/Embers";
 import { TokenFace } from "./TokenFace";
@@ -156,6 +157,7 @@ export function CombatStrip() {
           </Button>
         </div>
       ) : null}
+      <SoundButton />
       {ordering && combat ? <TurnOrder onClose={() => setOrdering(false)} /> : null}
       {choosing ? <StartCombat onClose={() => setChoosing(false)} /> : null}
     </header>

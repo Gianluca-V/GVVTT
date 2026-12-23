@@ -85,6 +85,7 @@ import { SelectedToken } from "./SelectedToken";
 import { TokenMark } from "./TokenMark";
 import { nearestWall, type Stroke, stretchesOf } from "./walls";
 import { WallsLayer } from "./WallsLayer";
+import { Bubbles } from "../talk/Bubbles";
 
 const Stage3D = lazy(() => import("./Stage3D"));
 const FlatProps = lazy(() => import("./FlatProps"));
@@ -1233,6 +1234,7 @@ function SceneMap({
           outline={outlineOn}
           place={lens.seen}
         />
+        <Bubbles lens={lens} tokens={tokens} />
         <Pointers lens={lens} box={box} signals={signals} own={own} elevationAt={elevationAt} />
       </div>
 

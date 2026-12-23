@@ -21,6 +21,7 @@ import { EMBLEMS } from "../ui/emblems";
 import { FolderField } from "../ui/folders";
 import { ItemName } from "../ui/ItemName";
 import { type EditorProps, EntityForm } from "./EntityForm";
+import { SoundFields } from "../sound/SoundFields";
 import { LightFields } from "./LightFields";
 import { LookField } from "./LookField";
 import { FogFields } from "./FogFields";
@@ -284,6 +285,7 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
         />
       ) : null}
       <LightFields light={draft.light} onChange={(light) => set({ light })} />
+      <SoundFields sound={draft.sound} onChange={(sound) => set({ sound })} />
       {isSomebody ? (
         <LookField value={draft} onChange={set} />
       ) : (

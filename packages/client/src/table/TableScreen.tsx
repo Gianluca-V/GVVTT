@@ -10,6 +10,8 @@ import { LatestRoll } from "../rolls/LatestRoll";
 import { Requests } from "../rolls/Requests";
 import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
+import { Sounds } from "../sound/Sounds";
+import { Faces } from "../voice/Faces";
 import { Confirmation } from "./Confirmation";
 import { Panel } from "./Panel";
 import { QuickBar } from "./QuickBar";
@@ -50,6 +52,7 @@ export function TableScreen({ only }: { only?: string | undefined }) {
           <Guard>
             <Requests />
           </Guard>
+          <Faces />
           <Guard>
             <LatestRoll />
           </Guard>
@@ -58,6 +61,8 @@ export function TableScreen({ only }: { only?: string | undefined }) {
           <QuickBar />
         </Guard>
         <div className="notices">
+          {/* The other windows of the same person would repeat it. */}
+          {only === undefined && !isWatching ? <Sounds /> : null}
           {isWatching ? (
             <p className="notice" role="status">
               <Eye aria-hidden />

@@ -16,6 +16,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { failureText, t } from "../i18n";
+import { Call } from "../voice/Call";
 import { CommandFailure, type LiveConnection, type Snapshot } from "../live/connection";
 import { explainRoll } from "../rolls/explain";
 import { whenDiceLand } from "../rolls/falling";
@@ -38,7 +39,7 @@ export type Tab = "sheet" | "rolls" | "journal" | "catalog" | "prepare" | "log";
 
 /** The form that is open. Without an id it creates something new. */
 export interface Editing {
-  kind: Extract<EditableKind, "campaign" | "character" | "feat" | "item" | "journal" | "npc" | "scene" | "spell" | "token">;
+  kind: Extract<EditableKind, "campaign" | "character" | "feat" | "item" | "journal" | "npc" | "playlist" | "scene" | "spell" | "token">;
   id?: string | undefined;
   /** What something new starts from, such as an entry of the manual. */
   template?: object | undefined;
@@ -149,6 +150,10 @@ export interface TableSession {
   onSignal: LiveConnection["onSignal"];
   /** Where the GM brought everybody. The number changes each time. */
   called: { sceneId: string; at: { x: number; y: number }; time: number } | undefined;
+  /** The clock of the server, in milliseconds. */
+  serverNow(): number;
+  /** The voices of the table. */
+  call: Call;
   /** The floor that the GM is drawing on the map, until they finish. */
   floor: Prop | undefined;
   drawFloor(floor: Prop | undefined): void;
@@ -192,6 +197,12 @@ export function TableProvider({
   const isGm = role === "gm";
   const [readContent] = useState(createContentReader);
   const content = readContent(entries, isGm);
+
+  const [call] = useState(() => new Call(connection));
+  useEffect(() => () => call.leave(), [call]);
+  useEffect(() => {
+    if (status === "online") call.rejoin();
+  }, [call, status]);
 
   const [sceneId, setSceneId] = useState<string>();
   const [selectedId, setSelectedId] = useState<string>();
@@ -278,6 +289,7 @@ export function TableProvider({
   const upload = useCallback(
     async (file: File, tell: (failure: string) => void = setFailure): Promise<string | undefined> => {
       const model = /\.glb$/i.test(file.name);
+      const sound = /\.(mp3|ogg|wav|m4a)$/i.test(file.name);
       try {
         const response = await fetch("/assets", {
           method: "POST",
@@ -288,7 +300,8 @@ export function TableProvider({
         const reason =
           {
             413: "upload-size",
-            415: model ? "upload-model" : "upload-type",
+            403: "upload-sound-player",
+            415: model ? "upload-model" : sound ? "upload-sound" : "upload-type",
             422: "upload-unsupported",
             429: "upload-quota",
           }[response.status] ?? "upload";
@@ -502,6 +515,8 @@ export function TableProvider({
     onCue,
     onSignal: connection.onSignal,
     called,
+    serverNow: connection.now,
+    call,
     floor,
     drawFloor: (next) => {
       setFloor(next);

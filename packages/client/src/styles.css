@@ -4310,3 +4310,255 @@ button.row-name:hover {
 .slip > .button:not(.icon-button) {
   margin-top: 0.5rem;
 }
+
+/* What people say. */
+.chat-box {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.chat-write {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.chat-write textarea {
+  min-height: 3.5rem;
+  resize: vertical;
+}
+
+.chat-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.5rem;
+}
+
+.said {
+  position: relative;
+  padding: 0.5rem 2.5rem 0.5rem 0.75rem;
+  border-left: 3px solid var(--voice);
+}
+
+.said-whisper {
+  background: rgb(127 180 255 / 8%);
+}
+
+.said-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.5rem;
+}
+
+.said-head strong {
+  color: var(--voice);
+}
+
+.said-head small {
+  color: var(--gv-ceniza);
+}
+
+.said-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.said-emote .said-text,
+.said-whisper .said-text {
+  font-style: italic;
+}
+
+.said-remove {
+  position: absolute;
+  top: 0.25rem;
+  right: 0;
+  opacity: 0;
+}
+
+.said:hover .said-remove,
+.said-remove:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .said-remove {
+    opacity: 0.7;
+  }
+}
+
+.tabs button {
+  position: relative;
+}
+
+.unread {
+  position: absolute;
+  top: 0.75rem;
+  left: calc(50% + 0.5rem);
+  min-width: 1.25rem;
+  padding: 0 0.25rem;
+  border-radius: 0.625rem;
+  background: var(--gv-brasa);
+  color: var(--gv-brasa-txt);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.bubble {
+  position: absolute;
+  overflow: hidden;
+  max-width: 15rem;
+  max-height: 8rem;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--gv-obsidiana);
+  border-radius: 0.75rem;
+  background: var(--gv-hueso);
+  color: var(--gv-obsidiana);
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 0.5rem));
+}
+
+.bubble-emote,
+.bubble-whisper {
+  font-style: italic;
+}
+
+.bubble-whisper {
+  background: #c9dcf5;
+}
+
+/* What sounds. */
+.strip > .sound-button {
+  position: relative;
+  padding-right: 0.75rem;
+}
+
+.strip-scene + .sound-button {
+  margin-left: auto;
+}
+
+.sound-button .is-talking {
+  border-color: #6fce8c;
+  color: #8fe0a6;
+}
+
+.mixer {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0.75rem;
+  z-index: 6;
+  display: grid;
+  gap: 0.75rem;
+  overflow-y: auto;
+  width: min(24rem, calc(100vw - 1.5rem));
+  max-height: min(34rem, calc(100vh - 8rem));
+  padding: 0.75rem;
+}
+
+.strip:has(.mixer) {
+  z-index: 7;
+}
+
+.mixer h3 {
+  font-size: 1rem;
+}
+
+.mixer > * + * {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--gv-hierro);
+}
+
+.mixer-volume {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+}
+
+.mixer input[type="range"] {
+  min-width: 0;
+  width: 100%;
+}
+
+.mixer-lists,
+.mixer-board,
+.mixer-voice {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.mixer .rows li {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: auto minmax(0, 1fr) 5rem;
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
+  align-items: center;
+}
+
+.mixer .row-name {
+  display: grid;
+}
+
+.list-playing .row-name {
+  color: var(--gv-llama);
+}
+
+.tracks {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.tracks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.faces {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 5rem;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.375rem;
+  pointer-events: none;
+}
+
+.face {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--gv-hierro);
+  border-radius: 3px;
+  background: var(--gv-obsidiana);
+}
+
+.face video {
+  display: block;
+  width: 8rem;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.face-voice video {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.face span {
+  display: block;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
