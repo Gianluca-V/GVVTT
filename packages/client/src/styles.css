@@ -988,6 +988,14 @@ button.turn:hover {
   pointer-events: none;
 }
 
+.fog > canvas,
+.stage-3d > canvas,
+.flat-props > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .flat-props {
   position: absolute;
   top: 0;

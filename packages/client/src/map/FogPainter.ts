@@ -1,6 +1,11 @@
 import type { FogStyle } from "@gvvtt/rules";
 import { cloudValues, CLOUDS } from "./clouds";
 import { DETAIL } from "./fog";
+import { Keeper } from "./keep";
+
+/** Points of the drawing for each square. Clouds are soft, so they need few. */
+const SHARPNESS = 20;
+const LARGEST = 2048;
 
 const VERTEX = /* glsl */ `
   attribute vec2 corner;
@@ -34,29 +39,40 @@ interface Size {
 
 /** Paints the fog of the 2D map over a canvas that covers the scene. */
 export interface FogPainter {
+  readonly canvas: HTMLCanvasElement;
   load(size: Size, cover: Uint8Array, style: FogStyle): void;
   draw(time: number): void;
   dispose(): void;
 }
 
 /** With clouds when the device can, and always at least as a plain cover. */
-export function createFogPainter(canvas: HTMLCanvasElement): FogPainter {
+export function createFogPainter(): FogPainter {
+  const canvas = document.createElement("canvas");
   const gl = canvas.getContext("webgl", { premultipliedAlpha: true, antialias: false });
   if (!gl) return new PlainPainter(canvas);
   try {
-    return new CloudPainter(gl);
+    return new CloudPainter(canvas, gl);
   } catch (error) {
-    // The canvas already belongs to the graphics card, so the caller has to bring another one.
+    console.error("The clouds cannot be drawn", error);
     gl.getExtension("WEBGL_lose_context")?.loseContext();
-    throw error;
+    // That canvas already belongs to the graphics card.
+    return new PlainPainter(document.createElement("canvas"));
   }
 }
+
+export const fogPainters = new Keeper(createFogPainter);
 
 class CloudPainter implements FogPainter {
   private readonly program: WebGLProgram;
   private readonly places = new Map<string, WebGLUniformLocation | null>();
 
-  constructor(private readonly gl: WebGLRenderingContext) {
+  /** The size of the picture that the card already has a place for. */
+  private held = "";
+
+  constructor(
+    readonly canvas: HTMLCanvasElement,
+    private readonly gl: WebGLRenderingContext,
+  ) {
     const program = gl.createProgram();
     const parts = [
       [gl.VERTEX_SHADER, VERTEX],
@@ -95,18 +111,17 @@ class CloudPainter implements FogPainter {
     const { gl } = this;
     const { fogColor, ...values } = cloudValues(style);
     const [width, height] = [columns * DETAIL, rows * DETAIL];
+    const sharpness = Math.min(SHARPNESS, LARGEST / Math.max(columns, rows));
+    const [across, down] = [Math.round(columns * sharpness), Math.round(rows * sharpness)];
+    // Even the same size would make its memory anew.
+    if (this.canvas.width !== across) this.canvas.width = across;
+    if (this.canvas.height !== down) this.canvas.height = down;
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.LUMINANCE,
-      width,
-      height,
-      0,
-      gl.LUMINANCE,
-      gl.UNSIGNED_BYTE,
-      cover,
-    );
+    const [plane, format, kind] = [gl.TEXTURE_2D, gl.LUMINANCE, gl.UNSIGNED_BYTE];
+    if (this.held === `${width}x${height}`) {
+      gl.texSubImage2D(plane, 0, 0, 0, width, height, format, kind, cover);
+    } else gl.texImage2D(plane, 0, format, width, height, 0, format, kind, cover);
+    this.held = `${width}x${height}`;
     gl.uniform2f(this.at("size"), columns, rows);
     gl.uniform3f(this.at("fogColor"), ...fogColor);
     for (const [name, value] of Object.entries(values)) gl.uniform1f(this.at(name), value);
@@ -120,7 +135,6 @@ class CloudPainter implements FogPainter {
   }
 
   dispose(): void {
-    // React can mount the same canvas again, so only what was made here goes away.
     this.gl.deleteProgram(this.program);
   }
 
@@ -133,7 +147,7 @@ class CloudPainter implements FogPainter {
 }
 
 class PlainPainter implements FogPainter {
-  constructor(private readonly canvas: HTMLCanvasElement) {}
+  constructor(readonly canvas: HTMLCanvasElement) {}
 
   load({ columns, rows }: Size, cover: Uint8Array, style: FogStyle): void {
     const [width, height] = [columns * DETAIL, rows * DETAIL];

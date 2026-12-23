@@ -15,12 +15,11 @@ import {
   RedFormat,
   ShaderMaterial,
   SphereGeometry,
-  type Texture,
   Vector2,
   Vector3,
 } from "three";
 import { PARTICLE_FRAGMENT, PARTICLE_VERTEX } from "./particles";
-import { fragmentOf, vertexOf } from "./shapes";
+import { fragmentOf, KINDS, vertexOf } from "./shapes";
 import {
   type Colors,
   EMITTERS,
@@ -40,10 +39,10 @@ type Uniforms = Record<string, { value: unknown }>;
 
 /** What the effects know about the table. The map keeps it up to date. */
 export interface Surroundings extends Uniforms {
-  fogMap: { value: Texture };
+  fogMap: { value: DataTexture };
   fogSize: { value: Vector2 };
   fogStrength: { value: number };
-  lightMap: { value: Texture };
+  lightMap: { value: DataTexture };
 }
 
 /** A table without fog or night. */
@@ -142,6 +141,23 @@ function colorsOf([first, second = first, third = second]: Colors): Uniforms {
   return { colorA: value(first), colorB: value(second), colorC: value(third) };
 }
 
+function materialOf(kind: Layer["kind"], uniforms: Uniforms): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms,
+    vertexShader: kind === "particles" ? PARTICLE_VERTEX : vertexOf(kind),
+    fragmentShader: kind === "particles" ? PARTICLE_FRAGMENT : fragmentOf(kind),
+    transparent: true,
+    depthWrite: false,
+    side: kind === "dome" ? FrontSide : DoubleSide,
+    // Light is added and matter covers, both in the same drawing: see `painted`.
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    premultipliedAlpha: true,
+    toneMapped: false,
+  });
+}
+
 interface Piece {
   mesh: Mesh<BufferGeometry, ShaderMaterial>;
   layer: Layer;
@@ -185,6 +201,8 @@ export class Effects extends Group {
   private readonly surroundings: Surroundings;
   private readonly lean: number;
   private salt = 0;
+  /** One material of each shader stays, because a shader that nobody uses is thrown away. */
+  private readonly spares = new Map<Layer["kind"], ShaderMaterial>();
   /** For whoever asks for less movement: each effect is one still picture. */
   isCalm = false;
 
@@ -236,21 +254,7 @@ export class Effects extends Group {
       const seed = salt + index * 101;
       const { uniforms, count } = this.uniformsOf(layer, index, from, to, chest);
       if (isGhost) (uniforms.opacity as { value: number }).value *= GHOST;
-      const isParticle = layer.kind === "particles";
-      const material = new ShaderMaterial({
-        uniforms: { ...this.surroundings, ...uniforms },
-        vertexShader: isParticle ? PARTICLE_VERTEX : vertexOf(layer.kind),
-        fragmentShader: isParticle ? PARTICLE_FRAGMENT : fragmentOf(layer.kind),
-        transparent: true,
-        depthWrite: false,
-        side: layer.kind === "dome" ? FrontSide : DoubleSide,
-        // Light is added and matter covers, both in the same drawing: see `painted`.
-        blending: CustomBlending,
-        blendSrc: OneFactor,
-        blendDst: OneMinusSrcAlphaFactor,
-        premultipliedAlpha: true,
-        toneMapped: false,
-      });
+      const material = materialOf(layer.kind, { ...this.surroundings, ...uniforms });
       const mesh = new Mesh(shapeOf(layer, count), material);
       mesh.frustumCulled = false;
       mesh.renderOrder = ORDER + index;
@@ -387,16 +391,36 @@ export class Effects extends Group {
 
   /** The shapes stay: every map shares them. */
   private forget({ pieces }: Running): void {
-    for (const { mesh } of pieces) {
-      mesh.material.dispose();
+    for (const { mesh, layer } of pieces) {
+      if (this.spares.has(layer.kind)) mesh.material.dispose();
+      else this.spares.set(layer.kind, mesh.material);
       mesh.removeFromParent();
     }
   }
 
-  dispose(): void {
+  /** One small piece of everything that an effect can be made of, to prepare its shaders. */
+  samples(): Group {
+    const group = new Group();
+    for (const kind of ["particles", ...KINDS] as const) {
+      const material = this.spares.get(kind) ?? materialOf(kind, this.surroundings);
+      this.spares.set(kind, material);
+      group.add(new Mesh(quadsOf(1), material));
+    }
+    return group;
+  }
+
+  /** Takes everything away. */
+  clear(): this {
     for (const running of [...this.kept.values(), ...this.played]) this.forget(running);
     this.kept.clear();
     this.played.clear();
+    return this;
+  }
+
+  dispose(): void {
+    this.clear();
+    for (const material of this.spares.values()) material.dispose();
+    this.spares.clear();
   }
 }
 

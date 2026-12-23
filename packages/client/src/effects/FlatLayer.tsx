@@ -1,9 +1,10 @@
 import type { FogStyle } from "@gvvtt/rules";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Camera } from "../map/camera";
+import { useKept, useReady } from "../map/keep";
 import { isParticles, type SeenToken } from "../table/model";
 import { useTable } from "../table/session";
-import { FlatEffects } from "./FlatEffects";
+import { type FlatEffects, flatEffects, prepareAhead } from "./FlatEffects";
 import { playedOf } from "./magic";
 import { keptOf } from "./places";
 
@@ -28,9 +29,8 @@ export default function FlatLayer({
   seeThrough: boolean;
 }) {
   const { onCue } = useTable();
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [sheet, setSheet] = useState<FlatEffects>();
-  /** Nothing is prepared until there is something to see. */
+  const host = useRef<HTMLDivElement>(null);
+  /** Nothing is put on the page until there is something to see. */
   const [isNeeded, setNeeded] = useState(false);
   const isThere = tokens.some(({ model }) => isParticles(model));
   const latest = useRef(tokens);
@@ -55,24 +55,19 @@ export default function FlatLayer({
     [onCue],
   );
 
-  useEffect(() => {
-    const element = canvas.current;
-    if (!element || !(isNeeded || isThere)) return;
-    let created: FlatEffects;
-    try {
-      created = new FlatEffects(element);
-    } catch {
-      // The table is still a table without fireworks.
-      return;
-    }
-    setSheet(created);
-    opened.current = created;
+  useEffect(prepareAhead, []);
+
+  // The table is still a table without fireworks.
+  const made = useKept(flatEffects, host, { isNeeded: isNeeded || isThere, onFail: () => undefined });
+  // What happens meanwhile waits, and is seen from its beginning.
+  const sheet = useReady(made) ? made : undefined;
+  useLayoutEffect(() => {
+    opened.current = sheet;
     return () => {
       opened.current = undefined;
-      setSheet(undefined);
-      created.dispose();
+      sheet?.close();
     };
-  }, [isNeeded || isThere]);
+  }, [sheet]);
 
   const { columns, rows } = scene;
   const strength = seeThrough ? fogStyle.gmOpacity / 100 : 1;
@@ -93,8 +88,8 @@ export default function FlatLayer({
   useLayoutEffect(() => sheet?.look(camera, box));
 
   return (
-    <canvas
-      ref={canvas}
+    <div
+      ref={host}
       className="flat-props flat-effects"
       style={{
         width: box.width,

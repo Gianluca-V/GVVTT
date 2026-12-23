@@ -1,5 +1,5 @@
 import { NOISE, PAINT, TABLE } from "./glsl";
-import { GROUNDS, RIBBONS, type Shape, SOLIDS } from "./types";
+import { GROUNDS, RIBBONS, type Shape, SIGNS, SOLIDS } from "./types";
 
 const COMMON = /* glsl */ `
   uniform float time;
@@ -323,6 +323,9 @@ const DRAWN: Record<Shape["kind"], string> = {
 };
 
 const isOf = (kinds: readonly string[], kind: string) => kinds.includes(kind);
+
+/** Every kind of shape, each with a shader of its own. */
+export const KINDS: readonly Shape["kind"][] = [...GROUNDS, ...SOLIDS, ...RIBBONS, ...SIGNS];
 
 export function vertexOf(kind: Shape["kind"]): string {
   const head = `${TABLE}\n${COMMON}\n${NOISE}\n${TURNED}`;
