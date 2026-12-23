@@ -34,7 +34,23 @@ export interface PartOptions {
   turn?: Spot;
   /** How different its color can be from the asked one, out of 1. */
   vary?: number;
+  /** The color of what looks downwards, such as the belly of an animal. */
+  under?: string;
+  /** Marks all over it, such as the stripes of a tiger. */
+  marks?: Marks | undefined;
 }
+
+export interface Marks {
+  kind: "stripes" | "spots" | "patches";
+  color: string;
+  /** How close they are to each other. */
+  tight?: number;
+  /** How much of the surface they take, out of 1. */
+  much?: number;
+}
+
+/** A point of a body, how thick it is there, and how much wider than high. */
+export type Joint = readonly [x: number, y: number, z: number, radius: number, wide?: number];
 
 const RADIANS = Math.PI / 180;
 /** Squares that one repetition of the textures covers. */
@@ -74,6 +90,8 @@ export class Kit {
   private shelf: Shelf | undefined;
   /** Parts close to the floor get the shade of the corner that they make with it. */
   grounded = true;
+  /** How fine what is round is. Less for what is small and many times in the same model. */
+  detail = 1;
 
   /** `tint` is the color of the token, for the cloth and the paint that take it. */
   constructor(
@@ -195,7 +213,7 @@ export class Kit {
     spot: Spot,
     options: PartOptions & { sides?: number } = {},
   ) {
-    const sides = options.sides ?? 14;
+    const sides = this.fine(options.sides ?? 14);
     const shape = new SphereGeometry(1, sides, Math.ceil(sides * 0.7));
     shape.scale(...(typeof radius === "number" ? ([radius, radius, radius] as const) : radius));
     this.add(surface, color, shape, spot, options, 1);
@@ -257,7 +275,7 @@ export class Kit {
   ) {
     const [start, end] = typeof radius === "number" ? [radius, radius] : radius;
     const curve = new CatmullRomCurve3(points.map((point) => new Vector3(...point)));
-    const [steps, sides] = [options.steps ?? points.length * 3, options.sides ?? 7];
+    const [steps, sides] = [this.fine(options.steps ?? points.length * 3), this.fine(options.sides ?? 7)];
     const shape = new TubeGeometry(curve, steps, 1, sides);
     const position = shape.getAttribute("position");
     const [point, middle] = [new Vector3(), new Vector3()];
@@ -268,6 +286,89 @@ export class Kit {
         const index = step * (sides + 1) + side;
         point.fromBufferAttribute(position, index).sub(middle).multiplyScalar(thick).add(middle);
         position.setXYZ(index, point.x, point.y, point.z);
+      }
+    }
+    this.add(surface, color, shape, [0, 0, 0], options, 1);
+  }
+
+  /**
+   * Something that grew: a body, a limb or a neck through its joints, with round ends. The wide side
+   * goes from left to right, whichever way it bends.
+   */
+  loft(
+    surface: Surface,
+    color: string,
+    joints: readonly Joint[],
+    options: PartOptions & { sides?: number; steps?: number } = {},
+  ) {
+    const sides = this.fine(options.sides ?? 10);
+    const steps = this.fine(options.steps ?? Math.max(6, joints.length * 4));
+    const path = new CatmullRomCurve3(joints.map(([x, y, z]) => new Vector3(x, y, z)));
+    const thickness = new CatmullRomCurve3(joints.map(([, , , radius, wide = 1]) => new Vector3(radius, wide, 0)));
+    const [middle, ahead, side, up, size] = [new Vector3(), new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+    const positions: number[] = [];
+    const ring = (along: number, slide: number, shrink: number) => {
+      path.getPoint(along, middle);
+      path.getTangent(along, ahead).normalize();
+      thickness.getPoint(along, size);
+      const radius = Math.max(0.001, size.x);
+      if (positions.length === 0) {
+        if (Math.abs(ahead.y) < 0.9) side.set(0, 1, 0).cross(ahead).normalize();
+        else side.set(1, 0, 0);
+      }
+      side.addScaledVector(ahead, -side.dot(ahead)).normalize();
+      up.crossVectors(ahead, side);
+      middle.addScaledVector(ahead, slide * radius);
+      for (let at = 0; at <= sides; at++) {
+        const angle = (at / sides) * Math.PI * 2;
+        const [across, high] = [Math.cos(angle) * radius * shrink * size.y, Math.sin(angle) * radius * shrink];
+        positions.push(
+          middle.x + side.x * across + up.x * high,
+          middle.y + side.y * across + up.y * high,
+          middle.z + side.z * across + up.z * high,
+        );
+      }
+    };
+    for (const angle of [85, 55, 25]) ring(0, -Math.sin(angle * RADIANS), Math.cos(angle * RADIANS));
+    for (let step = 0; step <= steps; step++) ring(step / steps, 0, 1);
+    for (const angle of [25, 55, 85]) ring(1, Math.sin(angle * RADIANS), Math.cos(angle * RADIANS));
+    this.net(surface, color, positions, sides + 1, options, true);
+  }
+
+  /** A skin stretched over some points, such as a wing or a cape. Each row has as many points. */
+  drape(
+    surface: Surface,
+    color: string,
+    rows: readonly (readonly Spot[])[],
+    options: PartOptions = {},
+  ) {
+    this.net(surface, color, rows.flat(2), rows[0]?.length ?? 0, options, false);
+  }
+
+  private fine(count: number): number {
+    return this.detail === 1 ? count : Math.max(4, Math.round(count * this.detail));
+  }
+
+  private net(surface: Surface, color: string, positions: number[], across: number, options: PartOptions, isRound: boolean) {
+    const shape = new BufferGeometry();
+    shape.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+    const index: number[] = [];
+    for (let row = 0; row + 1 < positions.length / 3 / across; row++) {
+      for (let at = 0; at + 1 < across; at++) {
+        const [a, b] = [row * across + at, (row + 1) * across + at];
+        index.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+    shape.setIndex(index);
+    shape.computeVertexNormals();
+    if (isRound) {
+      // Its first and its last side are the same one, so they must catch the same light.
+      const normal = shape.getAttribute("normal");
+      const [first, last] = [new Vector3(), new Vector3()];
+      for (let at = 0; at < normal.count; at += across) {
+        first.fromBufferAttribute(normal, at).add(last.fromBufferAttribute(normal, at + across - 1)).normalize();
+        normal.setXYZ(at, first.x, first.y, first.z);
+        normal.setXYZ(at + across - 1, first.x, first.y, first.z);
       }
     }
     this.add(surface, color, shape, [0, 0, 0], options, 1);
@@ -424,6 +525,30 @@ export class Kit {
     this.light([spot[0], spot[1] + size * 0.9, spot[2]]);
   }
 
+  /**
+   * Makes everything built so far as big as it can be inside some measures, standing on the middle
+   * of the floor, or over it when it floats. It never grows more than `most` times.
+   */
+  fit(wide: number, high: number, over = 0, most = 99): void {
+    const [low, top]: [number[], number[]] = [[9, 9, 9], [-9, -9, -9]];
+    for (const { positions } of this.heaps.values()) {
+      for (let at = 0; at < positions.length; at++) {
+        const value = positions[at] ?? 0;
+        low[at % 3] = Math.min(low[at % 3] ?? 0, value);
+        top[at % 3] = Math.max(top[at % 3] ?? 0, value);
+      }
+    }
+    const [x0 = 0, y0 = 0, z0 = 0, x1 = 0, y1 = 0, z1 = 0] = [...low, ...top];
+    const scale = Math.min(most, wide / Math.max(x1 - x0, z1 - z0), high / (y1 - y0));
+    const place = ([x, y, z]: Spot): Spot => [(x - (x0 + x1) / 2) * scale, (y - y0) * scale + over, (z - (z0 + z1) / 2) * scale];
+    for (const { positions } of this.heaps.values()) {
+      for (let at = 0; at < positions.length; at += 3) {
+        [positions[at], positions[at + 1], positions[at + 2]] = place([positions[at] ?? 0, positions[at + 1] ?? 0, positions[at + 2] ?? 0]);
+      }
+    }
+    if (this.glowAt) this.glowAt = place(this.glowAt);
+  }
+
   /** What is built so far, ready to draw. */
   finish(): Built {
     const parts = new Map<Surface, BufferGeometry>();
@@ -449,7 +574,7 @@ export class Kit {
     color: string,
     shape: BufferGeometry,
     spot: Spot,
-    { turn = [0, 0, 0], vary = 0.09 }: PartOptions,
+    { turn = [0, 0, 0], vary = 0.09, under, marks }: PartOptions,
     grain: 0 | 1 | 2,
     flat = false,
   ) {
@@ -460,6 +585,10 @@ export class Kit {
     const dark = 1 + this.any(-vary, vary);
     const warm = this.any(-vary, vary) * 0.25;
     tone.setRGB(tone.r * dark * (1 + warm), tone.g * dark, tone.b * dark * (1 - warm));
+
+    const belly = under === undefined ? undefined : new Color(under);
+    const mark = marks && new Color(marks.color);
+    const [phase, blend] = [this.any(0, 40), new Color()];
 
     const heap = { positions: [] as number[], normals: [] as number[], uvs: [] as number[], colors: [] as number[] };
     const [slideU, slideV] = [this.any(), this.any()];
@@ -481,11 +610,15 @@ export class Kit {
           corner.getComponent(along ?? 0) / TILE + slideU,
           corner.getComponent(across ?? 1) / TILE + slideV,
         );
-        facing.fromBufferAttribute(normal, first + index).applyMatrix4(spin);
+        facing.fromBufferAttribute(normal, first + index);
+        blend.copy(tone);
+        if (marks && mark) blend.lerp(mark, markAt(marks, corner, phase));
+        if (belly) blend.lerp(belly, Math.min(1, Math.max(0, 0.15 - facing.y * 1.6)));
+        facing.applyMatrix4(spin);
         corner.applyMatrix4(spin);
         heap.positions.push(corner.x, corner.y, corner.z);
         heap.normals.push(facing.x, facing.y, facing.z);
-        heap.colors.push(tone.r, tone.g, tone.b);
+        heap.colors.push(blend.r, blend.g, blend.b);
       }
     }
     this.pour(surface, spot, heap);
@@ -511,6 +644,19 @@ export class Kit {
     }
     for (const value of uvs) heap.uvs.push(value);
   }
+}
+
+/** How much of the color of the marks a point takes. */
+function markAt({ kind, tight = 1, much = 0.4 }: Marks, { x, y, z }: Vector3, phase: number): number {
+  const by = tight * 16;
+  const wave =
+    kind === "stripes"
+      ? Math.sin(z * by * 2.6 + Math.sin(y * by * 0.9 + phase) * 0.9 + Math.abs(x) * by * 0.7)
+      : kind === "spots"
+        ? Math.sin(x * by * 2 + phase) * Math.sin(y * by * 2.1 + phase * 2) + Math.sin(z * by * 1.9 + phase * 3) * 0.9
+        : Math.sin(x * by * 0.5 + phase) + Math.sin(z * by * 0.55 + phase * 2) + Math.sin(y * by * 0.45 + phase * 3) * 0.6;
+  const edge = 1 - much * 2;
+  return Math.min(1, Math.max(0, (wave - edge) * 4));
 }
 
 /** The same color, lighter or darker. */

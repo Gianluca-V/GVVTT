@@ -2,6 +2,7 @@ import { squaresOf } from "@gvvtt/rules";
 import { type Prop, PROPS } from "@gvvtt/rules/workshop";
 import { Box3 } from "three";
 import { BUILDING } from "./building";
+import { CREATURE_MODELS } from "./creatures";
 import { DANGER } from "./danger";
 import { FURNITURE } from "./furniture";
 import { type Built, Kit } from "./kit";
@@ -13,13 +14,18 @@ import { TREASURE } from "./treasure";
 /** How each prop is built, by its id. */
 export const MODELS: Readonly<Record<string, (kit: Kit) => void>> = { ...FURNITURE, ...LIGHTS, ...NATURE, ...TREASURE, ...DANGER, ...PLACES, ...BUILDING };
 
+/** Creatures stand on their token, with its ring and its name, instead of being the token. */
+export const isFigure = (id: string): boolean => Object.hasOwn(CREATURE_MODELS, id);
+
 const built = new Map<string, Built>();
 
 /** The parts of a model. Each one is built once, and again for each color of its cloth. */
 export function modelOf(id: string, tint: string): Built | undefined {
-  const build = Object.hasOwn(MODELS, id) ? MODELS[id] : undefined;
+  const isCreature = isFigure(id);
+  const build = isCreature ? CREATURE_MODELS[id] : Object.hasOwn(MODELS, id) ? MODELS[id] : undefined;
   if (!build) return undefined;
-  const key = `${id} ${tint}`;
+  // The color of a creature is its own, and not that of its token.
+  const key = isCreature ? id : `${id} ${tint}`;
   const known = built.get(key);
   if (known) return known;
   const kit = new Kit(id, tint);

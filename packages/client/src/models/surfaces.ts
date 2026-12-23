@@ -20,6 +20,9 @@ export const SURFACES = [
   "leaf",
   "earth",
   "plain",
+  "skin",
+  "fur",
+  "scales",
   "glass",
   "water",
   "fire",
@@ -104,6 +107,22 @@ const RELIEFS: Partial<Record<Surface, () => Relief>> = {
     const [ground, grit] = [layers(6, 6, 4, 71), noise(80, 80, 75)];
     return { height: (u, v) => ground(u, v) * 0.75 + grit(u, v) * 0.25, contrast: 0.5, depth: 1.6 };
   },
+  skin: () => ({ height: layers(10, 10, 3, 91), contrast: 0.14, depth: 0.45 }),
+  fur: () => {
+    const [hairs, locks] = [layers(26, 5, 3, 95), layers(6, 4, 2, 99)];
+    return { height: (u, v) => hairs(u, v) * 0.7 + locks(u, v) * 0.3, contrast: 0.42, depth: 1.2 };
+  },
+  scales: () => {
+    const wear = layers(5, 5, 3, 103);
+    // Rows of round plates, each one half a plate aside of the last.
+    const height: Field = (u, v) => {
+      const row = Math.floor(v * 16);
+      const across = (((u * 12 + (row % 2) * 0.5) % 1) + 1) % 1;
+      const up = v * 16 - row;
+      return Math.max(0, 1 - Math.hypot((across - 0.5) * 1.7, up * 0.95)) * 0.75 + wear(u, v) * 0.25;
+    };
+    return { height, contrast: 0.45, depth: 1.5 };
+  },
   water: () => {
     const [bend, swell] = [layers(4, 4, 2, 81), layers(6, 6, 3, 85)];
     const height: Field = (u, v) => wave(bend(u, v) * 1.6) * 0.3 + swell(u, v) * 0.7;
@@ -179,6 +198,9 @@ const LOOKS: Record<Exclude<Surface, "fire">, { roughness: number; metalness?: n
   leaf: { roughness: 0.8 },
   earth: { roughness: 1 },
   plain: { roughness: 0.6 },
+  skin: { roughness: 0.62 },
+  fur: { roughness: 0.92 },
+  scales: { roughness: 0.5 },
   glass: { roughness: 0.08 },
   water: { roughness: 0.2 },
 };
