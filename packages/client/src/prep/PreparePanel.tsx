@@ -2,8 +2,10 @@ import type { Item } from "@gvvtt/rules";
 import type { ActorRef, EditableKind } from "@gvvtt/server";
 import { Copy, CopyPlus, Eye, EyeOff, MapPin, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import { LAMP_COLOR } from "../map/lighting";
+import { Campaigns } from "../platform/Campaigns";
+import { Modules } from "../platform/Modules";
 import { Section } from "../sheet/parts";
 import { linkFor } from "../table/link";
 import {
@@ -18,7 +20,7 @@ import {
 } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
-import { Button, IconButton, TextField, ToggleSet } from "../ui/controls";
+import { Button, choicesOf, IconButton, SelectField, TextField, ToggleSet } from "../ui/controls";
 import { Folders } from "../ui/folders";
 import { ItemName } from "../ui/ItemName";
 import { Encounters } from "../story/Encounters";
@@ -94,6 +96,7 @@ interface Named {
 }
 
 export function PreparePanel() {
+  const { isAssistant } = useTable();
   return (
     <div className="prepare">
       <p className="field-hint">{t.props.dragHint}</p>
@@ -101,12 +104,14 @@ export function PreparePanel() {
       <Actors kind="character" />
       <Actors kind="npc" />
       <Encounters />
-      <Players />
+      {isAssistant ? null : <Players />}
       <Bestiary />
       <Props />
       <Items />
       <History />
       <Trash />
+      <Modules />
+      {isAssistant ? null : <Campaigns />}
     </div>
   );
 }
@@ -248,7 +253,20 @@ function Players() {
           {players.map((player) => (
             <li key={player.id}>
               <details className="entry">
-                <summary>{player.name}</summary>
+                <summary>
+                  {player.name}
+                  {player.role === "assistant" ? <small>{t.platform.roles.assistant}</small> : null}
+                </summary>
+                <SelectField
+                  label={t.platform.role}
+                  hint={t.platform.roleHint}
+                  value={player.role ?? "player"}
+                  choices={choicesOf(t.platform.roles)}
+                  onChange={(role) =>
+                    role && run({ type: "player.update", playerId: player.id, patch: { role } })
+                  }
+                  required
+                />
                 {characters.length ? (
                   <ToggleSet
                     label={t.prepare.controls}
@@ -260,10 +278,12 @@ function Players() {
                   />
                 ) : null}
                 <div className="button-row">
-                  <Button onClick={() => window.open(watchLink(player.id), "_blank", "noopener")}>
-                    <Eye aria-hidden />
-                    {t.prepare.watch}
-                  </Button>
+                  {player.role === "assistant" ? null : (
+                    <Button onClick={() => window.open(watchLink(player.id), "_blank", "noopener")}>
+                      <Eye aria-hidden />
+                      {t.prepare.watch}
+                    </Button>
+                  )}
                   <Button
                     onClick={async () => {
                       const result = await run<{ key: string }>({
@@ -371,7 +391,7 @@ function Items() {
   );
 }
 
-const TIME = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit" });
+const TIME = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
 
 function History() {
   const { entries, run } = useTable();

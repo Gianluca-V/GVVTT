@@ -3,6 +3,7 @@ import type { EntityOf } from "@gvvtt/server";
 import { Dices, EyeOff, Pencil, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
+import { ModulePanels } from "../platform/Modules";
 import { Section } from "../sheet/parts";
 import { byName, listOf } from "../table/model";
 import { useTable } from "../table/session";
@@ -12,6 +13,7 @@ import { FormDialog } from "../ui/FormDialog";
 import { CalendarSection } from "./CalendarSection";
 import { ContainerView, type SeenContainer } from "./ContainerView";
 import { DeckView, type SeenDeck } from "./DeckView";
+import { Records } from "./Records";
 import { OpenToggle } from "./OpenToggle";
 import { type Member, useParty } from "./party";
 
@@ -27,6 +29,8 @@ export function GroupPanel() {
       <Containers />
       <Tables />
       <Decks />
+      <Records />
+      <ModulePanels />
       {isGm ? null : <p className="field-hint">{t.story.groupHint}</p>}
     </div>
   );

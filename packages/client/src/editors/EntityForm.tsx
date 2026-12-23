@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { t } from "../i18n";
+import { isPortable } from "../platform/api";
 import { useRemoval } from "../table/removal";
 import { type Editing, useTable } from "../table/session";
 import { Button } from "../ui/controls";
@@ -33,7 +34,7 @@ export function EntityForm({
   canDelete?: boolean | undefined;
   onCreated?(id: string): void;
 }) {
-  const { run, edit, isGm, failure, editing } = useTable();
+  const { run, edit, isGm, failure, editing, api, campaign, entries } = useTable();
   const { remove } = useRemoval();
   const template = id ? undefined : (editing?.template as Record<string, unknown> | undefined);
   const [saving, setSaving] = useState(false);
@@ -105,6 +106,17 @@ export function EntityForm({
                 }}
               >
                 {t.delete}
+              </Button>
+            ) : null}
+            {id && isPortable(kind) && (isGm || kind === "character") ? (
+              <Button
+                title={t.platform.saveOneHint}
+                onClick={() => {
+                  const entity = entries.get(`${kind}:${id}`) as { name?: string; title?: string };
+                  void api.save(campaign, entity?.name ?? entity?.title ?? id, { kind, id });
+                }}
+              >
+                {t.platform.saveOne}
               </Button>
             ) : null}
             <Button onClick={leave}>{t.cancel}</Button>

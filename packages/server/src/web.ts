@@ -29,6 +29,7 @@ const PAGE_TYPES: Record<string, string> = {
   ".woff": "font/woff",
   ".wasm": "application/wasm",
   ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
 };
 
 /** The rest are already compressed. */

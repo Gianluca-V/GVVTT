@@ -25,14 +25,20 @@ export function Section({
   extra,
   children,
   closed = false,
+  onToggle,
 }: {
   title: string;
   extra?: ReactNode;
   children: ReactNode;
   closed?: boolean;
+  onToggle?(isOpen: boolean): void;
 }) {
   return (
-    <details className="section" open={!closed}>
+    <details
+      className="section"
+      open={!closed}
+      onToggle={({ currentTarget, target }) => target === currentTarget && onToggle?.(currentTarget.open)}
+    >
       <summary>
         <h3>{title}</h3>
         {extra ? <span className="section-extra">{extra}</span> : null}

@@ -7,6 +7,7 @@ import { NpcEditor } from "../src/editors/NpcEditor";
 import { LayerEditor, PinEditor, RegionEditor } from "../src/editors/PlaceEditors";
 import { ItemEditor } from "../src/editors/SmallEditors";
 import { PlaylistEditor } from "../src/sound/PlaylistEditor";
+import { RecordEditor } from "../src/story/RecordEditor";
 import {
   ContainerEditor,
   DeckEditor,
@@ -43,6 +44,7 @@ it.each([
   ["deck", DeckEditor, EDITABLE_SCHEMAS.deck],
   ["container", ContainerEditor, EDITABLE_SCHEMAS.container],
   ["encounter", EncounterEditor, EDITABLE_SCHEMAS.encounter],
+  ["record", RecordEditor, EDITABLE_SCHEMAS.record],
   ["region", RegionEditor, EDITABLE_SCHEMAS.region, { areas: [{ x: 1, y: 2, columns: 3, rows: 1 }] }],
   ["pin", PinEditor, EDITABLE_SCHEMAS.pin, { x: 1.5, y: 2 }],
   ["layer", LayerEditor, EDITABLE_SCHEMAS.layer, { assetId: `${"0".repeat(64)}.png`, x: 0, y: 0, width: 2, height: 2 }],

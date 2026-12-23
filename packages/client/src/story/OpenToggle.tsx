@@ -10,7 +10,7 @@ export function OpenToggle({
   name,
   open = false,
 }: {
-  kind: "random-table" | "deck" | "container";
+  kind: "random-table" | "deck" | "container" | "record";
   id: string;
   name: string;
   open?: boolean | undefined;

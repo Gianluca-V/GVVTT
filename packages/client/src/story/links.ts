@@ -3,7 +3,7 @@ import type { Entries } from "../table/model";
 import { type Block, type Inline, parseInline, parseText } from "./markdown";
 
 /** Kinds that a text can link to. When two have the same name, the first one wins. */
-const KINDS = ["journal", "character", "npc", "scene", "container", "random-table", "deck"] as const;
+const KINDS = ["journal", "character", "npc", "scene", "container", "random-table", "deck", "record"] as const;
 export type Target =
   | { kind: (typeof KINDS)[number]; id: string }
   | { kind: "item" | "spell" | "feat"; id: string };

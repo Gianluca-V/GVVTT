@@ -11,6 +11,7 @@ import { MessageEntry } from "../talk/MessageEntry";
 import { Button, TextField } from "../ui/controls";
 import { Section } from "../sheet/parts";
 import { MacroEditor } from "../table/QuickBar";
+import { LanguageField } from "../platform/LanguageField";
 import { DiceLooks } from "./DiceLooks";
 import { RollEntry } from "./RollEntry";
 
@@ -67,6 +68,7 @@ export function RollPanel() {
         </Button>
         {arranging ? <MacroEditor onClose={() => setArranging(false)} /> : null}
         <DiceLooks />
+        <LanguageField />
       </Section>
       <section className="section">
         <h2>{t.rolls.log}</h2>

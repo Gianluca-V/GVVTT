@@ -61,6 +61,7 @@ export function FolderField({
     | "npc"
     | "playlist"
     | "random-table"
+    | "record"
     | "scene";
   value: string | undefined;
   onChange(folder: string | undefined): void;

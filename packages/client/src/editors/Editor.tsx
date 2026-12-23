@@ -6,6 +6,7 @@ import { FeatEditor, SpellEditor } from "./EntryEditor";
 import { NpcEditor } from "./NpcEditor";
 import { PlaylistEditor } from "../sound/PlaylistEditor";
 import { JournalEditor } from "../story/JournalEditor";
+import { RecordEditor } from "../story/RecordEditor";
 import {
   ContainerEditor,
   DeckEditor,
@@ -36,6 +37,8 @@ export function Editor() {
       return <EncounterEditor key={key} {...props} />;
     case "random-table":
       return <RandomTableEditor key={key} {...props} />;
+    case "record":
+      return <RecordEditor key={key} {...props} />;
     case "feat":
       return <FeatEditor key={key} {...props} />;
     case "spell":

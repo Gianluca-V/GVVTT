@@ -38,7 +38,7 @@ const sidesText = (token: SeenToken): [columns: number, rows: number] => {
 
 /** Who the chosen token is, as far as this person knows, and what can be done with it. */
 export function SelectedToken() {
-  const { scene, selected, targets, aimAt, controls, isGm, run, openSheet, edit, inspect, entries, duplicate } =
+  const { scene, selected, targets, aimAt, controls, moves, isGm, run, openSheet, edit, inspect, entries, duplicate } =
     useTable();
   const { remove } = useRemoval();
   const [statesOf, setStatesOf] = useState<string>();
@@ -89,7 +89,7 @@ export function SelectedToken() {
           </span>
         </div>
         <div className="selected-actions">
-          {controls(actor) ? (
+          {moves(selected) ? (
             <div className="stepper" role="group" aria-label={t.token.elevation}>
               <IconButton label={`${t.token.elevation} −${CLIMB}`} onClick={() => climb(-CLIMB)}>
                 <ChevronDown aria-hidden />
@@ -113,7 +113,7 @@ export function SelectedToken() {
               <Activity aria-hidden />
             </IconButton>
           ) : null}
-          {scene?.autoVision && controls(actor) ? (
+          {scene?.autoVision && moves(selected) ? (
             <IconButton
               label={t.token.torch}
               aria-pressed={light !== undefined}
@@ -185,6 +185,11 @@ export function SelectedToken() {
           ) : null}
           {mine ? (
             <Button onClick={() => openSheet(mine)}>
+              <NotebookPen aria-hidden />
+              {t.token.openSheet}
+            </Button>
+          ) : selected.record ? (
+            <Button onClick={() => inspect({ kind: "token", id })}>
               <NotebookPen aria-hidden />
               {t.token.openSheet}
             </Button>

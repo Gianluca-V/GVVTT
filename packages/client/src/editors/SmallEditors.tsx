@@ -2,7 +2,7 @@ import { type Grid, isFloor, type Item, nameColorOf, shownFacts, sidesOf, TOKEN_
 import type { EntityOf } from "@gvvtt/server";
 import { useWorkshop } from "../catalog/Details";
 import { t } from "../i18n";
-import { type Campaign, isFigure, type SeenScene } from "../table/model";
+import { byName, type Campaign, isFigure, listOf, type SeenScene } from "../table/model";
 import { useTable } from "../table/session";
 import {
   AreaField,
@@ -282,6 +282,7 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
   const { draft, set, changes } = useDraft(saved);
   const { entries } = useTable();
   const campaign = entries.get("campaign:main") as Campaign | undefined;
+  const records = listOf<{ id: string; name: string }>(entries, "record").sort(byName);
   const workshop = useWorkshop(true);
   const models = workshop?.PROP_CATEGORIES.filter(({ group }) => group !== "people")
     .flatMap(({ name: category, props }) =>
@@ -358,6 +359,16 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
           onChange={(bar) => set({ bar })}
           choices={choicesOf(t.bars.when)}
           empty={t.bars.same}
+        />
+      ) : null}
+      {records.length || draft.record ? (
+        <SelectField
+          label={t.records.one}
+          hint={t.records.tokenHint}
+          value={draft.record}
+          onChange={(record) => set({ record })}
+          choices={records.map(({ id: sheet, name }) => [sheet, name] as const)}
+          empty={t.none}
         />
       ) : null}
       <LightFields light={draft.light} onChange={(light) => set({ light })} />

@@ -295,7 +295,7 @@ function SceneMap({
   onSolid(solid: boolean): void;
   onFail(reason: "stage" | "model"): void;
 }) {
-  const { isGm, entries, tokens, selected, select, target, aim, controls, run, center } =
+  const { isGm, entries, tokens, selected, select, target, aim, moves, run, center } =
     useTable();
   const { upload, warn, floor, drawFloor, group, choose, chosenIds, point: signal, called, detach } =
     useTable();
@@ -367,7 +367,7 @@ function SceneMap({
   }, [isBuilding]);
   // Chosen once: the map must not move by itself when the token or the turn change.
   const [focus] = useState((): Point => {
-    const own = isGm ? undefined : tokens.find(({ actor }) => controls(actor));
+    const own = isGm ? undefined : tokens.find(moves);
     const acting = combatOf(entries, scene.id)?.currentTokenId;
     const token =
       own ?? tokens.find(({ id }) => id === acting) ?? tokens.find((each) => !each.model || isFigure(each));
@@ -437,7 +437,7 @@ function SceneMap({
     carrying?.kind === "layer" && carrying.saved.id === layer.id ? carrying.saved : layer,
   );
   // Roofs open for whoever is under them, and for the GM when they choose somebody there.
-  const inside = isGm ? tokens.filter(({ id }) => chosenIds.has(id)) : tokens.filter(({ actor }) => controls(actor));
+  const inside = isGm ? tokens.filter(({ id }) => chosenIds.has(id)) : tokens.filter(moves);
   const looks = JSON.stringify(
     laid.map((layer): LaidLayer => {
       const isLifted = layer.above && inside.some((token) => isUnder(layer, drawnOn(grid, token)));
@@ -507,7 +507,7 @@ function SceneMap({
   /** Everybody that goes along with somebody, who may be alone. */
   const companyOf = (token: SeenToken) =>
     chosenIds.has(token.id) && group.length > 1
-      ? group.filter(({ actor, fixed }) => controls(actor) && !fixed)
+      ? group.filter((one) => moves(one) && !one.fixed)
       : [token];
 
   const ping = (point: Point, pull = false) => {
@@ -794,7 +794,7 @@ function SceneMap({
         const { token, grabbed } = current;
         const distance = Math.hypot(point.x - grabbed.x, point.y - grabbed.y);
         if (!current.moved && distance < SHAKE) return;
-        if (!controls(token.actor) || token.fixed) {
+        if (!moves(token) || token.fixed) {
           // What does not move is part of the map, which does.
           gesture.current = { kind: "pan", last: point, moved: true };
           lens.pan(grabbed, point);
@@ -806,9 +806,9 @@ function SceneMap({
         const [from, to] = [lens.at(grabbed, z), lens.at(point, z)];
         if (!from || !to) return;
         const by = stepOf(grid, token.position, { x: to.x - from.x, y: to.y - from.y });
-        const moves = movedTogether(scene, companyOf(token), by);
-        const own = moves.find((one) => one.token.id === token.id);
-        if (own) setDrag({ ...own, moves });
+        const together = movedTogether(scene, companyOf(token), by);
+        const own = together.find((one) => one.token.id === token.id);
+        if (own) setDrag({ ...own, moves: together });
         return;
       }
       case "measure": {
@@ -981,7 +981,7 @@ function SceneMap({
           return choose([]);
         }
         if (!area) return;
-        const inside = tokensIn(tokens, area.area).filter(({ actor }) => controls(actor));
+        const inside = tokensIn(tokens, area.area).filter(moves);
         const before = event.ctrlKey || event.metaKey ? [...chosenIds] : [];
         return choose([...new Set([...before, ...inside.map(({ id }) => id)])]);
       }
@@ -1116,7 +1116,7 @@ function SceneMap({
       if (solid && event.shiftKey) return orbit.turn(-step[0] * 0.2, -step[1] * 0.1);
       const [x, y] = lens.step(...step);
       const [first] = group.length ? group : selected ? [selected] : [];
-      if (first && controls(first.actor) && (group.length || !first.fixed)) {
+      if (first && moves(first) && (group.length || !first.fixed)) {
         void move(movedTogether(scene, companyOf(first), { x, y }));
       } else {
         const to = { x: middle.x - step[0] * SQUARE, y: middle.y - step[1] * SQUARE };

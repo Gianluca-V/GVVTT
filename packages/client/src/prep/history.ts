@@ -57,6 +57,8 @@ export function describeChange(
     case "remove":
       if (rest.startsWith("effect of ")) return t.history.takeEffect(actorName(rest.slice(10)));
       return t.history.remove(id);
+    case "import":
+      return t.history.import(rest);
     case "invite":
       return t.history.invite(rest);
     case "move":

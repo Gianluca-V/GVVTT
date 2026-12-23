@@ -23,7 +23,7 @@ function useListeners(): Listener[] {
 
 /** Writes to the others: aloud, in a whisper, with a gesture, or as one of their characters. */
 export function ChatBox() {
-  const { entries, isGm, isWatching, ownCharacters, selected, run } = useTable();
+  const { entries, isGm, isWatching, ownCharacters, selected, run, workbench } = useTable();
   const listeners = useListeners();
   const [draft, write] = useState(kept.draft);
   const [chosen, setChosen] = useState(kept.speaker);
@@ -60,7 +60,10 @@ export function ChatBox() {
 
   const send = async () => {
     const said = parseMessage(draft, listeners);
-    if ("problem" in said) return setProblem(said.problem);
+    if ("problem" in said) {
+      if (said.problem === "command" && workbench.obey(draft)) return change("");
+      return setProblem(said.problem);
+    }
     const command =
       said.type === "chat.say"
         ? { ...said, ...(as ? { as } : {}), ...(to && !said.to ? { to: [to] } : {}) }

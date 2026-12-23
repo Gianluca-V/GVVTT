@@ -22,7 +22,11 @@ import { explainRoll } from "../rolls/explain";
 import { whenDiceLand } from "../rolls/falling";
 import { buildRoll, isBonus, PLAIN_OPTIONS, type RollOptions, type RollRequest } from "../rolls/request";
 import type { Draft } from "../map/areas";
-import { linkAs, linkOnly } from "./link";
+import { type Api, createApi } from "../platform/api";
+import type { Workbench } from "../platform/workbench";
+import { useWorkbench } from "../platform/useWorkbench";
+import { lastTable, rememberTable } from "./last";
+import { linkAs, linkOnly, linkTo } from "./link";
 import { type Step, stepOf } from "./profile";
 import {
   byName,
@@ -54,6 +58,7 @@ export interface Editing {
     | "pin"
     | "playlist"
     | "random-table"
+    | "record"
     | "region"
     | "scene"
     | "spell"
@@ -85,6 +90,14 @@ export type Answer = { also: boolean } | undefined;
 export interface TableSession {
   status: Snapshot["status"];
   isGm: boolean;
+  /** Has the page of the GM, without who plays, the campaigns or their copies. */
+  isAssistant: boolean;
+  /** The id of this campaign. */
+  campaign: string;
+  /** For the GM: another campaign, in this same window. */
+  goTo(campaign: string): void;
+  api: Api;
+  workbench: Workbench;
   entries: Entries;
   content: Content;
 
@@ -126,6 +139,8 @@ export interface TableSession {
   watchLink(playerId: string): string;
   /** Characters that this person controls. The GM controls everything. */
   controls(actor: ActorRef | undefined): boolean;
+  /** Who this person moves, also when it only has a free sheet. */
+  moves(token: Pick<SeenToken, "actor" | "record">): boolean;
   ownCharacters: string[];
 
   actor: ActorRef | undefined;
@@ -212,7 +227,14 @@ export function TableProvider({
   viewer?: string | undefined;
   children: ReactNode;
 }) {
-  const { status, role, entries, isWatching = false } = useSyncExternalStore(
+  const {
+    status,
+    role,
+    entries,
+    isWatching = false,
+    isAssistant = false,
+    campaign = "main",
+  } = useSyncExternalStore(
     connection.subscribe,
     connection.getSnapshot,
   );
@@ -295,6 +317,9 @@ export function TableProvider({
     (ref?.kind === "npc" && entries.has(`npc:${ref.id}`));
   const wanted = openActor && entries.has(`${openActor.kind}:${openActor.id}`) ? openActor : undefined;
   const firstOwn = ownCharacters.find((id) => entries.has(`character:${id}`));
+  const moves = ({ actor: ref, record }: Pick<SeenToken, "actor" | "record">) =>
+    // Players only read which sheet a token has when it is theirs.
+    controls(ref) || record !== undefined;
   const actor = wanted ?? (firstOwn ? { kind: "character" as const, id: firstOwn } : undefined);
 
   const run = useCallback(
@@ -315,6 +340,9 @@ export function TableProvider({
     },
     [connection],
   );
+
+  const api = useMemo(() => createApi(accessKey, setFailure), [accessKey]);
+  const workbench = useWorkbench({ connection, api, isGm, isWatching, entries, status });
 
   const point = useCallback(
     (command: Command) => {
@@ -396,7 +424,12 @@ export function TableProvider({
   useEffect(() => {
     const name = (entries.get("campaign:main") as { name?: string } | undefined)?.name;
     document.title = name ?? t.welcome.title;
-  }, [entries]);
+    // The key of the GM opens everything, so it is only where they put it.
+    if (role === "player" && !isWatching && name) rememberTable({ key: accessKey, name });
+  }, [entries, role, isWatching, accessKey]);
+  useEffect(() => {
+    if (status === "unauthorized" && lastTable()?.key === accessKey) rememberTable(undefined);
+  }, [status, accessKey]);
 
   const openTab = (next: Tab) => {
     setTab(next);
@@ -457,6 +490,13 @@ export function TableProvider({
   const session: TableSession = {
     status,
     isGm,
+    isAssistant,
+    campaign,
+    goTo: (id) => {
+      location.href = linkTo(accessKey, id);
+    },
+    api,
+    workbench,
     entries,
     content,
     scenes,
@@ -491,14 +531,14 @@ export function TableProvider({
     isPaused: (entries.get("campaign:main") as { paused?: boolean } | undefined)?.paused === true,
     point,
     detach: (part) => {
-      const link = linkOnly(accessKey, part, viewer);
+      const link = linkOnly(accessKey, part, viewer, isGm || isWatching ? campaign : undefined);
       window.open(link, "_blank", part === "map" ? "popup" : "popup,width=460,height=900");
     },
     lastAction: lastAction && {
       step: lastAction.step,
       name: nameOfAction(lastAction.command, lastAction.result, content),
     },
-    watchLink: (playerId) => linkAs(accessKey, playerId),
+    watchLink: (playerId) => linkAs(accessKey, playerId, campaign),
     target,
     targets,
     aim: (id) => setTargetIds(id === undefined ? [] : [id]),
@@ -511,6 +551,7 @@ export function TableProvider({
     applying,
     apply: setApplying,
     controls,
+    moves,
     ownCharacters,
     actor,
     openSheet: (ref) => {

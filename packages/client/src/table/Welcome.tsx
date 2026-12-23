@@ -1,12 +1,15 @@
 import { type FormEvent, useState } from "react";
 import { t } from "../i18n";
+import { LanguageField } from "../platform/LanguageField";
 import { Button, TextField } from "../ui/controls";
 import { Embers } from "../ui/Embers";
+import { lastTable } from "./last";
 import { linkKey } from "./link";
 
 /** Asks for the invitation link when the address does not include a valid key. */
 export function Welcome({ rejected = false }: { rejected?: boolean }) {
   const [link, setLink] = useState("");
+  const [last] = useState(lastTable);
   const [invalid, setInvalid] = useState(false);
 
   const enter = (event: FormEvent) => {
@@ -36,6 +39,16 @@ export function Welcome({ rejected = false }: { rejected?: boolean }) {
         <Button type="submit" kind="primary">
           {t.welcome.enter}
         </Button>
+        {last && !rejected ? (
+          <Button
+            onClick={() => {
+              location.hash = `key=${encodeURIComponent(last.key)}`;
+            }}
+          >
+            {t.welcome.back(last.name)}
+          </Button>
+        ) : null}
+        <LanguageField />
       </form>
     </main>
   );

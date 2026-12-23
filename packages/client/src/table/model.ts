@@ -59,6 +59,8 @@ export interface SeenToken {
   glow?: LightRadius;
   /** Missing when it is only a marker, or when a player may not know who it is. */
   actor?: ActorRef;
+  /** Its free sheet. */
+  record?: string;
   conditions: Condition[];
   /** States that are not in the manual. */
   statuses?: string[];

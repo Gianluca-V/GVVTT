@@ -14,6 +14,10 @@ export interface Snapshot {
   entries: ReadonlyMap<string, unknown>;
   /** The GM looks at the table as a player, and nothing can be changed. */
   isWatching?: boolean;
+  /** Helps the GM, without deciding who plays. */
+  isAssistant?: boolean;
+  /** The one of this table, among those of the server. */
+  campaign?: string;
 }
 
 /**
@@ -35,6 +39,8 @@ export interface ConnectionOptions {
   key: string;
   /** For the GM: the player whose view this is. */
   as?: string | undefined;
+  /** For the GM: where to go. The key of a player already says it. */
+  campaign?: string | undefined;
   /** Milliseconds before each retry; the last one repeats. */
   retryDelays?: readonly number[];
 }
@@ -129,7 +135,8 @@ export class LiveConnection {
     this.socket = socket;
     this.expectsFullView = true;
     socket.addEventListener("open", () => {
-      socket.send(JSON.stringify({ type: "hello", key: this.options.key, as: this.options.as }));
+      const { key, as, campaign } = this.options;
+      socket.send(JSON.stringify({ type: "hello", key, as, campaign }));
     });
     socket.addEventListener("message", ({ data }) => {
       if (!this.closed) this.receive(JSON.parse(String(data)) as ServerMessage);
@@ -143,7 +150,12 @@ export class LiveConnection {
       case "welcome":
         this.ahead = message.now - Date.now();
         this.stun = message.stun ?? [];
-        this.publish({ role: message.role, isWatching: message.isWatching ?? false });
+        this.publish({
+          role: message.role,
+          isWatching: message.isWatching ?? false,
+          isAssistant: message.isAssistant ?? false,
+          campaign: message.campaign,
+        });
         return;
       case "patch": {
         const entries = new Map(this.expectsFullView ? [] : this.snapshot.entries);
