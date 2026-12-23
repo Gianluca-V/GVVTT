@@ -7,7 +7,7 @@ import {
   publicItem,
   type Sheet,
   shownFacts,
-  squaresOf,
+  sidesOf,
   type TokenFact,
   withoutHiddenSources,
 } from "@gvvtt/rules";
@@ -202,12 +202,13 @@ function isInSight(table: Table, playerId: string, token: Token): boolean {
 }
 
 function occupiesAny(
-  { position, size }: Token,
+  token: Token,
   matches: (x: number, y: number) => boolean,
 ): boolean {
-  const squares = squaresOf(size);
-  for (let y = position.y; y < position.y + squares; y++) {
-    for (let x = position.x; x < position.x + squares; x++) {
+  const { position } = token;
+  const { columns, rows } = sidesOf(token);
+  for (let y = position.y; y < position.y + rows; y++) {
+    for (let x = position.x; x < position.x + columns; x++) {
       if (matches(x, y)) return true;
     }
   }
@@ -311,7 +312,7 @@ function detailsOf(table: Table, token: Token, shows: ReadonlySet<TokenFact>): T
 
 function publicToken(table: Table, playerId: string, token: Token) {
   const { id, sceneId, name, size, position, image, emblem, color, light, actor } = token;
-  const { model, figure, rotation, fixed } = token;
+  const { model, figure, rotation, fixed, area } = token;
   const glow = table.lightOf(token);
   const shows = new Set(shownFacts(token, table.store.get("campaign", "main")));
   // Nobody hides from players the state of their own characters.
@@ -324,6 +325,7 @@ function publicToken(table: Table, playerId: string, token: Token) {
     ...(figure ? { figure } : {}),
     ...(rotation ? { rotation } : {}),
     ...(fixed ? { fixed } : {}),
+    ...(area ? { area } : {}),
     ...(light ? { light } : {}),
     ...(glow && glow !== light ? { glow } : {}),
     ...(Object.keys(details).length > 0 ? { details } : {}),

@@ -23,7 +23,7 @@ export interface Prop {
   /** The id of its category. */
   category: string;
   size: Size;
-  /** The color of the token, which also dyes the cloth and the paint of some models. */
+  /** The color of the token, which also dyes what its model shows the most: cloth, wood, stone, fire. */
   color: string;
   /** The drawing of the token where its model cannot be shown. */
   emblem: string;
@@ -34,6 +34,8 @@ export interface Prop {
   hidden?: boolean;
   /** Part of the place, like a floor: it does not move by accident and players remember it. */
   fixed?: boolean;
+  /** Only for what older scenes have. Another one does the same and more, so nobody is offered it. */
+  retired?: boolean;
 }
 
 export interface PropCategory {
@@ -583,22 +585,22 @@ export const PROP_CATEGORIES: readonly PropCategory[] = [
 
   category("floors", "Pisos", "building", { size: "gargantuan", color: STONE, emblem: "table", fixed: true }, [
     ["floor-wood", "Piso de madera", "Tablones de roble.", { color: WOOD }],
-    ["floor-wood-2", "Piso de madera chico", "Tablones de roble.", { size: "large", color: WOOD }],
+    ["floor-wood-2", "Piso de madera chico", "Tablones de roble.", { size: "large", retired: true, color: WOOD }],
     ["floor-planks", "Piso de tablones viejos", "Tablones grises con huecos.", { color: WOOD }],
     ["floor-stone", "Piso de piedra", "Lajas de piedra."],
-    ["floor-stone-2", "Piso de piedra chico", "Lajas de piedra.", { size: "large" }],
+    ["floor-stone-2", "Piso de piedra chico", "Lajas de piedra.", { size: "large", retired: true }],
     ["floor-cobble", "Empedrado", "Adoquines gastados."],
     ["floor-marble", "Piso de mármol", "Baldosas blancas y negras."],
-    ["floor-marble-2", "Piso de mármol chico", "Baldosas blancas y negras.", { size: "large" }],
+    ["floor-marble-2", "Piso de mármol chico", "Baldosas blancas y negras.", { size: "large", retired: true }],
     ["floor-dungeon", "Piso de mazmorra", "Losas rotas y húmedas."],
-    ["floor-dungeon-2", "Piso de mazmorra chico", "Losas rotas y húmedas.", { size: "large" }],
+    ["floor-dungeon-2", "Piso de mazmorra chico", "Losas rotas y húmedas.", { size: "large", retired: true }],
     ["floor-dirt", "Tierra", "Tierra apisonada.", { color: WOOD }],
     ["floor-grass", "Pasto", "Pasto corto.", { color: LEAF }],
     ["floor-sand", "Arena", "Arena con ondas.", { color: GOLD }],
     ["floor-path", "Sendero", "Un camino de tierra entre el pasto.", { color: WOOD }],
     ["floor-path-cross", "Cruce de senderos", "Dos caminos de tierra que se cruzan.", { color: WOOD }],
     ["floor-water", "Agua", "Agua honda y mansa.", { color: BLUE }],
-    ["floor-water-2", "Agua, tramo chico", "Agua honda y mansa.", { size: "large", color: BLUE }],
+    ["floor-water-2", "Agua, tramo chico", "Agua honda y mansa.", { size: "large", retired: true, color: BLUE }],
   ]),
   category("walls", "Paredes y cercos", "building", { size: "large", color: STONE, emblem: "crate", fixed: true }, [
     ["wall-stone", "Pared de piedra", "Piedra firme."],
@@ -769,5 +771,11 @@ export const PROP_CATEGORIES: readonly PropCategory[] = [
     ["fx-thorns", "Zarzas", "Se cierran detrás de quien pasa.", { size: "large" }],
   ]),
 ];
+
+/** The same, without what nobody is offered any more. */
+export const SHELVES: readonly PropCategory[] = PROP_CATEGORIES.map((each) => ({
+  ...each,
+  props: each.props.filter(({ retired }) => !retired),
+}));
 
 export const PROPS: readonly Prop[] = PROP_CATEGORIES.flatMap(({ props }) => props);

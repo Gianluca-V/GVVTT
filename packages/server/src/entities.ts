@@ -161,6 +161,16 @@ export const TokenSchema = z.strictObject({
         "where they have already been",
     ),
   size: SizeSchema.default("medium"),
+  area: z
+    .strictObject({
+      columns: z.int().min(1).max(MAX_SQUARES),
+      rows: z.int().min(1).max(MAX_SQUARES),
+    })
+    .optional()
+    .describe(
+      "Only for floors, whose model begins with floor-: the squares that it covers from its " +
+        "position, whatever its size and its rotation. Without it, a square by its size",
+    ),
   position: PositionSchema,
   hidden: z.boolean().default(false),
   /** Light that it gives off. A hidden marker with light works as a brazier. */

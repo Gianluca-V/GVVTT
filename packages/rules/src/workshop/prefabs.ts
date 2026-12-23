@@ -1,4 +1,4 @@
-import { squaresOf } from "../table";
+import { type Sides, sidesOf, squaresOf } from "../table";
 import { type Prop, PROPS } from "./props";
 import { tokenOfProp } from "./token";
 
@@ -6,7 +6,10 @@ import { tokenOfProp } from "./token";
 export const PREFAB_GROUPS = ["town", "wild", "dungeon"] as const;
 export type PrefabGroup = (typeof PREFAB_GROUPS)[number];
 
-type Changes = Partial<Pick<Prop, "name" | "color" | "description" | "gmNotes" | "hidden">>;
+type Changes = Partial<Pick<Prop, "name" | "color" | "description" | "gmNotes" | "hidden">> & {
+  /** Only for floors: the squares that they cover. */
+  area?: Sides;
+};
 /** A prop, the corner of its squares, and its degrees clockwise. At 0, its front looks south. */
 export type Piece = readonly [prop: string, x: number, y: number, rotation?: number, changes?: Changes];
 
@@ -61,11 +64,13 @@ export function prefabAt(
 ) {
   const quarters = ((turns % 4) + 4) % 4;
   // Turning a sheet of so many rows takes its left bottom corner to the left top one.
-  const turned = (at: Corner, side: number): Corner => {
+  const turned = (at: Corner, sides: Sides = { columns: 0, rows: 0 }): Corner => {
     let { x, y } = at;
+    let [wide, deep] = [sides.columns, sides.rows];
     let { columns, rows } = prefab;
     for (let turn = 0; turn < quarters; turn++) {
-      [x, y] = [rows - y - side, x];
+      [x, y] = [rows - y - deep, x];
+      [wide, deep] = [deep, wide];
       [columns, rows] = [rows, columns];
     }
     return { x: corner.x + x, y: corner.y + y };
@@ -73,18 +78,21 @@ export function prefabAt(
   const tokens = prefab.pieces
     .filter(([id]) => floors || !id.startsWith("floor-"))
     .map(([id, x, y, rotation = 0, changes]) => {
-      const prop = { ...known(id), ...changes };
+      const { area, ...others } = changes ?? {};
+      const prop = { ...known(id), ...others };
+      const covered = area && (quarters % 2 ? { columns: area.rows, rows: area.columns } : area);
       const degrees = (rotation + quarters * 90) % 360;
       return {
         sceneId,
         ...tokenOfProp(prop),
-        position: { ...turned({ x, y }, squaresOf(prop.size)), elevation: 0 },
+        position: { ...turned({ x, y }, sidesOf({ ...prop, model: id, area })), elevation: 0 },
+        ...(covered ? { area: covered } : {}),
         ...(degrees ? { rotation: degrees } : {}),
       };
     });
   const walls = prefab.walls.map(({ from, to, door }) => ({
-    from: turned(from, 0),
-    to: turned(to, 0),
+    from: turned(from),
+    to: turned(to),
     ...(door ? { door } : {}),
   }));
   return { tokens, walls };
@@ -162,36 +170,10 @@ function wall(
   return drawing;
 }
 
-/** Tiles that look right whatever their turn; the others only half a turn, and some never. */
-const ANY_TURN = new Set(["floor-dungeon", "floor-dirt", "floor-grass"]);
-const NO_TURN = new Set(["floor-marble", "floor-water", "floor-sand"]);
-
-/** Tiles of a kind of floor, the biggest that fit, each turned so that they do not look the same. */
-function floor(kind: string, x: number, y: number, columns: number, rows: number): Piece[] {
-  const pieces: Piece[] = [];
-  const small = propsById.has(`${kind}-2`);
-  const turnOf = (column: number, row: number) => {
-    if (NO_TURN.has(kind)) return 0;
-    const turn = (column * 3 + row * 5 + Math.floor((column * row) / 3)) % 4;
-    return ANY_TURN.has(kind) ? turn * 90 : (turn % 2) * 180;
-  };
-  for (let row = 0; row < rows; row += 4) {
-    for (let column = 0; column < columns; column += 4) {
-      if (columns - column >= 4 && rows - row >= 4) {
-        pieces.push([kind, x + column, y + row, turnOf(column / 4, row / 4)]);
-        continue;
-      }
-      if (!small) throw new Error(`${kind} does not fill ${columns} by ${rows}`);
-      for (let down = 0; down < Math.min(4, rows - row); down += 2) {
-        for (let right = 0; right < Math.min(4, columns - column); right += 2) {
-          const [across, along] = [column + right, row + down];
-          pieces.push([`${kind}-2`, x + across, y + along, turnOf(across / 2, along / 2)]);
-        }
-      }
-    }
-  }
-  return pieces;
-}
+/** One floor, which the GM can stretch later. */
+const floor = (kind: string, x: number, y: number, columns: number, rows: number): Piece[] => [
+  [kind, x, y, 0, { area: { columns, rows } }],
+];
 
 const PILLARS: Record<string, string> = {
   "wall-stone": "pillar-stone",

@@ -75,6 +75,23 @@ describe("props with a model", () => {
     expect(seen).toEqual(["near"]);
   });
 
+  it("shows a floor from any of its squares, with the ones that it covers", () => {
+    const { table, gm, ana } = createEncounter();
+    gm({ type: "entity.update", kind: "scene", id: "cave", patch: { fog: true, revealed: [] } });
+    const area = { columns: 6, rows: 3 };
+    const at = { model: "floor-wood", fixed: true, position: { x: 2, y: 5 } };
+    gm({ type: "entity.create", kind: "token", data: prop("hall", 2, { ...at, area }) });
+    // Only floors are more than a square.
+    gm({ type: "entity.create", kind: "token", data: prop("shelf", 2, { ...at, model: "bookshelf", area }) });
+    const seen = () => ["hall", "shelf"].filter((id) => table.view(ana).has(`token:${id}`));
+    expect(seen()).toEqual([]);
+    gm({ type: "fog.set", sceneId: "cave", area: { x: 7, y: 7, width: 1, height: 1 }, revealed: true });
+    expect(seen()).toEqual(["hall"]);
+    expect(table.view(ana).get("token:hall")).toMatchObject({ area });
+    const wrong = { ...at, area: { columns: 0, rows: 3 } };
+    expect(() => gm({ type: "entity.create", kind: "token", data: prop("none", 2, wrong) })).toThrow();
+  });
+
   it("swings the door that stands on a wall that opens, as the same change", () => {
     const { table, gm } = createEncounter();
     const doorway = { from: { x: 4, y: 5 }, to: { x: 4, y: 6 } };

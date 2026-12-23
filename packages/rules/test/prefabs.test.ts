@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backOf, behind, isOnAnEdge, joins, squaresOf, tokenOfProp } from "../src";
+import { backOf, behind, isOnAnEdge, joins, sidesOf, tokenOfProp } from "../src";
 import { PREFAB_GROUPS, PREFABS, prefabArea, prefabAt, PROP_CATEGORIES, PROPS } from "../src/workshop";
 
 const hall = PREFABS.find(({ id }) => id === "stable")!;
@@ -22,12 +22,13 @@ describe("prefabs", () => {
       // One change creates it all.
       expect(tokens.length).toBeLessThanOrEqual(200);
       expect(walls.length).toBeLessThanOrEqual(100);
-      for (const { model, position, size } of tokens) {
-        const side = squaresOf(size);
+      for (const token of tokens) {
+        const { model, position } = token;
+        const sides = sidesOf(token);
         expect(position.x, model).toBeGreaterThanOrEqual(5);
         expect(position.y, model).toBeGreaterThanOrEqual(7);
-        expect(position.x + side, model).toBeLessThanOrEqual(5 + columns);
-        expect(position.y + side, model).toBeLessThanOrEqual(7 + rows);
+        expect(position.x + sides.columns, model).toBeLessThanOrEqual(5 + columns);
+        expect(position.y + sides.rows, model).toBeLessThanOrEqual(7 + rows);
       }
       for (const { x, y } of walls.flatMap(({ from, to }) => [from, to])) {
         expect(x >= 5 && x <= 5 + columns && y >= 7 && y <= 7 + rows).toBe(true);
@@ -49,6 +50,14 @@ describe("prefabs", () => {
     // In the middle of the south, and then in the middle of the west.
     expect(find(plain)).toMatchObject({ position: { x: 5, y: 6 }, rotation: 180 });
     expect(find(turned)).toMatchObject({ position: { x: 0, y: 5 }, rotation: 270 });
+  });
+
+  it("have one floor for each room, which turns with it", () => {
+    const floorsOf = (turns: number) =>
+      prefabAt(hall, "cave", { x: 0, y: 0 }, { turns }).tokens.filter(({ model }) => model.startsWith("floor-"));
+    const { columns, rows } = hall;
+    expect(floorsOf(0)).toMatchObject([{ position: { x: 0, y: 0 }, area: { columns, rows } }]);
+    expect(floorsOf(1)).toMatchObject([{ position: { x: 0, y: 0 }, area: { columns: rows, rows: columns }, rotation: 90 }]);
   });
 
   it("can leave out the floors, for scenes that have a map", () => {

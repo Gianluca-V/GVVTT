@@ -22,7 +22,8 @@ export {
   prefabArea,
   prefabAt,
 } from "./prefabs";
-export { PROP_CATEGORIES, PROP_GROUPS, PROPS, type Prop, type PropCategory, type PropGroup } from "./props";
+export { PROP_CATEGORIES, PROP_GROUPS, PROPS, type Prop, type PropCategory, type PropGroup, SHELVES } from "./props";
+export { lightAfter } from "./shine";
 export { CREATURE_VARIANTS, type CreatureVariant, ITEM_VARIANTS, type ItemVariant };
 
 export type NewItem = Omit<NonNullable<ContentPackInput["items"]>[number], "id">;
