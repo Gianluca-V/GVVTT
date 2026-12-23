@@ -1,12 +1,14 @@
-import type { Item } from "@gvvtt/rules";
+import { isFloor, type Item, nameColorOf, shownFacts, sidesOf, TOKEN_FACTS } from "@gvvtt/rules";
 import type { EntityOf } from "@gvvtt/server";
+import { useWorkshop } from "../catalog/Details";
 import { t } from "../i18n";
-import type { SeenScene } from "../table/model";
+import { type Campaign, isFigure, type SeenScene } from "../table/model";
 import { useTable } from "../table/session";
 import {
   AreaField,
   Button,
   CheckField,
+  ColorField,
   choicesOf,
   ImageField,
   NumberField,
@@ -15,8 +17,15 @@ import {
   ToggleSet,
 } from "../ui/controls";
 import { useDraft } from "../ui/draft";
+import { EMBLEMS } from "../ui/emblems";
+import { ItemName } from "../ui/ItemName";
 import { type EditorProps, EntityForm } from "./EntityForm";
+import { LightFields } from "./LightFields";
+import { LookField } from "./LookField";
+import { FogFields } from "./FogFields";
 import { ModelField } from "./ModelField";
+
+const FACTS = TOKEN_FACTS.map((fact) => [fact, t.details.facts[fact]] as const);
 
 export function CampaignEditor({ id, saved }: EditorProps<EntityOf<"campaign">>) {
   const { draft, set, changes } = useDraft(saved);
@@ -45,6 +54,13 @@ export function CampaignEditor({ id, saved }: EditorProps<EntityOf<"campaign">>)
         value={draft.gmNotes}
         onChange={(gmNotes) => set({ gmNotes })}
       />
+      <ToggleSet
+        label={t.details.showsAlways}
+        choices={FACTS}
+        chosen={shownFacts({}, draft)}
+        onChange={(shows) => set({ shows })}
+      />
+      <p className="field-hint">{t.details.showsAlwaysHint}</p>
     </EntityForm>
   );
 }
@@ -153,25 +169,7 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
         checked={draft.visible ?? false}
         onChange={(visible) => set({ visible })}
       />
-      <div className="fields">
-        <SelectField
-          label={t.scene.fog}
-          value={draft.fog ? (draft.autoVision ? "auto" : "manual") : "none"}
-          onChange={(fog) => set({ fog: fog !== "none", autoVision: fog === "auto" })}
-          choices={choicesOf(t.scene.fogs)}
-        />
-        {draft.fog && draft.autoVision ? (
-          <SelectField
-            label={t.scene.light}
-            value={draft.light ?? "bright"}
-            onChange={(light) => set({ light })}
-            choices={choicesOf(t.scene.lights)}
-          />
-        ) : null}
-      </div>
-      {draft.fog ? (
-        <p className="field-hint">{draft.autoVision ? t.scene.autoHint : t.scene.manualHint}</p>
-      ) : null}
+      <FogFields draft={draft} set={set} />
       {id && saved.fog ? (
         <div className="button-row">
           <Button onClick={() => coverAll(true)}>{t.scene.revealAll}</Button>
@@ -194,12 +192,23 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
 
 export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
   const { draft, set, changes } = useDraft(saved);
-  const setLight = (change: { bright?: number; dim?: number }) => {
-    const light = { bright: 0, dim: 0, ...draft.light, ...change };
-    set({ light: light.bright || light.dim ? light : undefined });
+  const { entries } = useTable();
+  const campaign = entries.get("campaign:main") as Campaign | undefined;
+  const workshop = useWorkshop(true);
+  const models = workshop?.PROP_CATEGORIES.filter(({ group }) => group !== "people")
+    .flatMap(({ name: category, props }) =>
+      props.map(({ id, name }) => [id, `${category}: ${name}`] as const),
+    );
+  // A thing chooses among the props, and somebody among the people and the creatures.
+  const isSomebody = draft.actor !== undefined || isFigure(draft);
+  const paint = (color: string) => {
+    const prop = workshop?.PROPS.find(({ id }) => id === draft.model);
+    const light = prop && workshop?.lightAfter(prop, draft.light, draft.color ?? prop.color, color);
+    set({ color, ...(light ? { light } : {}) });
   };
+  const sides = sidesOf({ ...draft, size: draft.size ?? "medium" });
   return (
-    <EntityForm kind="token" id={id} title={t.token.title} changes={changes} narrow>
+    <EntityForm kind="token" id={id} title={t.token.title} changes={changes}>
       <TextField
         label={t.token.publicName}
         value={draft.name}
@@ -208,13 +217,34 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
         required
       />
       <div className="fields">
-        <SelectField
-          label={t.token.size}
-          value={draft.size}
-          onChange={(size) => set({ size })}
-          choices={choicesOf(t.sizes)}
-          required
-        />
+        {isFloor(draft.model) ? (
+          <>
+            <NumberField
+              label={t.token.columns}
+              value={sides.columns}
+              onChange={(columns) => set({ area: { ...sides, columns: columns ?? 1 } })}
+              min={1}
+              max={200}
+              required
+            />
+            <NumberField
+              label={t.token.rows}
+              value={sides.rows}
+              onChange={(rows) => set({ area: { ...sides, rows: rows ?? 1 } })}
+              min={1}
+              max={200}
+              required
+            />
+          </>
+        ) : (
+          <SelectField
+            label={t.token.size}
+            value={draft.size}
+            onChange={(size) => set({ size })}
+            choices={choicesOf(t.sizes)}
+            required
+          />
+        )}
         <NumberField
           label={t.token.elevation}
           value={draft.position?.elevation}
@@ -229,31 +259,69 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
           <input
             type="color"
             value={draft.color ?? "#888888"}
-            onChange={({ target }) => set({ color: target.value })}
+            onChange={({ target }) => paint(target.value)}
           />
         </label>
       </div>
-      <div className="fields">
-        <NumberField
-          label={t.token.bright}
-          value={draft.light?.bright}
-          onChange={(bright = 0) => setLight({ bright })}
-          min={0}
-          max={1000}
-          hint={t.token.lightHint}
+      <LightFields light={draft.light} onChange={(light) => set({ light })} />
+      {isSomebody ? (
+        <LookField value={draft} onChange={set} />
+      ) : (
+        <SelectField
+          label={t.token.model}
+          value={draft.model}
+          onChange={(model) => set({ model })}
+          choices={models ?? []}
+          empty={t.token.noModel}
         />
-        <NumberField
-          label={t.token.dim}
-          value={draft.light?.dim}
-          onChange={(dim = 0) => setLight({ dim })}
-          min={0}
-          max={1000}
-        />
-      </div>
+      )}
+      {draft.model || draft.figure ? (
+        <>
+          <NumberField
+            label={t.token.rotation}
+            value={draft.rotation}
+            onChange={(rotation) => set({ rotation })}
+            min={0}
+            max={359}
+          />
+          <CheckField
+            label={t.token.fixed}
+            checked={draft.fixed ?? false}
+            onChange={(fixed) => set({ fixed: fixed || undefined })}
+          />
+        </>
+      ) : null}
       <ImageField
         label={t.token.image}
         assetId={draft.image}
         onChange={(image) => set({ image })}
+      />
+      {draft.image ? null : (
+        <SelectField
+          label={t.token.emblem}
+          value={draft.emblem}
+          onChange={(emblem) => set({ emblem })}
+          choices={Object.keys(EMBLEMS).map((id) => [id, t.emblems[id] ?? id] as const)}
+          empty={t.token.initials}
+        />
+      )}
+      <AreaField
+        label={t.details.publicText}
+        {...(draft.actor?.kind === "npc" ? { hint: t.details.npcTextHint } : {})}
+        value={draft.description}
+        onChange={(description) => set({ description })}
+      />
+      <AreaField
+        label={t.details.secret}
+        hint={t.details.secretHint}
+        value={draft.gmNotes}
+        onChange={(gmNotes) => set({ gmNotes })}
+      />
+      <ToggleSet
+        label={t.details.shows}
+        choices={FACTS}
+        chosen={shownFacts(draft, campaign)}
+        onChange={(shows) => set({ shows })}
       />
       <CheckField
         label={t.token.hidden}
@@ -274,7 +342,7 @@ const DELIVERIES = [
 ] as const;
 
 export function ItemEditor({ id, saved }: EditorProps<Item>) {
-  const { draft, set, changes } = useDraft<Item>({ kind: "gear", ...saved });
+  const { draft, set, changes } = useDraft<Item>(saved, { kind: "gear" });
   const { weapon, armor } = draft;
   const setWeapon = (change: Partial<NonNullable<Item["weapon"]>>) =>
     weapon && set({ weapon: { ...weapon, ...change } });
@@ -339,6 +407,35 @@ export function ItemEditor({ id, saved }: EditorProps<Item>) {
           step="any"
         />
       </div>
+      <div className="fields">
+        <SelectField
+          label={t.item.rarity}
+          value={draft.rarity}
+          onChange={(rarity) => set({ rarity })}
+          choices={choicesOf(t.rarities)}
+          empty={t.item.noRarity}
+          hint={t.item.rarityHint}
+        />
+        <ColorField
+          label={t.item.nameColor}
+          value={nameColorOf(draft as Item) ?? "#f3e6d3"}
+          onChange={(nameColor) => set({ nameColor })}
+        />
+        <p className="item-sample">
+          <ItemName item={{ ...(draft as Item), name: draft.name ?? t.name }} />
+          {draft.nameColor ? (
+            <Button kind="quiet" onClick={() => set({ nameColor: undefined })}>
+              {t.item.rarityColor}
+            </Button>
+          ) : null}
+        </p>
+      </div>
+      <ImageField label={t.token.image} assetId={draft.image} onChange={(image) => set({ image })} />
+      <LightFields
+        light={draft.light}
+        onChange={(light) => set({ light })}
+        hint={t.light.itemHint}
+      />
       {weapon ? (
         <>
           <div className="fields">
@@ -447,9 +544,22 @@ export function ItemEditor({ id, saved }: EditorProps<Item>) {
         onChange={(attunement) => set({ attunement })}
       />
       <AreaField
-        label={t.description}
+        label={t.details.publicText}
         value={draft.description}
         onChange={(description) => set({ description })}
+      />
+      <ToggleSet
+        label={t.item.hides}
+        choices={choicesOf(t.item.hidden)}
+        chosen={draft.hides ?? []}
+        onChange={(hides) => set({ hides })}
+      />
+      <p className="field-hint">{t.item.hidesHint}</p>
+      <AreaField
+        label={t.details.secret}
+        hint={t.details.secretHint}
+        value={draft.gmNotes}
+        onChange={(gmNotes) => set({ gmNotes })}
       />
     </EntityForm>
   );

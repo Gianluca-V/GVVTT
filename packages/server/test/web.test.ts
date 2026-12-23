@@ -170,7 +170,7 @@ describe("web server", () => {
     expect(Buffer.from(await served.arrayBuffer())).toEqual(model);
   });
 
-  it("rejects models that are damaged, too old or cannot be shown, and models from players", async () => {
+  it("rejects models that are damaged, too old or cannot be shown", async () => {
     const asset = { version: "2.0" };
     const good = glb({ asset });
     const damaged = Buffer.from(good);
@@ -189,8 +189,16 @@ describe("web server", () => {
     ]) {
       expect((await upload(glb(model))).status).toBe(422);
     }
-    expect((await upload(good, playerKey)).status).toBe(403);
+    // A file cannot say that it holds more numbers than it has bytes.
+    expect((await upload(glb({ asset, accessors: [{ count: 1e9 }] }))).status).toBe(415);
     expect(readdirSync(folder)).not.toContain("assets");
+  });
+
+  it("keeps the model of a player, within what each player can store", async () => {
+    const good = glb({ asset: { version: "2.0" }, scenes: [{}] });
+    expect((await upload(good, playerKey)).status).toBe(201);
+    const asset = { version: "2.0", generator: "x".repeat(20_000) };
+    expect((await upload(glb({ asset }), playerKey)).status).toBe(429);
   });
 
   it("accepts images only from people at the table", async () => {
@@ -223,7 +231,7 @@ describe("web server", () => {
   });
 
   it("keeps listening after a refusal, so the answer is never lost", async () => {
-    const size = 6 * 1024 * 1024;
+    const size = 21 * 1024 * 1024;
     const { hostname, port } = new URL(url("/"));
     const { answer, sent } = await new Promise<{ answer: string; sent: boolean }>(
       (resolve, reject) => {

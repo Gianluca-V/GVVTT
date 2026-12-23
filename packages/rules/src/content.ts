@@ -12,6 +12,27 @@ import {
 export const ImageFileSchema = z.string().regex(/^[0-9a-f]{64}\.(png|jpg|webp)$/);
 export const ModelFileSchema = z.string().regex(/^[0-9a-f]{64}\.glb$/);
 
+/** A model that somebody uploaded for a creature. The page fits it to the squares of its token. */
+export const FigureSchema = z.strictObject({
+  assetId: ModelFileSchema,
+  scale: z.number().min(0.1).max(10).default(1).describe("1 fills the squares of its token"),
+  turn: z.int().min(0).max(359).default(0).describe("Degrees clockwise until its front looks south"),
+});
+export type Figure = z.infer<typeof FigureSchema>;
+
+/** What a character or a creature looks like on the map, besides its portrait. */
+export const lookShape = {
+  model: z
+    .string()
+    .regex(/^[a-z0-9-]{1,60}$/)
+    .optional()
+    .describe(
+      "Model that comes with the program, drawn in 2D and 3D: an id of search_props, or " +
+        "`creature-` and the id of a creature of the manual",
+    ),
+  figure: FigureSchema.optional().describe("GLB file uploaded for it; it goes before `model`"),
+};
+
 export const IdSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "Use lowercase letters, digits and hyphens");
@@ -167,11 +188,37 @@ export const ArmorSchema = z.strictObject({
 });
 export type Armor = z.infer<typeof ArmorSchema>;
 
+/** What something lights up around it. */
+export const LightRadiusSchema = z.strictObject({
+  bright: z.int().min(0).max(1000).describe("Radius of the bright light in feet: 20 for a torch"),
+  dim: z.int().min(0).max(1000).describe("Feet of dim light beyond the bright: 20 for a torch"),
+  color: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .optional()
+    .describe("Color of the light; if missing, that of a flame"),
+});
+export type LightRadius = z.infer<typeof LightRadiusSchema>;
+
 const definition = {
   id: IdSchema,
   name: z.string().min(1).max(120),
   description: z.string().max(20_000).default(""),
+  image: ImageFileSchema.optional(),
+  /** Never shown to players. */
+  gmNotes: z.string().max(20_000).optional(),
 };
+
+/** From the most common to the rarest. The last one is not in the manual. */
+export const RARITIES = [
+  "common",
+  "uncommon",
+  "rare",
+  "very-rare",
+  "legendary",
+  "artifact",
+  "mythic",
+] as const;
 
 export const ItemSchema = z.strictObject({
   ...definition,
@@ -180,13 +227,26 @@ export const ItemSchema = z.strictObject({
   /** Price in gold pieces. */
   cost: z.number().min(0).default(0),
   rarity: z
-    .enum(["common", "uncommon", "rare", "very-rare", "legendary", "artifact"])
-    .optional(),
+    .enum(RARITIES)
+    .optional()
+    .describe("Players never read it: they only see its color in the name"),
+  nameColor: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .optional()
+    .describe("Color of the name, instead of the one of the rarity"),
+  hides: z
+    .array(z.enum(["description", "price", "effects"]))
+    .optional()
+    .describe("What players do not know yet, as in an item that nobody has identified"),
   attunement: z.boolean().default(false),
   /** The ordinary weapon or armor that a magic one is made from; it needs the same training. */
   base: IdSchema.optional(),
   weapon: WeaponSchema.optional(),
   armor: ArmorSchema.optional(),
+  light: LightRadiusSchema.optional().describe(
+    "Light that it gives off on the map, or around whoever has it equipped",
+  ),
   effects: z.array(EffectSchema).default([]),
 });
 export type Item = z.infer<typeof ItemSchema>;
@@ -284,6 +344,8 @@ export const ClassSchema = z.strictObject({
   progression: z
     .array(
       z.strictObject({
+        /** Those with a known id, such as `cantrips`, guide the choices of each level. */
+        id: IdSchema.optional(),
         name: z.string().min(1).max(120),
         values: z.array(z.string().max(20)).length(20),
       }),

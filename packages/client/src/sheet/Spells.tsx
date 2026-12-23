@@ -6,12 +6,14 @@ import {
   type Spell,
 } from "@gvvtt/rules";
 import type { ActorRef } from "@gvvtt/server";
+import { BookOpen } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { explainParts, explainStat } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { Box } from "../ui/Box";
 import { Button, SelectField } from "../ui/controls";
+import { Spellbook } from "./Spellbook";
 import { damageFacts, RollButtons, Section, Tally, useActorPatch } from "./parts";
 
 export function Spells({
@@ -24,10 +26,19 @@ export function Spells({
   character: Character;
 }) {
   const patch = useActorPatch(actor);
+  const [choosing, setChoosing] = useState(false);
   const levels = [...new Set(sheet.spells.map(({ spell }) => spell.level))].sort((a, b) => a - b);
   const { spellSlotsSpent, pactSlotsSpent } = character;
   return (
     <Section title={t.sheet.spells}>
+      <div>
+        <Button onClick={() => setChoosing(true)}>
+          <BookOpen aria-hidden />
+          {t.spellbook.open}
+        </Button>
+      </div>
+      {choosing ? <Spellbook character={character} onClose={() => setChoosing(false)} /> : null}
+      {sheet.spells.length ? null : <p className="empty">{t.spellbook.empty}</p>}
       <div className="boxes">
         {sheet.spellcasting.map(({ classId, saveDc }) => (
           <Box
@@ -66,8 +77,8 @@ export function Spells({
           <h4>{level === 0 ? t.sheet.cantrips : t.sheet.spellLevel(level)}</h4>
           {sheet.spells
             .filter(({ spell }) => spell.level === level)
-            .map(({ spell }) => (
-              <SpellCard key={spell.id} actor={actor} sheet={sheet} spell={spell} />
+            .map(({ spell, prepared }) => (
+              <SpellCard key={spell.id} {...{ actor, sheet, spell, prepared }} />
             ))}
         </div>
       ))}
@@ -79,12 +90,14 @@ function SpellCard({
   actor,
   sheet,
   spell,
+  prepared: isPrepared,
 }: {
   actor: ActorRef;
   sheet: CharacterSheet;
   spell: Spell;
+  prepared: boolean;
 }) {
-  const { roll, run } = useTable();
+  const { roll, run, onMap } = useTable();
   const pact = sheet.pactMagic;
   const slots = sheet.spellSlots.flatMap((max, index) =>
     max > 0 && index + 1 >= spell.level ? [index + 1] : [],
@@ -114,12 +127,14 @@ function SpellCard({
       ...upcast,
       ...(slot === "pact" ? { pact: true } : {}),
       ...(slot === "free" ? { free: true } : {}),
+      ...onMap(actor),
     });
 
   return (
     <details className="spell">
       <summary>
         <span>{spell.name}</span>
+        {isPrepared || spell.level === 0 ? null : <small>{t.spellbook.notPrepared}</small>}
         {spell.concentration ? <small>{t.sheet.concentration}</small> : null}
         {spell.ritual ? <small>{t.sheet.ritual}</small> : null}
       </summary>
@@ -151,7 +166,13 @@ function SpellCard({
             {t.sheet.cast}
           </Button>
         </div>
-      ) : null}
+      ) : (
+        <div>
+          <Button kind="primary" onClick={cast}>
+            {t.sheet.cast}
+          </Button>
+        </div>
+      )}
       <RollButtons
         name={spell.name}
         toHit={toHit}

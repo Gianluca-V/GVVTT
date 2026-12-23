@@ -52,6 +52,8 @@ export type RolledDamageType = z.infer<typeof RolledDamageTypeSchema>;
 
 export const CONDITIONS = [
   "blinded",
+  /** In the manual it is a hazard, but it lasts like a condition. */
+  "burning",
   "charmed",
   "deafened",
   "frightened",
@@ -75,7 +77,8 @@ export type Size = z.infer<typeof SizeSchema>;
 
 /**
  * Where a number or an advantage comes from. The UI translates the known kinds; `custom` carries
- * a name that belongs to the content (an item, a feature, a spell).
+ * a name that belongs to the content (an item, a feature, a spell). The ones that are `hidden` come
+ * from an item that players have not identified, so only the GM may know which one it is.
  */
 export type Source =
   | { kind: "base" }
@@ -86,8 +89,8 @@ export type Source =
   | { kind: "exhaustion" }
   | { kind: "condition"; id: Condition }
   | { kind: "target-condition"; id: Condition }
-  | { kind: "situation"; id: Situation }
-  | { kind: "custom"; name: string };
+  | { kind: "situation"; id: Situation; hidden?: true }
+  | { kind: "custom"; name: string; hidden?: true };
 
 export type Situation =
   | "manual"
@@ -98,6 +101,7 @@ export type Situation =
   | "untrained-armor"
   | "noisy-armor"
   | "magic-weapon"
+  | "unknown"
   | "minimum"
   | "statblock";
 

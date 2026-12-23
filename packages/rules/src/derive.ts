@@ -6,9 +6,12 @@ import type {
   Effect,
   Feature,
   Item,
+  LightRadius,
   Spell,
   Weapon,
 } from "./content";
+import { hiddenMark } from "./details";
+import { brighterOf } from "./vision";
 import { sumOf } from "./dice";
 import {
   type BonusContext,
@@ -91,6 +94,8 @@ export interface Sheet {
   passivePerception: number;
   passiveParts: FlatPart[];
   darkvision: number;
+  /** The brightest light among what it has equipped. */
+  light?: LightRadius;
   conditions: Condition[];
   effects: ResolvedEffect[];
   facts: Pick<FilterFacts, "armor" | "shield">;
@@ -182,11 +187,19 @@ export function deriveCharacter(
       ),
     ...[
       ...feats,
-      ...inventory.filter(({ entry, item }) => isItemActive(entry, item)).map(({ item }) => item),
       ...character.activeEffects,
     ].flatMap(({ name, effects }) =>
       effects.map((effect) => ({ effect, source: named(name), classLevel: level })),
     ),
+    ...inventory
+      .filter(({ entry, item }) => isItemActive(entry, item))
+      .flatMap(({ item }) =>
+        item.effects.map((effect) => ({
+          effect,
+          source: { ...named(item.name), ...hiddenMark(item) },
+          classLevel: level,
+        })),
+      ),
   ];
 
   const abilities = resolveAbilities(
@@ -251,7 +264,7 @@ export function deriveCharacter(
   const unarmored = leveled.flatMap(({ feature }) => feature.unarmoredDefense ?? []);
   const ac = armorClass({
     modifiers: modifiersOf(abilities),
-    armor: body?.armor,
+    body,
     shield: armorTraining.has("shield") ? shield : undefined,
     wearsShield: shield !== undefined,
     unarmored,
@@ -275,6 +288,10 @@ export function deriveCharacter(
         : []),
     ],
     character.conditions,
+  );
+
+  const light = brighterOf(
+    ...inventory.map(({ entry, item }) => (isItemActive(entry, item) ? item.light : undefined)),
   );
 
   const martialArts = leveled.find(({ feature }) => feature.martialArtsDie);
@@ -302,6 +319,7 @@ export function deriveCharacter(
     speed: speed.total,
     speedParts: speed.parts,
     darkvision: species?.darkvision ?? 0,
+    ...(light ? { light } : {}),
     conditions: expandConditions(character.conditions),
     effects,
     facts,
@@ -552,7 +570,7 @@ function noisyArmorEffect(): ResolvedEffect {
 
 interface ArmorClassInput {
   modifiers: Record<Ability, number>;
-  armor: Armor | undefined;
+  body: Item | undefined;
   shield: Item | undefined;
   wearsShield: boolean;
   unarmored: NonNullable<Feature["unarmoredDefense"]>[];
@@ -560,15 +578,28 @@ interface ArmorClassInput {
 }
 
 function armorClass(input: ArmorClassInput): FixedStat {
-  const { modifiers, armor, shield } = input;
+  const { modifiers, body, shield } = input;
+  const armor = body?.armor;
+  // A bonus that players do not know goes apart, where its source can be hidden from them.
+  const hiddenBonus = (item: Item | undefined): FlatPart[] =>
+    item?.armor && item.armor.magicBonus > 0 && item.hides?.includes("effects")
+      ? [
+          {
+            source: { kind: "custom", name: item.name, ...hiddenMark(item) },
+            value: item.armor.magicBonus,
+          },
+        ]
+      : [];
+  const known = (item: Item, { ac, magicBonus }: Armor) =>
+    ac + (hiddenBonus(item).length > 0 ? 0 : magicBonus);
   const ability = (id: Ability, limit = Number.POSITIVE_INFINITY): FlatPart => ({
     source: { kind: "ability", id },
     value: Math.min(modifiers[id], limit),
   });
 
   let options: FlatPart[][];
-  if (armor) {
-    const base: FlatPart = { source: { kind: "base" }, value: armor.ac + armor.magicBonus };
+  if (body && armor) {
+    const base: FlatPart = { source: { kind: "base" }, value: known(body, armor) };
     if (armor.category === "heavy") options = [[base]];
     else if (armor.category === "medium") options = [[base, ability("dex", 2)]];
     else options = [[base, ability("dex")]];
@@ -586,12 +617,13 @@ function armorClass(input: ArmorClassInput): FixedStat {
     ? [
         {
           source: { kind: "custom", name: shield.name },
-          value: shield.armor.ac + shield.armor.magicBonus,
+          value: known(shield, shield.armor),
         },
+        ...hiddenBonus(shield),
       ]
     : [];
   const best = options.map(fixed).reduce((a, b) => (b.total > a.total ? b : a));
-  return fixed([...best.parts, ...extra, ...input.bonuses]);
+  return fixed([...best.parts, ...hiddenBonus(body), ...extra, ...input.bonuses]);
 }
 
 type LeveledClass = {

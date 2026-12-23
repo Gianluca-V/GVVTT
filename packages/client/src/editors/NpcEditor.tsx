@@ -15,6 +15,7 @@ import { useDraft } from "../ui/draft";
 import { newId } from "../ui/ids";
 import { Group, RemoveRow, ScoreFields } from "./CharacterEditor";
 import { type EditorProps, EntityForm } from "./EntityForm";
+import { LookField } from "./LookField";
 
 const SCORES: Npc["abilities"] = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
 const RESOLUTIONS = [
@@ -31,15 +32,16 @@ const ON_SUCCESS = [
   ["none", t.npc.noDamage],
 ] as const;
 
+const LEGENDARY = ["uses", "lairUses", "resistances", "lairResistances"] as const;
+
 export function NpcEditor({ id, saved }: EditorProps<Npc>) {
   const { openSheet } = useTable();
-  const { draft, set, changes } = useDraft<Npc>({
+  const { draft, set, changes } = useDraft<Npc>(saved, {
     size: "medium",
     ac: 12,
     maxHp: 10,
     speed: 30,
     abilities: SCORES,
-    ...saved,
   });
   const { traits = [], actions = [], abilities = SCORES, saves = {}, skills = {} } = draft;
 
@@ -89,10 +91,32 @@ export function NpcEditor({ id, saved }: EditorProps<Npc>) {
           />
         </div>
         <ImageField
-          label={t.character.portrait}
+          label={t.look.image}
           assetId={draft.portrait}
           onChange={(portrait) => set({ portrait })}
         />
+        <LookField value={draft} onChange={set} />
+      </Group>
+
+      <Group title={t.legendary.title}>
+        <p className="field-hint">{t.legendary.hint}</p>
+        <div className="fields">
+          {LEGENDARY.map((field) => (
+            <NumberField
+              key={field}
+              label={t.legendary.fields[field]}
+              value={draft.legendary?.[field]}
+              onChange={(value) => {
+                const next = { ...draft.legendary, [field]: value };
+                if (value === undefined) delete next[field];
+                const { uses = 0, resistances = 0, ...lair } = next;
+                set({ legendary: Object.keys(next).length ? { uses, resistances, ...lair } : undefined });
+              }}
+              min={0}
+              max={10}
+            />
+          ))}
+        </div>
       </Group>
 
       <Group title={t.sheet.abilities}>
@@ -345,6 +369,15 @@ function ActionFields({
           onChange={setResolution}
           choices={RESOLUTIONS}
         />
+        {action.kind === "legendary" ? (
+          <NumberField
+            label={t.legendary.cost}
+            value={action.cost ?? 1}
+            onChange={(cost) => onChange({ ...action, cost: cost ?? 1 })}
+            min={1}
+            max={5}
+          />
+        ) : null}
         <RemoveRow label={action.name} onRemove={onRemove} />
       </div>
       {attack ? (

@@ -1,6 +1,8 @@
+import { matchesSearch, type TokenFact } from "@gvvtt/rules";
 import { DatabaseSync } from "node:sqlite";
 import { CONTENT_KINDS, ENTITY_SCHEMAS, type EntityOf, KINDS, type Kind } from "./entities";
 import { TableError } from "./errors";
+import { describeEntity, indexOf, type LogEntry, type LogFilter, type LogPage } from "./log";
 
 export interface Change {
   kind: Kind;
@@ -8,6 +10,8 @@ export interface Change {
   /** Serialized entity, or null when it did not exist. */
   before: string | null;
   after: string | null;
+  /** What the trash had under the same id, which comes back to it if this is undone. */
+  trashed?: string;
 }
 
 export interface HistoryEntry {
@@ -18,6 +22,12 @@ export interface HistoryEntry {
   undoes: number | null;
   undone: boolean;
   changes: Change[];
+}
+
+/** Who changes something. Only players have an id. */
+export interface Author {
+  name: string;
+  playerId?: string | undefined;
 }
 
 export interface StoredRoll {
@@ -69,6 +79,38 @@ const HISTORY_STATE = `
   PRAGMA user_version = 1;
 `;
 
+/** Adds what the log is filtered by. */
+const LOG_INDEX = `
+  ALTER TABLE history ADD COLUMN player_id TEXT;
+  ALTER TABLE history ADD COLUMN category TEXT NOT NULL DEFAULT 'content';
+  ALTER TABLE history ADD COLUMN subjects TEXT NOT NULL DEFAULT '';
+  ALTER TABLE history ADD COLUMN names TEXT NOT NULL DEFAULT '';
+  PRAGMA user_version = 2;
+`;
+
+/** What tokens showed before their descriptions could be shown. */
+const OLD_FACTS: readonly TokenFact[] = ["health", "conditions"];
+
+/** Changes and rolls with the same columns. Keys sort by time, also within the same moment. */
+const LOG = `
+  SELECT at || ' change ' || printf('%012d', id) AS key, 'change' AS source, id, at, author,
+         player_id AS playerId, category, subjects, label || ' ' || names AS text
+  FROM history
+  UNION ALL
+  SELECT at || ' roll ' || printf('%012d', id), 'roll', id, at,
+         CASE WHEN json_extract(data, '$.playerId') IS NULL THEN 'GM' ELSE coalesce(
+           (SELECT json_extract(player.data, '$.name') FROM entities AS player
+            WHERE player.kind = 'player' AND player.deleted_at IS NULL
+              AND player.id = json_extract(rolls.data, '$.playerId')),
+           json_extract(data, '$.actorName')) END,
+         json_extract(data, '$.playerId'), 'roll',
+         ' ' || coalesce(json_extract(data, '$.actor.kind') || ':' ||
+                         json_extract(data, '$.actor.id'), '') || ' ',
+         json_extract(data, '$.actorName') || ' ' ||
+         coalesce(json_extract(data, '$.result.name'), '')
+  FROM rolls
+`;
+
 /** Pending edits. Nothing is visible outside until the transaction ends without errors. */
 export class Transaction {
   readonly pending = new Map<string, { kind: Kind; id: string; data: string | null }>();
@@ -118,12 +160,16 @@ export class Store {
   private readonly live = new Map<Kind, Map<string, { entity: EntityOf<Kind>; data: string }>>(
     KINDS.map((kind) => [kind, new Map()]),
   );
+  private latest = 0;
   private readonly memories = new Map<string, readonly string[]>();
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.db.exec(SCHEMA);
+    this.db.function("matches", { deterministic: true }, (text, search) =>
+      matchesSearch(String(text), String(search)) ? 1 : 0,
+    );
     this.migrate();
     const rows = this.db
       .prepare("SELECT kind, id, data FROM entities WHERE deleted_at IS NULL")
@@ -140,19 +186,212 @@ export class Store {
     const { user_version } = this.db.prepare("PRAGMA user_version").get() as {
       user_version: number;
     };
-    if (user_version >= 1) return;
+    if (user_version >= 2) return;
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      this.db.exec(HISTORY_STATE);
-      const undos = this.db
-        .prepare("SELECT id, undoes FROM history WHERE undoes IS NOT NULL ORDER BY id")
-        .all() as { id: number; undoes: number }[];
-      for (const { id, undoes } of undos) this.markUndone(undoes, id);
+      if (user_version < 1) {
+        this.db.exec(HISTORY_STATE);
+        const undos = this.db
+          .prepare("SELECT id, undoes FROM history WHERE undoes IS NOT NULL ORDER BY id")
+          .all() as { id: number; undoes: number }[];
+        for (const { id, undoes } of undos) this.markUndone(undoes, id);
+      }
+      this.db.exec(LOG_INDEX);
+      this.indexHistory();
+      this.keepDescriptionsHidden();
       this.db.exec("COMMIT");
     } catch (error) {
       this.rollback();
       throw error;
     }
+  }
+
+  /**
+   * Older changes only have the name of their author. Whose it was at that moment comes from
+   * following the history from its beginning.
+   */
+  private indexHistory(): void {
+    const ids = this.db.prepare("SELECT id FROM history ORDER BY id").all() as { id: number }[];
+    const read = this.db.prepare("SELECT author, changes FROM history WHERE id = ?");
+    const load = (id: number) => {
+      const { author, changes } = read.get(id) as { author: string; changes: string };
+      return { author, changes: JSON.parse(changes) as Change[] };
+    };
+    const nameIn = (data: string | null) =>
+      data === null ? undefined : (JSON.parse(data) as { name: string }).name;
+
+    // Who was there at the beginning: whoever never changed, and what the first changes replaced.
+    const names = new Map<string, string | undefined>();
+    for (const { id } of ids) {
+      for (const change of load(id).changes) {
+        if (change.kind === "player" && !names.has(change.id)) {
+          names.set(change.id, nameIn(change.before));
+        }
+      }
+    }
+    const saved = this.db.prepare("SELECT id, data FROM entities WHERE kind = 'player'").all();
+    for (const { id, data } of saved as { id: string; data: string }[]) {
+      if (!names.has(id)) names.set(id, nameIn(data));
+    }
+
+    const save = this.db.prepare(
+      "UPDATE history SET player_id = ?, category = ?, subjects = ?, names = ? WHERE id = ?",
+    );
+    for (const { id } of ids) {
+      const { author, changes } = load(id);
+      const owners = [...names].filter(([, name]) => name === author);
+      const playerId = owners.length === 1 ? owners[0]?.[0] : undefined;
+      const { category, subjects, names: about } = indexOf(changes);
+      save.run(playerId ?? null, category, subjects, about, id);
+      for (const change of changes) {
+        if (change.kind === "player") names.set(change.id, nameIn(change.after));
+      }
+    }
+  }
+
+  /**
+   * The descriptions of older creatures were only for the GM, so the campaign goes on without
+   * showing them until the GM decides. The history gets the same choice, so that undoing an older
+   * change of the campaign still works and does not show them either.
+   */
+  private keepDescriptionsHidden(): void {
+    const described = this.db
+      .prepare(
+        `SELECT 1 FROM entities
+         WHERE kind = 'npc' AND coalesce(json_extract(data, '$.description'), '') != '' LIMIT 1`,
+      )
+      .get();
+    if (!described) return;
+    const choose = (data: string): string => {
+      const campaign = JSON.parse(data) as { shows?: unknown };
+      return campaign.shows ? data : JSON.stringify({ ...campaign, shows: OLD_FACTS });
+    };
+    const campaigns = this.db
+      .prepare("SELECT id, data FROM entities WHERE kind = 'campaign'")
+      .all() as { id: string; data: string }[];
+    const save = this.db.prepare("UPDATE entities SET data = ? WHERE kind = 'campaign' AND id = ?");
+    for (const { id, data } of campaigns) save.run(choose(data), id);
+
+    const history = this.db
+      .prepare(`SELECT id, changes FROM history WHERE instr(changes, '"kind":"campaign"') > 0`)
+      .all() as { id: number; changes: string }[];
+    const rewrite = this.db.prepare("UPDATE history SET changes = ? WHERE id = ?");
+    for (const { id, changes } of history) {
+      const chosen = (JSON.parse(changes) as Change[]).map((change) =>
+        change.kind === "campaign"
+          ? {
+              ...change,
+              before: change.before && choose(change.before),
+              after: change.after && choose(change.after),
+            }
+          : change,
+      );
+      rewrite.run(JSON.stringify(chosen), id);
+    }
+  }
+
+  /** Always later than the previous one since the campaign was opened, so that the log keeps the order of what happened. */
+  private now(): string {
+    this.latest = Math.max(Date.now(), this.latest + 1);
+    return new Date(this.latest).toISOString();
+  }
+
+  /** Changes and rolls, newest first. */
+  log(filter: LogFilter & { characterIds?: readonly string[] }): LogPage {
+    const { categories, by, playerId, text, cursor, limit = 50, characterIds = [] } = filter;
+    const conditions = ["1 = 1"];
+    const values: (string | number)[] = [];
+    const require = (condition: string, ...parameters: (string | number)[]) => {
+      conditions.push(condition);
+      values.push(...parameters);
+    };
+    if (cursor !== undefined) require("key < ?", cursor);
+    if (by) require(`playerId IS ${by === "gm" ? "" : "NOT "}NULL`);
+    if (categories) {
+      require(`category IN (${categories.map(() => "?").join(", ")})`, ...categories);
+    }
+    if (playerId !== undefined) {
+      const touched = characterIds.map(() => "OR instr(subjects, ?) > 0").join(" ");
+      require(`(playerId = ? ${touched})`, playerId, ...characterIds.map((id) => ` character:${id} `));
+    }
+    if (text?.trim()) require("matches(coalesce(author, '') || ' ' || text, ?) = 1", text);
+    const rows = this.db
+      .prepare(
+        `SELECT key, source, id FROM (${LOG}) WHERE ${conditions.join(" AND ")}
+         ORDER BY key DESC LIMIT ?`,
+      )
+      .all(...values, limit + 1) as { key: string; source: LogEntry["source"]; id: number }[];
+    const page = rows.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      entries: page.map(({ key, source, id }) =>
+        source === "roll" ? this.loggedRoll(key, id) : this.loggedChange(key, id),
+      ),
+      ...(rows.length > limit && last ? { next: last.key } : {}),
+    };
+  }
+
+  private loggedRoll(key: string, id: number): LogEntry {
+    const { at, data } = this.db.prepare("SELECT at, data FROM rolls WHERE id = ?").get(id) as {
+      at: string;
+      data: string;
+    };
+    const roll = JSON.parse(data) as { playerId?: string; actorName: string };
+    const { playerId, actorName } = roll;
+    const author = (playerId && this.get("player", playerId)?.name) || (playerId ? actorName : "GM");
+    return {
+      ...{ key, source: "roll", id, at, author, category: "roll", label: "roll", undone: false },
+      ...(playerId ? { playerId } : {}),
+      entities: [],
+      roll,
+    };
+  }
+
+  private loggedChange(key: string, id: number): LogEntry {
+    const row = this.db
+      .prepare(
+        `SELECT at, author, player_id, category, label, undoes, undone, subjects, names, changes
+         FROM history WHERE id = ?`,
+      )
+      .get(id) as {
+      at: string;
+      author: string;
+      player_id: string | null;
+      category: LogEntry["category"];
+      label: string;
+      undoes: number | null;
+      undone: number;
+      subjects: string;
+      names: string;
+      changes: string;
+    };
+    const { at, author, player_id, category, label, undoes, undone, subjects, names } = row;
+    const entities = (JSON.parse(row.changes) as Change[]).map(describeEntity);
+    if (entities.length === 0) {
+      // A note changed nothing, but it still says who it is about.
+      const [kind = "", subject = ""] = subjects.trim().split(":");
+      const about = { kind: kind as Kind, id: subject, name: names, action: "update" as const };
+      entities.push({ ...about, fields: [] });
+    }
+    return {
+      ...{ key, source: "change", id, at, author, category, label, entities },
+      undone: undone === 1,
+      ...(player_id === null ? {} : { playerId: player_id }),
+      ...(undoes === null ? {} : { undoes }),
+    };
+  }
+
+  /** Something that happened without changing anything, for the log. It cannot be undone. */
+  note(author: Author, label: string, subject: { kind: Kind; id: string; name: string }): void {
+    const { kind, id, name } = subject;
+    const data = JSON.stringify({ name });
+    const { category, subjects, names } = indexOf([{ kind, id, before: data, after: data }]);
+    this.db
+      .prepare(
+        `INSERT INTO history (at, author, player_id, label, category, subjects, names, changes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, '[]')`,
+      )
+      .run(this.now(), author.name, author.playerId ?? null, label, category, subjects, names);
   }
 
   /** SQLite may have rolled back already, for example when the disk is full. */
@@ -214,7 +453,8 @@ export class Store {
   /** The latest changes without their content, light enough to send after every change. */
   historySummary(limit: number): Omit<HistoryEntry, "changes">[] {
     const rows = this.db
-      .prepare("SELECT id, at, author, label, undoes, undone FROM history ORDER BY id DESC LIMIT ?")
+      .prepare(`SELECT id, at, author, label, undoes, undone FROM history WHERE changes != '[]'
+         ORDER BY id DESC LIMIT ?`)
       .all(limit) as (Omit<HistoryEntry, "changes" | "undone"> & { undone: number })[];
     return rows.map((row) => ({ ...row, undone: row.undone === 1 }));
   }
@@ -238,7 +478,7 @@ export class Store {
   }
 
   transact<T>(
-    author: string,
+    author: string | Author,
     label: string,
     run: (tx: Transaction) => T,
   ): { result: T; changeId?: number } {
@@ -253,22 +493,22 @@ export class Store {
   }
 
   /** Reverts one change, or the latest one that is still in effect. */
-  undo(author: string, changeId?: number): { changeId: number; label: string } {
+  undo(author: string | Author, changeId?: number): { changeId: number; label: string } {
     const target =
       changeId === undefined
         ? this.history(1, "undoable")[0]
         : this.history(1, "all", changeId)[0];
-    if (!target || target.undone) {
+    if (!target || target.undone || target.changes.length === 0) {
       throw new TableError("nothing-to-undo", "There is no change to undo");
     }
-    const changes = target.changes.map(({ kind, id, before, after }) => {
+    const changes = target.changes.map(({ kind, id, before, after, trashed }) => {
       if (this.raw(kind, id) !== after) {
         throw new TableError(
           "conflict",
           `${kind} "${id}" changed after change ${target.id}; undo the later changes first`,
         );
       }
-      return { kind, id, before: after, after: before };
+      return { kind, id, before: after, after: before, ...(trashed ? { trashed } : {}) };
     });
     const id = this.commit(author, `undo: ${target.label}`, changes, target.id);
     return { changeId: id, label: target.label };
@@ -277,7 +517,7 @@ export class Store {
   history(limit: number, filter: "all" | "undoable" = "all", id?: number): HistoryEntry[] {
     const conditions = [
       ...(id === undefined ? [] : ["id = :id"]),
-      ...(filter === "undoable" ? ["undoes IS NULL", "undone = 0"] : []),
+      ...(filter === "undoable" ? ["undoes IS NULL", "undone = 0", "changes != '[]'"] : []),
     ];
     const rows = this.db
       .prepare(
@@ -302,7 +542,7 @@ export class Store {
   }
 
   addRoll(data: unknown): StoredRoll {
-    const at = new Date().toISOString();
+    const at = this.now();
     const { lastInsertRowid } = this.db
       .prepare("INSERT INTO rolls (at, data) VALUES (?, ?)")
       .run(at, JSON.stringify(data));
@@ -365,27 +605,53 @@ export class Store {
   }
 
   private commit(
-    author: string,
+    author: string | Author,
     label: string,
-    changes: Change[],
+    asked: Change[],
     undoes: number | null,
   ): number {
-    const at = new Date().toISOString();
+    const inTrash = this.db.prepare(
+      "SELECT data FROM entities WHERE kind = ? AND id = ? AND deleted_at IS NOT NULL",
+    );
+    const changes = asked.map((change) => {
+      if (change.before !== null) return change;
+      const { data } = (inTrash.get(change.kind, change.id) ?? {}) as { data?: string };
+      return data === undefined || data === change.after ? change : { ...change, trashed: data };
+    });
+    const at = this.now();
+    const { name, playerId }: Author = typeof author === "string" ? { name: author } : author;
+    const { category, subjects, names } = indexOf(changes);
     const save = this.db.prepare(
       `INSERT INTO entities (kind, id, data) VALUES (?, ?, ?)
        ON CONFLICT (kind, id) DO UPDATE SET data = excluded.data, deleted_at = NULL`,
     );
-    const remove = this.db.prepare("UPDATE entities SET deleted_at = ? WHERE kind = ? AND id = ?");
+    const remove = this.db.prepare(
+      "UPDATE entities SET deleted_at = ?, data = coalesce(?, data) WHERE kind = ? AND id = ?",
+    );
     this.db.exec("BEGIN IMMEDIATE");
     let changeId: number;
     try {
-      for (const { kind, id, after } of changes) {
-        if (after === null) remove.run(at, kind, id);
+      for (const { kind, id, after, trashed } of changes) {
+        if (after === null) remove.run(at, trashed ?? null, kind, id);
         else save.run(kind, id, after);
       }
       const { lastInsertRowid } = this.db
-        .prepare("INSERT INTO history (at, author, label, undoes, changes) VALUES (?, ?, ?, ?, ?)")
-        .run(at, author, label, undoes, JSON.stringify(changes));
+        .prepare(
+          `INSERT INTO history
+             (at, author, player_id, label, undoes, category, subjects, names, changes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          at,
+          name,
+          playerId ?? null,
+          label,
+          undoes,
+          category,
+          subjects,
+          names,
+          JSON.stringify(changes),
+        );
       changeId = Number(lastInsertRowid);
       this.db.prepare("UPDATE history SET effective = id WHERE id = ?").run(changeId);
       if (undoes !== null) this.markUndone(undoes, changeId);

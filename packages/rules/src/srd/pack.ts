@@ -65,7 +65,7 @@ export function createSrdPack({ names, gear, magicItems, spells, texts }: SrdLan
     };
   const progressionOf = (classId: string) =>
     (PROGRESSION as Record<string, { id: string; values: string[] }[]>)[classId]?.map(
-      ({ id, values }) => ({ name: explained("progression")({ id }).name, values }),
+      ({ id, values }) => ({ id, name: explained("progression")({ id }).name, values }),
     ) ?? [];
 
   const described = ({ item, text, naming }: MagicItem) => {

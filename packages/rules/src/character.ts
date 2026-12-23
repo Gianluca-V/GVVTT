@@ -5,6 +5,7 @@ import {
   FeatureSchema,
   IdSchema,
   ImageFileSchema,
+  lookShape,
   WeaponTrainingSchema,
 } from "./content";
 import { AbilitySchema, ConditionSchema, SizeSchema, SkillSchema } from "./types";
@@ -46,6 +47,8 @@ export const vitalsShape = {
   damageTaken: counter,
   temporaryHp: counter,
   conditions: z.array(ConditionSchema).default([]),
+  /** States that are not in the manual, such as "Marked". They have no automatic effect. */
+  statuses: z.array(z.string().min(1).max(60)).max(20).optional(),
   exhaustion: z.int().min(0).max(6).default(0),
   activeEffects: z.array(ActiveEffectSchema).default([]),
 };
@@ -76,7 +79,10 @@ export const CharacterSchema = z
     flaws: longText,
     backstory: longText,
     notes: longText,
+    /** Not even the owner of the character sees these. */
+    gmNotes: z.string().max(50_000).optional(),
     portrait: ImageFileSchema.optional(),
+    ...lookShape,
 
     /** Final scores, already including the background and level increases. */
     abilities: AbilityScoresSchema.prefault({}),

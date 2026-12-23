@@ -1,9 +1,12 @@
 export * from "./commands";
+export * from "./cues";
 export * from "./entities";
 export * from "./errors";
 export * from "./live";
+export * from "./log";
 export * from "./store";
 export * from "./table";
 export * from "./view";
 export type { SceneVision } from "./vision";
+export { PACE } from "./walks";
 export * from "./web";

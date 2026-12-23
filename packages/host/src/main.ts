@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listenMcp } from "@gvvtt/mcp";
-import { startLiveServer, Store, Table } from "@gvvtt/server";
+import { PACE, startLiveServer, Store, Table } from "@gvvtt/server";
 
 function portFrom(name: string, fallback: number): number {
   const port = Number(process.env[name] ?? fallback);
@@ -17,7 +17,7 @@ const ports = { live: portFrom("GVVTT_PORT", 4000), mcp: portFrom("GVVTT_MCP_POR
 const folder = resolve(process.env.GVVTT_DATA ?? "data");
 mkdirSync(folder, { recursive: true });
 const store = new Store(join(folder, "campaign.sqlite"));
-const table = new Table(store);
+const table = new Table(store, { pace: PACE });
 
 // `npm start` builds the page first.
 const page = fileURLToPath(new URL("../../client/dist", import.meta.url));
@@ -43,6 +43,7 @@ async function stop(): Promise<void> {
   // A second Ctrl+C does not wait. Every change is already saved.
   if (stopping) process.exit(1);
   stopping = true;
+  table.walks.finish();
   try {
     await Promise.all([live.close(), mcp.close()]);
   } finally {

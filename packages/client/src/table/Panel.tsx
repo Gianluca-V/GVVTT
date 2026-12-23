@@ -2,13 +2,17 @@ import {
   BookOpen,
   Dices,
   Hammer,
+  History,
+  LibraryBig,
   PanelRightClose,
   PanelRightOpen,
   ScrollText,
 } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { t } from "../i18n";
+import { CatalogPanel } from "../catalog/CatalogPanel";
 import { JournalPanel } from "../prep/JournalPanel";
+import { LogPanel } from "../prep/LogPanel";
 import { PreparePanel } from "../prep/PreparePanel";
 import { NextRoll } from "../rolls/NextRoll";
 import { RollPanel } from "../rolls/RollPanel";
@@ -17,12 +21,22 @@ import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
 import { type Tab, useTable } from "./session";
 
-const ICONS = { sheet: ScrollText, rolls: Dices, journal: BookOpen, prepare: Hammer };
+const ICONS = {
+  sheet: ScrollText,
+  rolls: Dices,
+  journal: BookOpen,
+  catalog: LibraryBig,
+  prepare: Hammer,
+  log: History,
+};
 
 /** The panel on the side. Folded, only its tabs remain and the map takes the room. */
 export function Panel() {
   const { tab, setTab, panelOpen, setPanelOpen, isGm, actor } = useTable();
-  const tabs: Tab[] = ["sheet", "rolls", "journal", ...(isGm ? (["prepare"] as const) : [])];
+  const tabs: Tab[] = [
+    ...(["sheet", "rolls", "journal", "catalog"] as const),
+    ...(isGm ? (["prepare", "log"] as const) : []),
+  ];
 
   const moveFocus = (event: KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
@@ -36,7 +50,7 @@ export function Panel() {
   return (
     <aside className={panelOpen ? "panel plate" : "panel panel-folded plate"}>
       <div className="panel-head">
-        <div className="tabs" role="tablist" aria-label={t.tabs.label} onKeyDown={moveFocus}>
+        <div className={isGm ? "tabs tabs-many" : "tabs"} role="tablist" aria-label={t.tabs.label} onKeyDown={moveFocus}>
           {tabs.map((id) => {
             const Icon = ICONS[id];
             return (
@@ -48,6 +62,7 @@ export function Panel() {
                 aria-selected={tab === id}
                 aria-controls="panel-content"
                 tabIndex={tab === id ? 0 : -1}
+                title={t.tabs[id]}
                 onClick={() => setTab(id)}
               >
                 <Icon aria-hidden />
@@ -79,6 +94,8 @@ export function Panel() {
           {tab === "sheet" ? <SheetPanel /> : null}
           {tab === "rolls" ? <RollPanel /> : null}
           {tab === "journal" ? <JournalPanel /> : null}
+          {tab === "catalog" ? <CatalogPanel /> : null}
+          {tab === "log" && isGm ? <LogPanel /> : null}
           {tab === "prepare" ? <PreparePanel /> : null}
         </Guard>
       </div>

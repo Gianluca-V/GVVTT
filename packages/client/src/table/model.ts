@@ -3,11 +3,15 @@ import type {
   CharacterSheet,
   Condition,
   Content,
+  Figure,
+  Item,
+  LightRadius,
   NpcSheet,
+  Sides,
   Size,
 } from "@gvvtt/rules";
-import { createContent, createSrdPack, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
-import type { ActorRef, EntityOf, RollResult, Scene, SceneVision } from "@gvvtt/server";
+import { brighterOf, createContent, createSrdPack, publicItem, sidesOf, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
+import type { ActorRef, EntityOf, RollResult, Scene, SceneVision, TokenDetails } from "@gvvtt/server";
 
 export type Entries = ReadonlyMap<string, unknown>;
 export type Position = { x: number; y: number; elevation: number };
@@ -38,14 +42,38 @@ export interface SeenToken {
   color: string;
   hidden: boolean;
   /** Missing when it gives off no light. */
-  light?: EntityOf<"token">["light"];
+  light?: LightRadius;
+  /** What it lights around it, counting what its character has equipped. */
+  glow?: LightRadius;
   /** Missing when it is only a marker, or when a player may not know who it is. */
   actor?: ActorRef;
   conditions: Condition[];
+  /** States that are not in the manual. */
+  statuses?: string[];
+  /** The drawing of a token without an image. */
+  emblem?: string;
+  /** The model that it is drawn with instead, the same in 2D and in 3D. */
+  model?: string;
+  /** The model that somebody uploaded for it. It goes before the other. */
+  figure?: Figure;
+  /** The squares of a floor, when it is not a square of its size. */
+  area?: Sides;
+  /** Degrees that the model is turned clockwise. */
+  rotation?: number;
+  /** Part of the place, like a wall: nobody moves it by accident. */
+  fixed?: boolean;
+  /** What a player knows of it. The GM has the whole token instead. */
+  details?: TokenDetails;
+  description?: string;
+  gmNotes?: string;
+  shows?: EntityOf<"token">["shows"];
   health?: Health;
   /** Only for the GM and the owner. */
   hp?: { current: number; max: number };
 }
+
+/** What is only fire, rain or light has no shape of its own. */
+export { isFigure, isParticles, walks } from "@gvvtt/rules";
 
 export interface SeenCombat {
   id: string;
@@ -53,6 +81,8 @@ export interface SeenCombat {
   entries: { tokenId: string; total: number }[];
   /** `null` when somebody hidden is acting. */
   currentTokenId: string | null;
+  /** Only for the GM: those that used a legendary action in this turn. */
+  acted?: string[];
 }
 
 export interface SeenRoll {
@@ -113,8 +143,10 @@ export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
     .map(({ characterId, ...token }) => {
       const actor =
         token.actor ?? (characterId ? { kind: "character" as const, id: characterId } : undefined);
+      const glow = token.glow ?? token.light;
       const base = {
         ...token,
+        ...(glow ? { glow } : {}),
         hidden: token.hidden ?? false,
         conditions: token.conditions ?? [],
         ...(actor ? { actor } : {}),
@@ -124,7 +156,10 @@ export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
       if (!isUsable(sheet)) return base;
       const [current, max] = [sheet.currentHp, sheet.maxHp.total];
       const health = current <= 0 ? "down" : current * 2 <= max ? "bloodied" : "healthy";
-      return { ...base, conditions: sheet.conditions, health, hp: { current, max } };
+      const own = actor && (entries.get(`${actor.kind}:${actor.id}`) as Partial<Character>);
+      const statuses = own?.statuses ?? token.statuses ?? [];
+      const brightest = brighterOf(glow, sheet.light);
+      return { ...base, ...(brightest ? { glow: brightest } : {}), statuses, conditions: sheet.conditions, health, hp: { current, max } };
     });
 }
 
@@ -146,21 +181,22 @@ const CUSTOM_KINDS = ["species", "class", "subclass", "background", "feat", "ite
  * The manual plus the custom content that this person can see. Reading the manual is slow, so the
  * result is kept until the custom content changes.
  */
-export function createContentReader(): (entries: Entries) => Content {
-  let last: { custom: unknown[]; content: Content } | undefined;
-  return (entries) => {
+export function createContentReader(): (entries: Entries, isGm: boolean) => Content {
+  let last: { custom: unknown[]; isGm: boolean; content: Content } | undefined;
+  return (entries, isGm) => {
     const custom = CUSTOM_KINDS.flatMap((kind) => listOf<unknown>(entries, kind));
     const same =
-      last?.custom.length === custom.length &&
+      last?.isGm === isGm &&
+      last.custom.length === custom.length &&
       last.custom.every((entity, index) => entity === custom[index]);
-    if (!last || !same) last = { custom, content: readContent(entries) };
+    if (!last || !same) last = { custom, isGm, content: readContent(entries, isGm) };
     return last.content;
   };
 }
 
-function readContent(entries: Entries): Content {
+function readContent(entries: Entries, isGm: boolean): Content {
   try {
-    return createContent(SRD, {
+    const content = createContent(SRD, {
       species: listOf(entries, "species"),
       classes: listOf(entries, "class"),
       subclasses: listOf(entries, "subclass"),
@@ -169,15 +205,28 @@ function readContent(entries: Entries): Content {
       items: listOf(entries, "item"),
       spells: listOf(entries, "spell"),
     });
+    return isGm ? content : withoutRarities(content);
   } catch (error) {
     // Custom content from another version must not leave the table without a page.
     console.error("The custom content cannot be read", error);
-    return createContent(SRD);
+    const content = createContent(SRD);
+    return isGm ? content : withoutRarities(content);
   }
+}
+
+/** The page of a player must not even have at hand how rare the items of the manual are. */
+function withoutRarities(content: Content): Content {
+  return {
+    ...content,
+    items: new Map([...content.items].map(([id, item]) => [id, publicItem(item) as Item])),
+  };
 }
 
 interface Occupied {
   size: Size;
+  model?: string | undefined;
+  area?: Sides | undefined;
+  fixed?: boolean | undefined;
   position: { x: number; y: number };
 }
 
@@ -196,13 +245,15 @@ export function freeSquare(
   };
   const isFree = (x: number, y: number) =>
     tokens.every((token) => {
-      const other = squaresOf(token.size);
+      // Everything is over some floor.
+      if (token.fixed) return true;
+      const other = sidesOf(token);
       const { position } = token;
       return (
         x + side <= position.x ||
-        position.x + other <= x ||
+        position.x + other.columns <= x ||
         y + side <= position.y ||
-        position.y + other <= y
+        position.y + other.rows <= y
       );
     });
   for (let ring = 0; ring <= Math.max(maxX, maxY); ring++) {

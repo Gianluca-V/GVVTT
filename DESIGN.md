@@ -153,7 +153,31 @@ A thick ring in the color of the side over an obsidian edge, and the name on a d
 **The Two-Tone Rule.** A mark over the map pairs hueso with obsidiana, because the image below can be any color. The grid does it too: a bone line at 18% beside an obsidian one.
 
 ### Fog
-A warm near-black. Covered squares are opaque for players and at 50% for the GM; remembered ones are dimmed at 62% and poor light at 28%. The soft edge is a shadow of the cover, so it only falls outwards: it must never be replaced with a blur, which would uncover the squares at the edge. In 3D the edge is hard.
+A warm near-black. Covered squares are opaque for players and at 50% for the GM; remembered ones are dimmed at 62% and poor light at 28%. The soft edge is a shadow of the cover, so it only falls outwards: it must never be replaced with a blur, which would uncover the squares at the edge. In 3D the edge is hard. A wall that stands between two squares shows up to its far side, and the edge starts behind it.
+
+### Props
+A model is geometry made in code, never a downloaded file, and the 2D map draws the same one from above: both views always agree. Wood, stone, cloth and metal come from one palette in `packages/client/src/models`, and only what burns or is magic glows. Colors stay a little dull, so tokens are the brightest thing on the table. Floors, rugs, walls and doors are part of the place: a drag moves the map, not them.
+
+The color of the token is the color of what its model shows the most: cloth where there is some, then wood, stone, water or fire. Dyeing keeps the light and dark of each board, so a blue table is still made of boards, and the usual color looks exactly as it was painted. Iron, bones and smoke keep theirs.
+
+A floor is one rectangle, drawn from corner to corner with its size in the middle. It never shows a seam between its tiles, and turning it turns its boards, not its shape. A smaller floor goes over a bigger one.
+
+### Creatures and people
+A creature is a model in code too. In 3D it stands on the map; in 2D it is a round token with the picture of that model, because the ring, the health and the states live there. An uploaded image wins in 2D and an uploaded GLB in 3D.
+
+The 2D and the 3D map share one drawing (`map/Stage.ts`), which stays alive for as long as the page is open: a view only takes its canvas on and off the page. Every shader is prepared ahead, without stopping the page, from the samples of `Stage.prepare` and `Effects.samples`. A new material needs a sample there too, or the table stops the first time that it is seen. Shadows are drawn again only for the lights that reach what changed.
+
+### Effects
+Effects are data: layers of particles and shapes in `packages/client/src/effects`, played the same on both maps. The color says the kind of magic or damage and the shape says what it does. One lasts under four seconds, leaves nothing behind and never hides the result of the dice: it starts when they have landed. Particles placed as props go on for as long as they are there; only the GM sees the handle that moves them. With reduced motion each one is a still picture that shows for a moment, and placed particles do not move.
+
+### States and emblems
+A state is a llama icon on a small obsidian disc at the corner of the token, four at most. An entry without an image has a gold line emblem in an iron box, never an invented picture.
+
+### Rarity
+The name of an item takes the color of its rarity, from ceniza to a bright red. For players it is only a color: no label, tooltip or accessible text may name the rarity.
+
+### Secrets of the GM
+A dashed gold box, the same language as hidden tokens and secret rolls.
 
 ### Rolls
 The total lands white-hot and cools down to bone in 900ms. A critical has a brasa edge, sparks and the word; a miss, a dashed iron edge and the word; a secret roll, a dotted gold outline and the word.
@@ -165,7 +189,7 @@ A label over a value. If it can be rolled, pressing it rolls and it has a dotted
 Llama with a dashed edge and an explanation. Never sangre, which means damage.
 
 ### Motion
-One decelerating curve: 140ms for color, 200ms for arrows, 220ms for a token that moves. With reduced motion all of it stops and the embers are not drawn.
+One decelerating curve: 140ms for color, 200ms for arrows. Whoever walks goes at a steady pace, about 100ms for each square, and the fog and the light follow them without a jump; while they are dragged they stay in their place and a ghost shows where they will go. Things follow the pointer instead. With reduced motion all of it stops and the embers are not drawn.
 
 ## Do's and Don'ts
 

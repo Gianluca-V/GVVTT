@@ -1,9 +1,10 @@
 import {
   createLineOfSight,
-  createSight,
+  createWatch,
   type Lamp,
   type LineOfSight,
   type Viewer,
+  type Watched,
 } from "@gvvtt/rules";
 import type { Scene, Token } from "./entities";
 import type { Table } from "./table";
@@ -15,6 +16,15 @@ export interface SceneVision {
   explored: string[];
   /** "1" marks a square seen in dim light and "2" one seen clearly, both right now. */
   sight: string[];
+  /** Squares that a shadow crosses, by their place in the scene, and which parts are in sight. */
+  edges: Watched["edges"];
+  /** The light of the scene, which anybody there can tell. */
+  light: Scene["light"];
+  /**
+   * Where lamps shine brighter than the scene: "1" for dim light and "2" for bright. Players only
+   * get the squares in their sight.
+   */
+  lit?: string[];
 }
 
 export const seesAlone = ({ fog, autoVision }: Scene): boolean => fog && autoVision;
@@ -22,31 +32,41 @@ export const seesAlone = ({ fog, autoVision }: Scene): boolean => fog && autoVis
 /** Works out what each player sees. The same walls and squares are computed only once. */
 export class Watch {
   private readonly lines = new Map<string, { walls: Scene["walls"]; grid: string; see: LineOfSight }>();
-  private readonly cache = new Map<string, string[]>();
-  private revision = -1;
+  private readonly cache = new Map<string, Watched>();
+  private revision = "";
 
   constructor(private readonly table: Table) {}
 
   /** What a player sees with their own tokens, or the whole party when no player is given. */
   sight(scene: Scene, playerId?: string): string[] {
-    const { store } = this.table;
-    if (this.revision !== store.revision) {
+    return this.look(scene, playerId).sight;
+  }
+
+  private look(scene: Scene, playerId?: string): Watched {
+    const { store, walks } = this.table;
+    const revision = `${store.revision} ${walks.revision}`;
+    if (this.revision !== revision) {
       this.cache.clear();
-      this.revision = store.revision;
+      this.revision = revision;
     }
     const key = `${scene.id}:${playerId ?? ""}`;
     const known = this.cache.get(key);
     if (known) return known;
     const watchers =
       playerId === undefined ? store.list("player").map(({ id }) => id) : [playerId];
-    const tokens = store.list("token").filter(({ sceneId }) => sceneId === scene.id);
+    const tokens = store
+      .list("token")
+      .filter(({ sceneId }) => sceneId === scene.id)
+      .map((token) => walks.placed(token));
     const viewers = tokens
       .filter(({ id }) => watchers.some((watcher) => this.table.ownsToken(watcher, id)))
       .map((token) => this.viewer(token));
-    const lamps = tokens.flatMap(({ position, size, light }): Lamp[] =>
-      light ? [{ position, size, ...light }] : [],
-    );
-    const seen = createSight({ ...scene, lamps }, this.lineOfSight(scene))(viewers);
+    const lamps = tokens.flatMap((token): Lamp[] => {
+      const light = this.table.lightOf(token);
+      const { position, size } = token;
+      return light ? [{ position, size, bright: light.bright, dim: light.dim }] : [];
+    });
+    const seen = createWatch({ ...scene, lamps }, this.lineOfSight(scene))(viewers);
     this.cache.set(key, seen);
     return seen;
   }
@@ -55,13 +75,37 @@ export class Watch {
     return (this.sight(scene, playerId)[square.y]?.[square.x] ?? "0") !== "0";
   }
 
+  /** Whether a player sees that square or the party has been there. */
+  isKnown(scene: Scene, playerId: string, { x, y }: { x: number; y: number }): boolean {
+    return (
+      scene.revealed[y]?.[x] === "1" ||
+      this.table.store.explored(scene.id)[y]?.[x] === "1" ||
+      this.isInSight(scene, playerId, { x, y })
+    );
+  }
+
   vision(scene: Scene, playerId?: string): SceneVision {
     const { revealed } = scene;
     const explored = this.table.store.explored(scene.id);
+    const { sight, edges, lit } = this.look(scene, playerId);
+    const known =
+      playerId === undefined || !lit
+        ? lit
+        : lit.map((row, y) =>
+            row.replace(/[12]/g, (level, x) => {
+              const seen = sight[y]?.[x] ?? "0";
+              return seen < level ? seen : level;
+            }),
+          );
+    // Even an answer full of nothing would tell that there is a lamp out of sight.
+    const isLit = known?.some((row) => /[12]/.test(row));
     return {
       id: scene.id,
       explored: merge(scene, (x, y) => revealed[y]?.[x] === "1" || explored[y]?.[x] === "1"),
-      sight: this.sight(scene, playerId),
+      sight,
+      edges,
+      light: scene.light,
+      ...(isLit ? { lit: known } : {}),
     };
   }
 

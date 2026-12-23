@@ -24,6 +24,30 @@ const SQUARES: Record<Size, number> = {
   gargantuan: 4,
 };
 
+/** A rectangle of squares. */
+export interface Sides {
+  columns: number;
+  rows: number;
+}
+
+/** Floors take any rectangle; everything else, a square by its size. */
+export const isFloor = (model: string | undefined): boolean => model?.startsWith("floor-") ?? false;
+
+/** The squares that a token takes. */
+export function sidesOf({
+  size,
+  model,
+  area,
+}: {
+  size: Size;
+  model?: string | undefined;
+  area?: Sides | undefined;
+}): Sides {
+  if (area && isFloor(model)) return area;
+  const side = squaresOf(size);
+  return { columns: side, rows: side };
+}
+
 /** How many squares a creature occupies per side. It is assumed to be equally tall. */
 export function squaresOf(size: Size): number {
   return SQUARES[size];

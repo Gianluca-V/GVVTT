@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { t } from "../i18n";
+import { useRemoval } from "../table/removal";
 import { type Editing, useTable } from "../table/session";
 import { Button } from "../ui/controls";
 import { Dialog } from "../ui/Dialog";
@@ -29,20 +30,38 @@ export function EntityForm({
   narrow?: boolean;
   onCreated?(id: string): void;
 }) {
-  const { run, edit, isGm, failure } = useTable();
+  const { run, edit, isGm, failure, editing } = useTable();
+  const { remove } = useRemoval();
+  const template = id ? undefined : (editing?.template as Record<string, unknown> | undefined);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const close = () => edit(undefined);
-  const leave = () => (changes() ? setLeaving(true) : close());
+  const touched = (change = changes()) => change && !change.untouched;
+  const leave = () => (touched() ? setLeaving(true) : close());
 
   const save = async () => {
     const change = changes();
-    if (id && !change) return close();
+    if (id && !touched(change)) return close();
     setSaving(true);
     const { patch = {}, unset = [] } = change ?? {};
+    const data: Record<string, unknown> = { ...template, ...patch };
+    for (const field of unset) delete data[field];
+    // An entry of the manual keeps its id, which the trash may still hold from another time.
+    const replaceDeleted = isGm && template?.id !== undefined;
     const result = id
-      ? await run({ type: "entity.update", kind, id, patch, ...(unset.length ? { unset } : {}) })
-      : await run<{ id: string }>({ type: "entity.create", kind, data: patch });
+      ? await run({
+          type: "entity.update",
+          kind,
+          id,
+          patch,
+          ...(unset.length ? { unset } : {}),
+        })
+      : await run<{ id: string }>({
+          type: "entity.create",
+          kind,
+          data,
+          ...(replaceDeleted ? { replaceDeleted } : {}),
+        });
     setSaving(false);
     if (!result) return;
     close();
@@ -79,8 +98,7 @@ export function EntityForm({
                 kind="gm"
                 className="form-delete"
                 onClick={async () => {
-                  // Everything deleted stays in the trash, so there is nothing to confirm.
-                  if (await run({ type: "entity.delete", kind, id })) close();
+                  if (await remove(kind, id)) close();
                 }}
               >
                 {t.delete}

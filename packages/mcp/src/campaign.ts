@@ -1,5 +1,15 @@
-import { matchesSearch } from "@gvvtt/rules";
+import { isFloor, matchesSearch, squaresOf, tokenOfProp } from "@gvvtt/rules";
 import { npcFromMonster, SPANISH_BESTIARY } from "@gvvtt/rules/bestiary";
+import {
+  CREATURE_VARIANTS,
+  ORIGINAL_CREATURES,
+  PREFABS,
+  SHELVES,
+  PROPS,
+  prefabArea,
+  prefabAt,
+  variantOfCreature,
+} from "@gvvtt/rules/workshop";
 import {
   type Actor,
   type Command,
@@ -22,8 +32,15 @@ Create related content in one create_entities call, in dependency order: a scene
 before the token that places the NPC in the scene. Hidden tokens, "gmNotes" and journal entries
 with visibility "gm" are never shown to players. A scene with "fog" and "autoVision" shows each
 player only what their own tokens see: give it "walls", doors included, and use tokens with "light"
-for torches and braziers. Text for players should be in the language of the
-campaign.`;
+for torches and braziers. The "fogStyle" of a scene sets the color of its clouds. Players read the
+"description" of a token, item, spell or feat, never its "gmNotes"; "shows" of a token, or of the
+campaign for all of them, lists what else they learn, such as "armor-class". The "rarity" of an
+item only gives players the color of its name. An NPC with "legendary" acts between turns.
+To furnish a scene, use search_props: add_prefab builds a whole place, such as a tavern, with its
+walls and doors, and add_props puts single things, people and particles, all with a model in 2D
+and 3D. The "model" of a character, an NPC or a token is how it looks: the id of a prop, or of a
+creature of search_monsters after "creature-".
+Text for players should be in the language of the campaign.`;
 
 const Kind = z
   .enum(EDITABLE_KINDS)
@@ -44,6 +61,9 @@ const BUILT_IN = {
   background: "backgrounds",
   feat: "feats",
 } as const satisfies Partial<Record<EditableKind, string>>;
+
+/** Those of the manual and our own. */
+const CREATURES = [...SPANISH_BESTIARY, ...ORIGINAL_CREATURES];
 
 const isBuiltIn = (kind: EditableKind): kind is keyof typeof BUILT_IN => kind in BUILT_IN;
 
@@ -184,7 +204,8 @@ export function createCampaignMcpServer(table: Table): McpServer {
     "search_monsters",
     {
       description:
-        "Finds creatures of the SRD by words of their Spanish name, English id or type, such as " +
+        "Finds creatures of the SRD, and some original ones, by words of their Spanish name, " +
+        "English id or type, such as " +
         '"dragon rojo", "goblin" or "bestia". add_monsters puts them in the campaign.',
       inputSchema: z.object({
         query: z.string().default(""),
@@ -195,7 +216,7 @@ export function createCampaignMcpServer(table: Table): McpServer {
     },
     async ({ query, minChallenge, maxChallenge }) =>
       reply(() =>
-        SPANISH_BESTIARY.filter(
+        CREATURES.filter(
           ({ id, name, creatureType, challengeRating }) =>
             challengeRating >= minChallenge &&
             challengeRating <= maxChallenge &&
@@ -213,7 +234,7 @@ export function createCampaignMcpServer(table: Table): McpServer {
     "add_monsters",
     {
       description:
-        "Creates an NPC from each creature of the SRD, with its whole stat block, as one change. " +
+        "Creates an NPC from each creature of search_monsters, with its whole stat block, as one change. " +
         "Repeat a monster to have several, each with its own hit points. Returns the ids of the " +
         "new NPCs, which tokens and update_entity use.",
       inputSchema: z.object({
@@ -222,6 +243,10 @@ export function createCampaignMcpServer(table: Table): McpServer {
             z.object({
               monsterId: Id,
               name: z.string().min(1).max(120).optional().describe("Replaces the manual's name"),
+              variants: z
+                .array(z.enum(CREATURE_VARIANTS.map(({ id }) => id) as [string, ...string[]]))
+                .default([])
+                .describe("Templates to apply on top, which can be combined"),
             }),
           )
           .min(1)
@@ -231,12 +256,158 @@ export function createCampaignMcpServer(table: Table): McpServer {
     },
     async ({ monsters }) =>
       reply(() => {
-        const entities = monsters.map(({ monsterId, name }) => {
-          const monster = SPANISH_BESTIARY.find(({ id }) => id === monsterId);
+        const entities = monsters.map(({ monsterId, name, variants }) => {
+          const monster = CREATURES.find(({ id }) => id === monsterId);
           if (!monster) throw new TableError("not-found", `There is no monster "${monsterId}"`);
-          return { kind: "npc" as const, data: npcFromMonster(monster, name) };
+          const npc = variants.length
+            ? variantOfCreature(monster, variants)
+            : npcFromMonster(monster);
+          return { kind: "npc" as const, data: { ...npc, ...(name ? { name } : {}) } };
         });
         return table.execute(AGENT, { type: "entity.create-many", entities });
+      }),
+  );
+
+  server.registerTool(
+    "search_props",
+    {
+      description:
+        "Finds furniture, lights, plants, traps, floors, walls, doors, figures of people and " +
+        "moving particles with a 2D and 3D model, and prefabs, which are whole places such as a " +
+        "tavern, by words of their Spanish name, id or category. Without a query, lists the " +
+        "categories and every prefab. A size of large takes 2 by 2 squares, huge 3 by 3 and " +
+        "gargantuan 4 by 4. The ids that begin with fx- are particles, such as a flare or a " +
+        "portal, and those with fx-sky- are weather that covers the whole scene from any square.",
+      inputSchema: z.object({ query: z.string().default("") }),
+      annotations: readOnly,
+    },
+    async ({ query }) =>
+      reply(() => {
+        const prefabs = PREFABS.filter(({ id, name, description }) =>
+          matchesSearch(`${id} ${name} ${description}`, query),
+        ).map(({ id, name, description, columns, rows }) => ({
+          prefabId: id,
+          ...{ name, description, columns, rows },
+        }));
+        if (!query.trim()) {
+          const categories = SHELVES.map(({ id, name, props }) => ({
+            ...{ id, name },
+            props: props.length,
+          }));
+          return { categories, prefabs };
+        }
+        const props = SHELVES.flatMap((category) =>
+          category.props
+            .filter(({ id, name }) =>
+              matchesSearch(`${id} ${name} ${category.id} ${category.name}`, query),
+            )
+            .map(({ id, name, size, fixed, light, hidden }) => ({
+              propId: id,
+              ...{ name, size, fixed, light, hidden },
+            })),
+        );
+        return { props, prefabs };
+      }),
+  );
+
+  const Square = z.int().min(0);
+  const Side = z.int().min(1).max(200);
+  const sceneOf = (id: string) => {
+    const scene = table.view(AGENT).get(`scene:${id}`) as { columns: number; rows: number } | undefined;
+    if (!scene) throw new TableError("not-found", `There is no scene "${id}"`);
+    return scene;
+  };
+
+  server.registerTool(
+    "add_props",
+    {
+      description:
+        "Puts props of search_props on a scene as one change. Each one becomes a token of its own " +
+        "that update_entity can change. x and y are the top left square, from 0. At rotation 0 " +
+        "the front looks south, and walls, doors and shelves have their back against the north " +
+        "side of their squares; 90 is against the east, 180 the south and 270 the west. Small " +
+        "things on the squares of a table stand on top of it. A floor covers any " +
+        "rectangle: give it columns and rows, and use one for each room instead of many small " +
+        "ones. The drawing of a wall does not block sight: add it to the \"walls\" of the scene too.",
+      inputSchema: z.object({
+        sceneId: Id,
+        props: z
+          .array(
+            z.object({
+              propId: Id,
+              x: Square,
+              y: Square,
+              rotation: z.int().min(0).max(359).default(0),
+              columns: Side.optional().describe("Only for floors: squares to the east. Goes with rows"),
+              rows: Side.optional().describe("Only for floors: squares to the south"),
+              name: z.string().min(1).max(120).optional(),
+              hidden: z.boolean().optional().describe("If missing, only traps are hidden"),
+            }),
+          )
+          .min(1)
+          .max(200),
+      }),
+      annotations: reversible,
+    },
+    async ({ sceneId, props }) =>
+      reply(() => {
+        const entities = props.map(({ propId, x, y, rotation, columns, rows, name, hidden }) => {
+          const prop = PROPS.find(({ id }) => id === propId);
+          if (!prop) throw new TableError("not-found", `There is no prop "${propId}"`);
+          const isSized = columns !== undefined || rows !== undefined;
+          if (isSized && !isFloor(propId)) {
+            throw new TableError("invalid", `Only floors have columns and rows, and "${propId}" is not one`);
+          }
+          const usual = squaresOf(prop.size);
+          const area = { columns: columns ?? usual, rows: rows ?? usual };
+          const data = {
+            sceneId,
+            ...tokenOfProp(prop),
+            ...(isSized ? { area } : {}),
+            position: { x, y, elevation: 0 },
+            ...(rotation ? { rotation } : {}),
+            ...(name ? { name } : {}),
+            ...(hidden === undefined ? {} : { hidden }),
+          };
+          return { kind: "token" as const, data };
+        });
+        return table.execute(AGENT, { type: "entity.create-many", entities });
+      }),
+  );
+
+  server.registerTool(
+    "add_prefab",
+    {
+      description:
+        "Builds a prefab of search_props on a scene as one change: its floor, its furniture and " +
+        "its lights, each a token of its own, and the walls and doors that block sight. x and y " +
+        "are its top left square. Returns the ids of the new tokens.",
+      inputSchema: z.object({
+        sceneId: Id,
+        prefabId: Id,
+        x: Square.default(0),
+        y: Square.default(0),
+        turns: z.int().min(0).max(3).default(0).describe("Quarter turns clockwise"),
+        floors: z.boolean().default(true).describe("Without them, it stands on the map image"),
+      }),
+      annotations: reversible,
+    },
+    async ({ sceneId, prefabId, x, y, turns, floors }) =>
+      reply(() => {
+        const prefab = PREFABS.find(({ id }) => id === prefabId);
+        if (!prefab) throw new TableError("not-found", `There is no prefab "${prefabId}"`);
+        const scene = sceneOf(sceneId);
+        const { columns, rows } = prefabArea(prefab, { turns });
+        if (x + columns > scene.columns || y + rows > scene.rows) {
+          const text = `It takes ${columns} by ${rows} squares and the scene has ${scene.columns} by ${scene.rows}`;
+          throw new TableError("invalid", text);
+        }
+        const { tokens, walls } = prefabAt(prefab, sceneId, { x, y }, { turns, floors });
+        return table.execute(AGENT, {
+          type: "entity.create-many",
+          entities: tokens.map((data) => ({ kind: "token" as const, data })),
+          ...(walls.length ? { walls: { sceneId, walls } } : {}),
+        });
       }),
   );
 
@@ -262,10 +433,21 @@ export function createCampaignMcpServer(table: Table): McpServer {
     "delete_entity",
     {
       description: "Moves an entity to the trash, from where restore_entity can bring it back.",
-      inputSchema: z.object({ kind: Kind, id: Id }),
+      inputSchema: z.object({
+        kind: Kind,
+        id: Id,
+        related: z
+          .boolean()
+          .optional()
+          .describe(
+            "With a token, also delete its NPC when no other token uses it. With a character or " +
+              "an NPC, also delete its tokens",
+          ),
+      }),
       annotations: reversible,
     },
-    async ({ kind, id }) => execute({ type: "entity.delete", kind, id }),
+    async ({ kind, id, related }) =>
+      execute({ type: "entity.delete", kind, id, ...(related ? { related } : {}) }),
   );
 
   server.registerTool(

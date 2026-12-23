@@ -1,6 +1,6 @@
 import type { Item } from "@gvvtt/rules";
 import type { ActorRef, EditableKind } from "@gvvtt/server";
-import { Copy, Eye, EyeOff, MapPin, Pencil, RotateCcw } from "lucide-react";
+import { Copy, Eye, EyeOff, MapPin, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { Section } from "../sheet/parts";
@@ -15,11 +15,15 @@ import {
   sheetOf,
   type TrashItem,
 } from "../table/model";
+import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { Button, IconButton, TextField, ToggleSet } from "../ui/controls";
+import { ItemName } from "../ui/ItemName";
 import { Bestiary } from "./Bestiary";
+import { draggable } from "./carry";
 import { describeChange, latestUndoable } from "./history";
 import { placeCommand } from "./place";
+import { OriginalItems, Props } from "./Props";
 
 interface Named {
   id: string;
@@ -29,10 +33,13 @@ interface Named {
 export function PreparePanel() {
   return (
     <div className="prepare">
+      <p className="field-hint">{t.props.dragHint}</p>
       <Scenes />
       <Actors kind="character" />
       <Actors kind="npc" />
       <Players />
+      <Bestiary />
+      <Props />
       <Items />
       <History />
       <Trash />
@@ -82,6 +89,7 @@ function Scenes() {
 
 function Actors({ kind }: { kind: ActorRef["kind"] }) {
   const { entries, scene, tokens, openSheet, edit, run, center, select } = useTable();
+  const { remove } = useRemoval();
   const actors = listOf<Named>(entries, kind).sort(byName);
   const isNpc = kind === "npc";
 
@@ -101,7 +109,12 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
         <ul className="rows">
           {actors.map(({ id, name }) => (
             <li key={id}>
-              <button type="button" className="row-name" onClick={() => openSheet({ kind, id })}>
+              <button
+                type="button"
+                className="row-name"
+                onClick={() => openSheet({ kind, id })}
+                {...draggable({ kind: "actor", actor: { kind, id } })}
+              >
                 {name}
               </button>
               <IconButton
@@ -114,6 +127,9 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
               <IconButton label={`${t.edit}: ${name}`} onClick={() => edit({ kind, id })}>
                 <Pencil aria-hidden />
               </IconButton>
+              <IconButton label={`${t.delete}: ${name}`} onClick={() => remove(kind, id)}>
+                <Trash2 aria-hidden />
+              </IconButton>
             </li>
           ))}
         </ul>
@@ -123,13 +139,13 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
       <Button onClick={() => edit({ kind })}>
         {isNpc ? t.prepare.newNpc : t.sheet.newCharacter}
       </Button>
-      {isNpc ? <Bestiary /> : null}
     </Section>
   );
 }
 
 function Players() {
   const { entries, run } = useTable();
+  const { confirm } = useRemoval();
   const [name, setName] = useState<string>();
   const [link, setLink] = useState<{ name: string; url: string }>();
   const players = listOf<SeenPlayer>(entries, "player").sort(byName);
@@ -168,7 +184,11 @@ function Players() {
                   </Button>
                   <Button
                     kind="gm"
-                    onClick={() => run({ type: "player.remove", playerId: player.id })}
+                    onClick={async () => {
+                      if (await confirm(player.name, t.removal.player)) {
+                        await run({ type: "player.remove", playerId: player.id });
+                      }
+                    }}
                   >
                     {t.prepare.removePlayer}
                   </Button>
@@ -229,20 +249,21 @@ function Invitation({ name, url }: { name: string; url: string }) {
 }
 
 function Items() {
-  const { entries, edit } = useTable();
+  const { entries, edit, inspect } = useTable();
   const items = listOf<Item>(entries, "item").sort(byName);
   return (
     <Section title={t.prepare.items} closed>
       {items.length ? (
         <ul className="rows">
-          {items.map(({ id, name }) => (
-            <li key={id}>
+          {items.map((item) => (
+            <li key={item.id}>
               <button
                 type="button"
                 className="row-name"
-                onClick={() => edit({ kind: "item", id })}
+                onClick={() => inspect({ kind: "item", id: item.id })}
+                {...draggable({ kind: "item", item })}
               >
-                {name}
+                <ItemName item={item} />
               </button>
             </li>
           ))}
@@ -251,6 +272,7 @@ function Items() {
         <p className="empty">{t.prepare.noItems}</p>
       )}
       <Button onClick={() => edit({ kind: "item" })}>{t.prepare.newItem}</Button>
+      <OriginalItems />
     </Section>
   );
 }

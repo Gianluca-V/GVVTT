@@ -1,6 +1,7 @@
 import { npcActionDamage, npcAttack, type Npc, type NpcSheet } from "@gvvtt/rules";
 import type { ActorRef } from "@gvvtt/server";
 import { t } from "../i18n";
+import { LegendaryActions } from "../map/LegendaryBar";
 import { explainStat } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { assetUrl } from "../ui/controls";
@@ -13,6 +14,7 @@ import {
   Section,
   SheetHead,
   Skills,
+  UseButton,
   Vitals,
 } from "./parts";
 
@@ -69,6 +71,11 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
           ))}
         </dl>
       ) : null}
+      {sheet.legendary ? (
+        <Section title={t.legendary.title}>
+          <LegendaryActions npcId={npc.id} />
+        </Section>
+      ) : null}
       {sheet.actions.length ? (
         <Section title={t.sheet.actions}>
           {sheet.actions.map((action) => {
@@ -99,6 +106,11 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
                     }
                   : {})}
                 onDamage={(critical) => roll({ type: "roll.damage", actor, attack: spec, critical })}
+                first={
+                  attack || kind === "legendary" ? undefined : (
+                    <UseButton actor={actor} id={id} name={name} />
+                  )
+                }
               >
                 {description ? <p className="prose">{description}</p> : null}
               </AttackCard>
@@ -106,12 +118,15 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
           })}
         </Section>
       ) : null}
-      <Conditions actor={actor} conditions={npc.conditions} exhaustion={npc.exhaustion} />
+      <Conditions actor={actor} states={npc} />
       {sheet.traits.length ? (
         <Section title={t.sheet.traits}>
           {sheet.traits.map(({ id, name, description }) => (
             <article key={id} className="feature">
-              <h4>{name}</h4>
+              <header>
+                <h4>{name}</h4>
+                <UseButton actor={actor} id={id} name={name} isSmall />
+              </header>
               <p className="prose">{description}</p>
             </article>
           ))}

@@ -1,33 +1,52 @@
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { listOf, newestFirst, type SeenRoll } from "../table/model";
 import { useTable } from "../table/session";
 import { IconButton } from "../ui/controls";
 import { Embers } from "../ui/Embers";
+import { DiceThrow, type Throw } from "./DiceThrow";
+import { diceOf, MOST_DICE } from "./dice";
 import { shortSum } from "./explain";
 import { summarize } from "./RollEntry";
 
 const SHOWN_FOR = 12_000;
 
-/** The last roll, big enough to be read from across the room. */
+/** The last roll: its dice fall over the page, and then it can be read from across the room. */
 export function LatestRoll() {
   const { entries } = useTable();
-  const latest = listOf<SeenRoll>(entries, "roll").sort(newestFirst)[0];
-  // Rolls from before this person arrived are old news.
-  const [seen, setSeen] = useState(latest?.id ?? 0);
+  const rolls = listOf<SeenRoll>(entries, "roll").sort(newestFirst);
+  const latest = rolls[0];
   const id = latest?.id ?? 0;
+  // Rolls from before this person arrived are old news.
+  const [seen, setSeen] = useState(id);
+  const [landed, setLanded] = useState(id);
+  const [thrown, setThrown] = useState<Throw>();
+  const known = useRef(id);
 
   useEffect(() => {
-    if (id <= seen) return;
-    const timer = setTimeout(() => setSeen(id), SHOWN_FOR);
+    if (id <= known.current) return;
+    // Several at once, such as the initiative of a whole group, fall together.
+    const fresh = rolls.filter((roll) => roll.id > known.current);
+    known.current = id;
+    setThrown({ id, dice: fresh.flatMap(diceOf).slice(0, MOST_DICE) });
+  }, [id, rolls]);
+
+  useEffect(() => {
+    if (landed <= seen) return;
+    const timer = setTimeout(() => setSeen(landed), SHOWN_FOR);
     return () => clearTimeout(timer);
-  }, [id, seen]);
+  }, [landed, seen]);
 
   return (
-    <div className="latest" role="status">
-      {latest && id > seen ? <Slip key={id} roll={latest} onClose={() => setSeen(id)} /> : null}
-    </div>
+    <>
+      <DiceThrow thrown={thrown} onLand={setLanded} />
+      <div className="latest" role="status">
+        {latest && id > seen && landed >= id ? (
+          <Slip key={id} roll={latest} onClose={() => setSeen(id)} />
+        ) : null}
+      </div>
+    </>
   );
 }
 

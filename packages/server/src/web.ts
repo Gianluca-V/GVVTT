@@ -11,7 +11,10 @@ import type { Actor } from "./table";
 const MEGABYTE = 1024 * 1024;
 /** Milliseconds that a refused upload may keep sending. */
 const REFUSED_GRACE = 2000;
-const UPLOAD_LIMIT = { gm: 100 * MEGABYTE, player: 5 * MEGABYTE };
+const UPLOAD_LIMIT = {
+  gm: { image: 100 * MEGABYTE, model: 100 * MEGABYTE },
+  player: { image: 5 * MEGABYTE, model: 20 * MEGABYTE },
+};
 const PLAYER_QUOTA = 50 * MEGABYTE;
 
 const PAGE_TYPES: Record<string, string> = {
@@ -65,7 +68,7 @@ export interface WebOptions {
   clientFolder?: string | undefined;
   /** Where uploaded images are kept. Without it, uploads are not available. */
   assetsFolder?: string | undefined;
-  /** Bytes of new images that each player can store until the server restarts. */
+  /** Bytes of new images and models that each player can store until the server restarts. */
   playerQuota?: number | undefined;
 }
 
@@ -138,7 +141,8 @@ async function upload(
   const actor = key ? authenticate(key) : undefined;
   if (!actor) return refuse(request, response, 401, "unauthorized");
 
-  const limit = UPLOAD_LIMIT[actor.role];
+  const limits = UPLOAD_LIMIT[actor.role];
+  let limit = Math.max(limits.image, limits.model);
   if (Number(request.headers["content-length"] ?? 0) > limit) {
     return refuse(request, response, 413, "too large");
   }
@@ -147,6 +151,8 @@ async function upload(
   const body = request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>;
   for await (const chunk of body) {
     size += chunk.length;
+    // Its first bytes tell what it is, so an image is not read up to the size of a model.
+    if (chunks.length === 0 && !isGlb(chunk)) limit = limits.image;
     if (size > limit) return refuse(request, response, 413, "too large");
     chunks.push(chunk);
   }
@@ -155,7 +161,6 @@ async function upload(
   const format = isGlb(content) ? MODEL : IMAGES.find(({ matches }) => matches(content));
   if (!format) return finish(response, 415, "not an image or a model");
   if (format === MODEL) {
-    if (actor.role !== "gm") return finish(response, 403, "only the GM uploads models");
     const verdict = checkModel(content);
     if (verdict === "damaged") return finish(response, 415, "damaged model");
     if (verdict === "unsupported") return finish(response, 422, "compressed or incomplete model");
@@ -163,7 +168,7 @@ async function upload(
   const assetId = `${createHash("sha256").update(content).digest("hex")}.${format.extension}`;
   if (actor.role === "player" && !existsSync(join(folder, assetId))) {
     // Counted before writing, so simultaneous uploads cannot pass the limit together.
-    if (!reserve(actor.playerId, content.length)) return finish(response, 429, "too many images");
+    if (!reserve(actor.playerId, content.length)) return finish(response, 429, "too many files");
   }
   await store(folder, assetId, content);
   response.writeHead(201, { "content-type": "application/json" });

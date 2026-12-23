@@ -34,9 +34,13 @@ Live sessions with several people, together with preparation by the GM alone. Pl
 
 - The system computes and rolls; the GM decides whether an attack hits and adjusts hit points.
 - 5 ft grid with elevation for each token. Diagonals cost 5 ft.
-- Manual fog in the first version. Automatic vision comes later as an option for each scene.
+- Each scene chooses manual fog or automatic vision, and the look of its clouds.
 - Players never receive hidden tokens, GM notes or the breakdown of GM rolls.
-- Rules content comes from the SRD 5.2; anything else is entered as custom content.
+- Players never read the rarity of an item: they only see the color of its name.
+- Creatures, people, props and whole places have their own models, made in code and lit by the lamps of the scene.
+- Players choose the look of their own character; the GM, that of everything else.
+- What happens at the table is animated on both maps, only for those who may see who does it.
+- Rules content comes from the SRD 5.2 and original creatures, items and props; anything else is entered as custom content.
 - Out of scope for the first version: voice and video, mobile app, 3D model editor.
 - The page adapts to phones. The user did not ask for it and has not confirmed it as a commitment.
 

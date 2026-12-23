@@ -3,19 +3,24 @@ import {
   CharacterSchema,
   ClassSchema,
   FeatSchema,
+  FogStyleSchema,
   IdSchema,
   ImageFileSchema,
   ItemSchema,
+  LightRadiusSchema,
+  lookShape,
   ModelFileSchema,
   NpcSchema,
   SizeSchema,
   SpeciesSchema,
   SpellSchema,
   SubclassSchema,
+  TOKEN_FACTS,
 } from "@gvvtt/rules";
 import { z } from "zod";
 
 const name = z.string().min(1).max(120);
+const ShowsSchema = z.array(z.enum(TOKEN_FACTS));
 const longText = z.string().max(100_000).default("");
 
 export const MAX_SQUARES = 200;
@@ -48,11 +53,6 @@ export const WallSchema = StretchSchema.extend({
 
 export const MAX_WALLS = 2000;
 
-export const LightRadiusSchema = z.strictObject({
-  bright: z.int().min(0).max(1000).describe("Radius of the bright light in feet: 20 for a torch"),
-  dim: z.int().min(0).max(1000).describe("Feet of dim light beyond the bright: 20 for a torch"),
-});
-
 export const CampaignSchema = z.strictObject({
   id: z.literal("main").default("main"),
   name: name.default("Campaña"),
@@ -61,6 +61,7 @@ export const CampaignSchema = z.strictObject({
   /** Only for the GM. */
   story: longText,
   gmNotes: longText,
+  shows: ShowsSchema.optional().describe("What players see of the tokens that do not say it"),
 });
 
 export const JournalSchema = z.strictObject({
@@ -107,6 +108,10 @@ export const SceneSchema = z
         "With fog on, each player sees only what their own tokens see. Without it, the fog is " +
           "manual and only `revealed` counts",
       ),
+    fogStyle: FogStyleSchema.optional().describe(
+      "Look of the fog: any color of cloud, from black smoke to white mist, or plain darkness. " +
+        "It hides the same whatever it looks like",
+    ),
     light: z
       .enum(["bright", "dim", "dark"])
       .default("bright")
@@ -130,7 +135,42 @@ export const TokenSchema = z.strictObject({
   actor: ActorRefSchema.optional(),
   /** Public name; it can differ from the name of the NPC. */
   name,
+  description: z
+    .string()
+    .max(20_000)
+    .optional()
+    .describe("Text for players; if missing, the description of its NPC"),
+  gmNotes: z.string().max(20_000).optional().describe("Secrets that only the GM reads"),
+  shows: ShowsSchema.optional().describe(
+    "What players see when they look at it; if missing, what the campaign says",
+  ),
+  /** Drawing for a token without an image, such as a chest. */
+  emblem: z.string().regex(/^[a-z-]{1,40}$/).optional(),
+  ...lookShape,
+  rotation: z
+    .int()
+    .min(0)
+    .max(359)
+    .optional()
+    .describe("Degrees that its model is turned clockwise. At 0, its front looks south"),
+  fixed: z
+    .boolean()
+    .optional()
+    .describe(
+      "Part of the place, like a floor or a wall: it is not dragged, and players still see it " +
+        "where they have already been",
+    ),
   size: SizeSchema.default("medium"),
+  area: z
+    .strictObject({
+      columns: z.int().min(1).max(MAX_SQUARES),
+      rows: z.int().min(1).max(MAX_SQUARES),
+    })
+    .optional()
+    .describe(
+      "Only for floors, whose model begins with floor-: the squares that it covers from its " +
+        "position, whatever its size and its rotation. Without it, a square by its size",
+    ),
   position: PositionSchema,
   hidden: z.boolean().default(false),
   /** Light that it gives off. A hidden marker with light works as a brazier. */
@@ -145,6 +185,8 @@ export const CombatSchema = z.strictObject({
   id: IdSchema,
   round: z.int().min(1).default(1),
   turn: z.int().min(0).default(0),
+  /** Tokens that used a legendary action since the last change of turn. */
+  acted: z.array(IdSchema).optional(),
   entries: z
     .array(z.strictObject({ tokenId: IdSchema, total: z.int(), dexterity: z.int().default(0) }))
     .default([]),

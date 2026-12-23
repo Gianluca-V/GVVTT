@@ -3,18 +3,19 @@ import {
   ConditionSchema,
   FormulaSchema,
   IdSchema,
+  LightRadiusSchema,
   SkillSchema,
 } from "@gvvtt/rules";
 import { z } from "zod";
 import {
   ActorRefSchema,
   EDITABLE_KINDS,
-  LightRadiusSchema,
   MAX_SQUARES,
   PositionSchema,
   StretchSchema,
   WallSchema,
 } from "./entities";
+import { LOG_CATEGORIES } from "./log";
 
 const EditableKindSchema = z.enum(EDITABLE_KINDS);
 const DataSchema = z.record(z.string(), z.unknown());
@@ -76,10 +77,18 @@ const BonusOnlySchema = z.strictObject({ bonus: FormulaSchema.optional() });
 const NewEntitySchema = z.strictObject({ kind: EditableKindSchema, data: DataSchema });
 
 export const CommandSchema = z.discriminatedUnion("type", [
-  NewEntitySchema.extend({ type: z.literal("entity.create") }),
+  NewEntitySchema.extend({
+    type: z.literal("entity.create"),
+    /** Takes the place of the one in the trash with the same id. Only for the GM. */
+    replaceDeleted: z.boolean().optional(),
+  }),
   z.strictObject({
     type: z.literal("entity.create-many"),
     entities: z.array(NewEntitySchema).min(1).max(200),
+    /** Walls for a scene that already exists, as part of the same change. */
+    walls: z
+      .strictObject({ sceneId: IdSchema, walls: z.array(WallSchema).min(1).max(100) })
+      .optional(),
   }),
   z.strictObject({
     type: z.literal("entity.update"),
@@ -90,7 +99,16 @@ export const CommandSchema = z.discriminatedUnion("type", [
     /** Optional fields to clear. */
     unset: z.array(z.string()).optional(),
   }),
-  z.strictObject({ type: z.literal("entity.delete"), kind: EditableKindSchema, id: IdSchema }),
+  z.strictObject({
+    type: z.literal("entity.delete"),
+    kind: EditableKindSchema,
+    id: IdSchema,
+    /**
+     * With a token, also its creature when no other token uses it. With a character or a creature,
+     * also its tokens.
+     */
+    related: z.boolean().optional(),
+  }),
   z.strictObject({ type: z.literal("entity.restore"), kind: EditableKindSchema, id: IdSchema }),
   z.strictObject({ type: z.literal("history.undo"), changeId: z.int().positive().optional() }),
 
@@ -148,6 +166,37 @@ export const CommandSchema = z.discriminatedUnion("type", [
     healing: amount.optional(),
     temporary: amount.optional(),
   }),
+  z.strictObject({
+    type: z.literal("condition.set"),
+    actor: ActorRefSchema,
+    add: z.array(ConditionSchema).default([]),
+    remove: z.array(ConditionSchema).default([]),
+    /** States that are not in the manual. */
+    addStatuses: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+    removeStatuses: z.array(z.string()).default([]),
+    exhaustion: z.int().min(0).max(6).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("legendary.spend"),
+    npcId: IdSchema,
+    actionId: IdSchema.optional(),
+    /** The fight it acts in, for a creature that fights in several scenes at once. */
+    sceneId: IdSchema.optional(),
+    /** On whom it is shown on the map. */
+    targetTokenId: IdSchema.optional(),
+  }),
+  z.strictObject({ type: z.literal("legendary.resist"), npcId: IdSchema }),
+  z.strictObject({
+    type: z.literal("log.query"),
+    categories: z.array(z.enum(LOG_CATEGORIES)).optional(),
+    by: z.enum(["gm", "players"]).optional(),
+    /** What a player did, and what happened to their characters. */
+    playerId: IdSchema.optional(),
+    text: z.string().max(200).optional(),
+    /** From where to go on: the `next` of the previous page. */
+    cursor: z.string().max(100).optional(),
+    limit: z.int().min(1).max(100).default(50),
+  }),
 
   z.strictObject({
     type: z.literal("combat.start"),
@@ -179,6 +228,16 @@ export const CommandSchema = z.discriminatedUnion("type", [
     secret: z.boolean().optional(),
   }),
   z.strictObject({
+    type: z.literal("ability.use"),
+    actor: ActorRefSchema,
+    /** A feature or feat of a character, or an action or trait of a creature. */
+    abilityId: IdSchema,
+    tokenId: IdSchema.optional(),
+    targetTokenId: IdSchema.optional(),
+    /** Only the GM and whoever uses it see it on the map. */
+    secret: z.boolean().optional(),
+  }),
+  z.strictObject({
     type: z.literal("spell.cast"),
     characterId: IdSchema,
     spellId: IdSchema,
@@ -187,6 +246,11 @@ export const CommandSchema = z.discriminatedUnion("type", [
     pact: z.boolean().default(false),
     /** Rituals and free castings spend nothing. */
     free: z.boolean().default(false),
+    /** Who casts it on the map, and on whom: only to show it. */
+    tokenId: IdSchema.optional(),
+    targetTokenId: IdSchema.optional(),
+    /** Only the GM and whoever casts it see it on the map. */
+    secret: z.boolean().optional(),
   }),
 ]);
 

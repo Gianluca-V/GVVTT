@@ -44,14 +44,65 @@ which share tokens, distances, fog and turns.
 Each scene chooses what players see: everything, what the GM reveals by hand, or automatic vision.
 With automatic vision each player sees what their own tokens see. The GM draws walls and doors over
 the map, sets the light of the scene and places lights. Darkvision comes from the sheet, and
-whoever controls a token can light its torch. Terrain that was already seen stays drawn, without
+whoever controls a token can light its torch. Anything
+can give off light, with its own color: tokens, and items while somebody has them equipped. Terrain that was already seen stays drawn, without
 the creatures that are there. Walls stop sight and light, not movement, and only the GM opens doors.
+
+Characters and creatures walk to where they are moved, square by square, and their light, the fog and
+what each player sees change with every step. With automatic vision they go around the walls. When
+there is no way, or only a very long one, they go straight there and nobody sees what is in between.
 
 Models are GLB files of up to 100 MB. In Blender: File, Export, glTF 2.0, with the glTF Binary
 format and without compression. The page sizes the model to cover the columns of the scene, and the
 scale, rotation and position can be corrected in the form of the scene. Lights and cameras of the
 model are ignored. Players download the model from the computer of the GM, so a lighter file starts
 sooner.
+
+The fog is drawn as clouds, in 2D and in 3D. Each scene chooses dark clouds, white ones or any
+color, how dense they are and how they move.
+
+### Secrets
+
+Anybody can press a token to read about it. Tokens, items, spells and feats have a description for
+players and separate notes for the GM, which never leave the server for a player. The GM chooses
+what players learn of the creatures, such as their hit points or armor class, for the whole
+campaign and for each token.
+
+The rarity of an item colors its name. The page does not tell players the rarity itself, but the
+rarities of the manual are public and are part of what a browser downloads.
+
+### Ready to use
+
+- **Catalog**: spells, feats, traits, skills, states and items for everybody, and creatures for the
+  GM. Editing an entry of the manual changes it only in that campaign.
+- **Variants**: templates for items and creatures, such as "+2", "of flames", elite or boss. They
+  can be combined, and the result can be edited.
+- **Bestiary**: every creature of the manual has a model of its own. They are sorted by kind and
+  filtered by challenge rating, and go to the map like the props.
+- **Looks**: players choose or upload the image and the 3D model (GLB) of their character, and the
+  GM those of the NPCs and of any token.
+- **Effects**: each spell, feature, attack, skill, state and power of a creature has its own
+  animation on both maps, seen only by whoever sees who does it. What some dice decide waits for
+  them to land.
+- **Particles**: fire, smoke, water, magic, dangers and weather for the whole scene, as props.
+- **Props**: hundreds of pieces of furniture, lights, plants, traps, people, floors, walls and doors, by
+  category and with a search. Each has a model that the 2D and the 3D map share, takes the light of
+  the lamps around it and casts a shadow. They go to the map with one touch, or where they are
+  dropped, and `R` turns the selected one. The color of a token dyes its wood, stone, cloth, fire or
+  particles, and the light of a fire follows it.
+- **Floors**: any rectangle, drawn from the square where it begins to the one where it ends, by
+  dragging or with two touches. Its corners stretch it afterwards.
+- **Whole places**: a tavern, shops, a camp, a crypt and more, with or without their floor and in
+  any of four directions. Everything in them is a prop of its own, and their walls and doors also
+  block what players see. Touching a door opens it.
+- **Dragging**: characters, NPCs, items, creatures of the catalog and images of the
+  computer can be dragged to the map too.
+- **Log**: everything that happened, for the GM, by person, subject and text.
+- **Legendary actions**: the turn order counts their uses between turns.
+
+The sheet has a button to go up a level, which goes through each choice of the new level, and another
+one to add, remove and prepare spells. Every roll drops its dice on the screen of whoever may see it.
+Deleting always asks first, and `Delete` removes the selected token.
 
 ### Connecting an AI agent
 
@@ -61,8 +112,8 @@ With the server running, for example in Claude Code:
 claude mcp add --transport http gvvtt http://127.0.0.1:4001/mcp
 ```
 
-The agent can create, edit, delete and restore everything in the campaign. Each change is recorded
-and can be undone.
+The agent can create, edit, delete and restore everything in the campaign, and furnish scenes with
+props and whole places. Each change is recorded and can be undone.
 
 ## Development
 

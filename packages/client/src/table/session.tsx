@@ -1,5 +1,8 @@
 import type { Content } from "@gvvtt/rules";
+import type { Monster } from "@gvvtt/rules/bestiary";
+import type { Prop } from "@gvvtt/rules/workshop";
 import type { ActorRef, Command, EditableKind } from "@gvvtt/server";
+import type { LucideIcon } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -14,6 +17,7 @@ import {
 } from "react";
 import { failureText, t } from "../i18n";
 import { CommandFailure, type LiveConnection, type Snapshot } from "../live/connection";
+import { whenDiceLand } from "../rolls/falling";
 import { buildRoll, isBonus, PLAIN_OPTIONS, type RollOptions, type RollRequest } from "../rolls/request";
 import {
   byName,
@@ -26,13 +30,33 @@ import {
   tokensOf,
 } from "./model";
 
-export type Tab = "sheet" | "rolls" | "journal" | "prepare";
+export type Tab = "sheet" | "rolls" | "journal" | "catalog" | "prepare" | "log";
 
 /** The form that is open. Without an id it creates something new. */
 export interface Editing {
-  kind: Extract<EditableKind, "campaign" | "character" | "item" | "journal" | "npc" | "scene" | "token">;
+  kind: Extract<EditableKind, "campaign" | "character" | "feat" | "item" | "journal" | "npc" | "scene" | "spell" | "token">;
   id?: string | undefined;
+  /** What something new starts from, such as an entry of the manual. */
+  template?: object | undefined;
 }
+
+/** What somebody is looking at closely. */
+export type Subject =
+  | { kind: "token" | "item" | "spell" | "feat"; id: string }
+  | { kind: "text"; title: string; facts: string; text: string; icon: LucideIcon }
+  | { kind: "creature"; creature: Monster };
+
+/** Something to be sure about before it happens. */
+export interface Question {
+  title: string;
+  text?: string;
+  /** The button that goes on. */
+  action: string;
+  /** Something more to do at the same time, chosen from the start. */
+  also?: string;
+}
+/** Nothing when the person did not go on. */
+export type Answer = { also: boolean } | undefined;
 
 export interface TableSession {
   status: Snapshot["status"];
@@ -61,10 +85,19 @@ export interface TableSession {
   setPanelOpen(open: boolean): void;
   editing: Editing | undefined;
   edit(editing: Editing | undefined): void;
+  inspected: Subject | undefined;
+  inspect(subject: Subject | undefined): void;
+
+  question: Question | undefined;
+  /** Waits until the person goes on or changes their mind. */
+  ask(question: Question): Promise<Answer>;
+  answer(answer: Answer): void;
 
   rollOptions: RollOptions;
   setRollOptions(change: Partial<RollOptions>): void;
   roll(request: RollRequest): Promise<boolean>;
+  /** Who does something and on whom, for commands that show it on the map. */
+  onMap(actor: ActorRef): { tokenId?: string; targetTokenId?: string; secret?: true };
 
   /** Resolves to undefined after telling the person what went wrong. */
   run<Result = unknown>(command: Command): Promise<Result | undefined>;
@@ -74,6 +107,11 @@ export interface TableSession {
   clearFailure(): void;
   /** Tells this person that something of their own page went wrong. */
   warn(message: string): void;
+  /** Listens to what happens on the table, to show it. What some dice decide waits for them. */
+  onCue: LiveConnection["onCue"];
+  /** The floor that the GM is drawing on the map, until they finish. */
+  floor: Prop | undefined;
+  drawFloor(floor: Prop | undefined): void;
   /** The square in the middle of the map, where new tokens appear. */
   center: RefObject<{ x: number; y: number }>;
 }
@@ -101,7 +139,7 @@ export function TableProvider({
   );
   const isGm = role === "gm";
   const [readContent] = useState(createContentReader);
-  const content = readContent(entries);
+  const content = readContent(entries, isGm);
 
   const [sceneId, setSceneId] = useState<string>();
   const [selectedId, setSelectedId] = useState<string>();
@@ -110,8 +148,12 @@ export function TableProvider({
   const [tab, setTab] = useState<Tab>("sheet");
   const [panelOpen, setPanelOpen] = useState(true);
   const [editing, setEditing] = useState<Editing>();
+  const [inspected, setInspected] = useState<Subject>();
   const [rollOptions, setOptions] = useState(PLAIN_OPTIONS);
   const [failure, setFailure] = useState<string>();
+  const [floor, setFloor] = useState<Prop>();
+  const [question, setQuestion] = useState<Question>();
+  const answering = useRef<(answer: Answer) => void>(undefined);
   const center = useRef({ x: 0, y: 0 });
 
   const scenes = useMemo(() => listOf<SeenScene>(entries, "scene").sort(byName), [entries]);
@@ -141,7 +183,8 @@ export function TableProvider({
     async <Result,>(command: Command): Promise<Result | undefined> => {
       try {
         const result = await connection.execute(command);
-        setFailure(undefined);
+        // The log asks on its own, so it must not clear what the person has not read yet.
+        if (command.type !== "log.query") setFailure(undefined);
         return (result ?? {}) as Result;
       } catch (error) {
         const { code, message } =
@@ -179,18 +222,28 @@ export function TableProvider({
     [accessKey],
   );
 
+  const tokenOf = (ref: ActorRef) => {
+    const isIts = ({ actor: other }: SeenToken) => other?.kind === ref.kind && other.id === ref.id;
+    return selected && isIts(selected) ? selected : tokens.find(isIts);
+  };
+  const onMap = (ref: ActorRef) => {
+    const token = tokenOf(ref);
+    return {
+      ...(token ? { tokenId: token.id } : {}),
+      ...(target ? { targetTokenId: target.id } : {}),
+      ...(rollOptions.secret ? { secret: true as const } : {}),
+    };
+  };
+
   const roll = async (request: RollRequest): Promise<boolean> => {
     if (!isBonus(rollOptions.bonus)) {
       setFailure(`${t.options.bonus}: ${t.options.bonusInvalid}`);
       return false;
     }
-    const isActor = ({ actor: other }: SeenToken) =>
-      other?.kind === request.actor.kind && other.id === request.actor.id;
-    const token = selected && isActor(selected) ? selected : tokens.find(isActor);
     const result = await run(
       buildRoll(request, {
         options: rollOptions,
-        tokenId: token?.id,
+        tokenId: tokenOf(request.actor)?.id,
         targetTokenId: target?.id,
       }),
     );
@@ -214,6 +267,24 @@ export function TableProvider({
     setTab(next);
     setPanelOpen(true);
   };
+
+  const onCue = useCallback<TableSession["onCue"]>(
+    (watcher) => {
+      const waiting = new Set<() => void>();
+      const forget = connection.onCue((cue) => {
+        const cancel = whenDiceLand(() => {
+          waiting.delete(cancel);
+          watcher(cue);
+        });
+        waiting.add(cancel);
+      });
+      return () => {
+        forget();
+        for (const cancel of waiting) cancel();
+      };
+    },
+    [connection],
+  );
 
   const session: TableSession = {
     status,
@@ -244,15 +315,41 @@ export function TableProvider({
     panelOpen,
     setPanelOpen,
     editing,
-    edit: setEditing,
+    edit: (next) => {
+      setEditing(next);
+      setInspected(undefined);
+    },
+    inspected,
+    inspect: setInspected,
+    question,
+    ask: (next) => {
+      answering.current?.(undefined);
+      setQuestion(next);
+      return new Promise((resolve) => {
+        answering.current = resolve;
+      });
+    },
+    answer: (answer) => {
+      setQuestion(undefined);
+      answering.current?.(answer);
+      answering.current = undefined;
+    },
     rollOptions,
     setRollOptions: (change) => setOptions((current) => ({ ...current, ...change })),
     roll,
+    onMap,
     run,
     upload,
     failure,
     clearFailure: () => setFailure(undefined),
     warn: setFailure,
+    onCue,
+    floor,
+    drawFloor: (next) => {
+      setFloor(next);
+      // What is chosen would cover the map with its own buttons and handles.
+      if (next) setSelectedId(undefined);
+    },
     center,
   };
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;

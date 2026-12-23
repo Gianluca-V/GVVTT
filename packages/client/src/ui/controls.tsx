@@ -160,6 +160,58 @@ export function NumberField({
   );
 }
 
+/** A number to feel rather than to know, such as how thick a cloud is. */
+export function RangeField({
+  value,
+  onChange,
+  min = 0,
+  max = 100,
+  step = 1,
+  ...shell
+}: FieldShellProps & {
+  value: number;
+  onChange(value: number): void;
+  min?: number;
+  max?: number;
+  step?: number;
+}) {
+  const id = useId();
+  return (
+    <FieldShell id={id} {...shell}>
+      <span className="range-row">
+        <input
+          id={id}
+          type="range"
+          value={value}
+          onChange={({ target }) => onChange(target.valueAsNumber)}
+          {...{ min, max, step }}
+          {...described(id, shell)}
+        />
+        <output htmlFor={id}>{value}</output>
+      </span>
+    </FieldShell>
+  );
+}
+
+export function ColorField({
+  value,
+  onChange,
+  ...shell
+}: FieldShellProps & { value: string; onChange(value: string): void }) {
+  const id = useId();
+  return (
+    <FieldShell id={id} {...shell}>
+      <input
+        id={id}
+        type="color"
+        value={value}
+        onChange={({ target }) => onChange(target.value)}
+        {...described(id, shell)}
+      />
+    </FieldShell>
+  );
+}
+
 export type Choice<Value extends string = string> = readonly [value: Value, label: string];
 
 /** Turns the texts of a set of ids into choices, in their own order. */
