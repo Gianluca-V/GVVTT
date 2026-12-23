@@ -1,3 +1,4 @@
+import { type CharacterSheet, weaponAttack } from "@gvvtt/rules";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -82,6 +83,27 @@ describe("an item that nobody has identified", () => {
       ],
     });
     expect(JSON.stringify(sheet.effects)).not.toContain("blade");
+  });
+
+  it("shows on the attack what hidden effects add to it", () => {
+    const { table, gm, ana } = armed(["effects"]);
+    const when = { weapons: ["longsword", "secret-weapon"] };
+    const effects = [
+      { target: "attack", bonus: "1" },
+      { target: "damage", when, bonus: "2" },
+    ];
+    gm({ type: "entity.update", kind: "item", id: "ring", patch: { effects } });
+    const inventory = ["longsword", "ring"].map((id) => ({ id, itemId: id, equipped: true }));
+    gm({ type: "entity.update", ...aria, patch: { inventory } });
+    const seen = table.view(ana).get("sheet:character:aria") as CharacterSheet;
+    const totals = (sheet: CharacterSheet) => {
+      const { toHit, damage } = weaponAttack(sheet, "longsword");
+      return [toHit.parts, damage[0]?.parts ?? []].map((parts) =>
+        parts.reduce((sum, { value }) => sum + value, 0),
+      );
+    };
+    expect(totals(seen)).toEqual(totals(table.characterSheet("aria")));
+    expect(JSON.stringify(seen)).not.toContain("secret-weapon");
   });
 
   it("explains everything when it hides nothing", () => {

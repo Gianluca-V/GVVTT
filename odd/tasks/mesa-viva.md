@@ -29,7 +29,7 @@ Assumptions: only the SRD 5.2.1 is free to include, so the catalog and the creat
 - [x] T6 (S6, S9) Variants, original creatures and props. Inline. beccbbf.
 - [x] T7 (S2-S10) Client: detail card, states, legendary actions, log, catalog and editors. Inline. b9db3b8.
 - [x] T8 (S1-S10) Documents, check in a browser, independent verification. Verifier: items 1 and 2. 42e2288.
-- [ ] T9 (S2, S4, S5, S6, S8) Everything left open in L6 and in the verification. Inline. Risk: items 1 and 2.
+- [x] T9 (S2, S4, S5, S6, S8) Everything left open in L6 and in the verification. Inline. Verifier: items 1 and 2. f972f03, 420d774.
 
 ## Log
 
@@ -70,3 +70,4 @@ Assumptions: only the SRD 5.2.1 is free to include, so the catalog and the creat
 - L9 (2026-12-22), evidence for T9. 11 tests RED, then 362 passed and the types are clean. It closes the limits of L6. See L10 for what the verification found.
 - L10 (2026-12-22), independent verification of f972f03. Two blockers: a shield with hidden effects told its bonus next to its name, and the migration stopped older changes of the campaign from being undone directly. Fixed with 5 tests RED first, together with the minor points: undoing right after the upgrade showed the descriptions, swapped names counted as the GM, undoing a replacement did not bring back what the trash had, and the filter of a hidden effect told its item. The migration now writes the choice of the campaign also in its history, and follows the names of the players from the beginning of it.
 - L11 (2026-12-22), known limits. A total includes what is hidden, so a player can still deduce that something adds to it. Rolls made before the GM hides the effects of an item keep the names that players had already read. The log can disorder what happened if the clock of the computer goes back between two sessions.
+- L12 (2026-12-22), recheck of 420d774. Everything fixed, but the attacks of the sheet had lost what hidden effects add. Fixed with a test RED first: they keep those effects, which name only the weapons in hand. The bonus of a hidden magic weapon itself is still missing from its attack and appears when rolling.

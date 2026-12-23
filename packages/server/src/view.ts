@@ -190,12 +190,24 @@ function occupiesAny(
   return false;
 }
 
+/**
+ * The attacks need the hidden effects too, but the other weapons that one applies to could tell
+ * which item it comes from.
+ */
+function publicEffects({ effects, weapons }: CharacterSheet): CharacterSheet["effects"] {
+  const inHand = new Set(weapons.map(({ item }) => item.base ?? item.id));
+  return effects.flatMap((effect) => {
+    if (!("hidden" in effect.source) || !effect.when?.weapons) return [effect];
+    const known = effect.when.weapons.filter((id) => inHand.has(id));
+    return known.length > 0 ? [{ ...effect, when: { ...effect.when, weapons: known } }] : [];
+  });
+}
+
 /** The weapons and the spells of a sheet carry their whole definitions. */
 function publicSheet(sheet: CharacterSheet) {
   return withoutHiddenSources({
     ...sheet,
-    // What a hidden effect applies to can tell which item it comes from.
-    effects: sheet.effects.filter(({ source }) => !("hidden" in source)),
+    effects: publicEffects(sheet),
     weapons: sheet.weapons.map((equipped) => {
       const item = publicItem(equipped.item);
       return { ...equipped, item, weapon: item.weapon ?? equipped.weapon };
