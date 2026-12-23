@@ -12,6 +12,7 @@ import { ItemName } from "../ui/ItemName";
 import { type Placeable, draggable } from "./carry";
 import { Picture } from "./Picture";
 import { fits, prefabCommand, propCommand } from "./place";
+import { shotOfPlace, shotOfProp } from "./shots";
 
 type Workshop = NonNullable<ReturnType<typeof useWorkshop>>;
 
@@ -177,7 +178,11 @@ function Models({ props }: { props: readonly Prop[] }) {
             onClick={() => place(prop)}
             {...draggable({ kind: "prop", prop })}
           >
-            <Picture prop={prop} />
+            <Picture
+              shot={shotOfProp(prop)}
+              icon={EMBLEMS[prop.emblem] ?? ITEM_ICONS.gear}
+              color={prop.color}
+            />
             {prop.name}
           </button>
         </li>
@@ -232,7 +237,11 @@ function Places({ workshop: { PREFABS, prefabArea, prefabAt } }: { workshop: Wor
                       onClick={() => place(placeable)}
                       {...draggable({ kind: "prefab", prefab: placeable })}
                     >
-                      <Picture place={placeable} look={`${prefab.id} ${turns} ${floors}`} />
+                      <Picture
+                        shot={shotOfPlace(placeable, `${prefab.id} ${turns} ${floors}`)}
+                        icon={Castle}
+                        color="#d9a441"
+                      />
                       {prefab.name}
                       <small>{t.props.squares(placeable.columns, placeable.rows)}</small>
                     </button>

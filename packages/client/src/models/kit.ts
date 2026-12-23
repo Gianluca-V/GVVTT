@@ -1,4 +1,5 @@
 import {
+  type Box3,
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
@@ -9,6 +10,7 @@ import {
   ExtrudeGeometry,
   IcosahedronGeometry,
   LatheGeometry,
+  type Material,
   Matrix3,
   Matrix4,
   Path,
@@ -56,9 +58,19 @@ const RADIANS = Math.PI / 180;
 /** Squares that one repetition of the textures covers. */
 const TILE = 1.1;
 
+/** A part of a model that somebody uploaded, with the material that came with it. */
+export interface OwnPart {
+  shape: BufferGeometry;
+  material: Material;
+}
+
 /** What a model is made of, by surface. Ready for the graphics card. */
 export interface Built {
   parts: Map<Surface, BufferGeometry>;
+  /** What it is made of besides our surfaces. */
+  own?: readonly OwnPart[];
+  /** The space that it takes, when its shapes do not tell. */
+  box?: Box3;
   /** Where its light comes from. */
   glow: Spot | undefined;
   /** Height of the place where small things stand on it. */

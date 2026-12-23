@@ -4,6 +4,8 @@ import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { t } from "../i18n";
 import { type Cargo, draggable } from "../prep/carry";
+import { Picture } from "../prep/Picture";
+import { shotOfLook } from "../prep/shots";
 import { challengeText } from "../sheet/NpcView";
 import { type Subject, useTable } from "../table/session";
 import { Button, choicesOf, SelectField, TextField } from "../ui/controls";
@@ -29,6 +31,8 @@ interface Listed {
   detail: string;
   icon: LucideIcon;
   image?: string | undefined;
+  /** The model of a creature, which is its picture. */
+  model?: string | undefined;
   /** Only items have one. */
   item?: Parameters<typeof ItemName>[0]["item"];
   /** What the filters look at. */
@@ -118,7 +122,7 @@ export function CatalogPanel() {
         {found ? t.found(found.length, shown) : t.catalog.loading}
       </p>
       <ul className="rows catalog-list">
-        {found?.slice(0, shown).map(({ key, name, detail, icon, image, item, subject, cargo }) => (
+        {found?.slice(0, shown).map(({ key, name, detail, icon, image, model, item, subject, cargo }) => (
           <li key={key}>
             <button
               type="button"
@@ -126,7 +130,7 @@ export function CatalogPanel() {
               onClick={() => inspect(subject)}
               {...(cargo && isGm ? draggable(cargo) : {})}
             >
-              <Emblem icon={icon} image={image} />
+              <Face icon={icon} image={image} model={model} />
               <span>
                 <strong>{item ? <ItemName item={item} /> : name}</strong>
                 <small>{detail}</small>
@@ -140,6 +144,11 @@ export function CatalogPanel() {
       ) : null}
     </div>
   );
+}
+
+function Face({ icon, image, model }: Pick<Listed, "icon" | "image" | "model">) {
+  const shot = image ? undefined : shotOfLook({ model });
+  return shot ? <Picture shot={shot} icon={icon} /> : <Emblem icon={icon} image={image} />;
 }
 
 function useListed(kind: Kind): Listed[] | undefined {
@@ -258,6 +267,7 @@ function useListed(kind: Kind): Listed[] | undefined {
           detail: `${creature.creatureType} · ${t.sheet.challenge(challengeText(creature.challengeRating))}`,
           icon: CREATURE_ICON,
           image: creature.portrait,
+          model: creature.model,
           groups: [`challenge-${creature.challengeRating}`, own.has(creature.id) ? "own" : "manual"],
           subject: { kind: "creature", creature },
           cargo: { kind: "creature", creature },

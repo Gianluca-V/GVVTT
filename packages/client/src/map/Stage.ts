@@ -34,7 +34,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { SeenScene, SeenToken } from "../table/model";
 import { CLOUDS, cloudValues, timeOf } from "./clouds";
 import { DETAIL } from "./fog";
-import { Furniture, groundUnder, type Standing } from "./furnish";
+import { BASE, Furniture, groundUnder, type Standing } from "./furnish";
 import { extend, FLOOR_HEIGHT, gridUpTo, shadowSheet } from "./grid";
 import { FINENESS } from "./lighting";
 import { Lights } from "./lights3d";
@@ -45,6 +45,7 @@ import { axesOf, FIELD_OF_VIEW, type Orbit, type Place } from "./orbit";
 const OBSIDIAN = "#14100e";
 const SLAB = "#4a403a";
 const BONE = "#f3e6d3";
+const PEDESTAL = "#2b2420";
 /** The surface of the clouds has at most this many pieces per side. */
 const FINEST = 400;
 
@@ -291,7 +292,12 @@ export class Stage {
     this.props.put(standings);
     this.lights.shine(tokens, standings);
     this.renderer.shadowMap.needsUpdate = true;
-    const drawn = new Set(standings.map(({ token }) => token.id));
+    const drawn = new Set(
+      standings.flatMap(({ token, isFigure }) => (isFigure ? [] : [token.id])),
+    );
+    const figures = new Set(
+      standings.flatMap(({ token, isFigure }) => (isFigure ? [token.id] : [])),
+    );
     for (const { id, position, size, color, hidden } of tokens) {
       if (drawn.has(id)) continue;
       const side = squaresOf(size);
@@ -311,7 +317,9 @@ export class Stage {
         this.bases.add(base);
       };
       add(side * 0.46, 0.06, height, OBSIDIAN);
-      add(side * 0.4, 0.08, height, color);
+      add(side * 0.42, BASE - 0.01, height, color);
+      // Under a figure only a ring keeps the color, so that the figure stands out.
+      if (figures.has(id)) add(side * 0.36, BASE, height, PEDESTAL);
       if (position.elevation === 0) continue;
       // Off the ground, a post and a mark tell which squares are under it.
       add(0.035, Math.abs(height), Math.min(0, height), BONE);

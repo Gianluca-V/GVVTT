@@ -35,7 +35,7 @@ import {
 import { t } from "../i18n";
 import { carried } from "../prep/carry";
 import { areaOf, cornerFor, dropCommand, fits, pictureCommand, turnCommand } from "../prep/place";
-import { combatOf, type Position, type SeenScene, type SeenToken, visionOf } from "../table/model";
+import { combatOf, isFigure, type Position, type SeenScene, type SeenToken, visionOf } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { assetUrl, Button, IconButton } from "../ui/controls";
@@ -61,11 +61,14 @@ type Models = typeof import("./furnish");
 function useModels(isNeeded: boolean) {
   const [models, setModels] = useState<Models>();
   const [failed, setFailed] = useState(false);
+  // Counts the uploaded models that finished loading, to arrange them again.
+  const [figures, setFigures] = useState(0);
   useEffect(() => {
     if (!isNeeded || models) return;
     import("./furnish").then(setModels, () => setFailed(true));
   }, [isNeeded, models]);
-  return { models, failed, fail: () => setFailed(true) };
+  useEffect(() => models?.onFigure(() => setFigures((count) => count + 1)), [models]);
+  return { models, figures, failed, fail: () => setFailed(true) };
 }
 
 type Tool = "move" | "measure" | "reveal" | "cover" | Stroke | "erase" | "light";
@@ -188,7 +191,7 @@ function SceneMap({
     const own = isGm ? undefined : tokens.find(({ actor }) => controls(actor));
     const acting = combatOf(entries, scene.id)?.currentTokenId;
     const token =
-      own ?? tokens.find(({ id }) => id === acting) ?? tokens.find(({ model }) => !model);
+      own ?? tokens.find(({ id }) => id === acting) ?? tokens.find((each) => !each.model || isFigure(each));
     if (!token) return { x: columns / 2, y: rows / 2 };
     const half = squaresOf(token.size) / 2;
     return { x: token.position.x + half, y: token.position.y + half };
@@ -206,15 +209,24 @@ function SceneMap({
         .sort((a, b) => squaresOf(b.size) - squaresOf(a.size)),
     [tokens, drag],
   );
-  const { models, failed: noModels, fail: dropModels } = useModels(shown.some(({ model }) => model));
+  const { models, figures, failed: noModels, fail: dropModels } = useModels(
+    shown.some((token) => (isFigure(token) ? solid : token.model)),
+  );
   const standings = useMemo(
-    () => (models && !noModels ? models.arrange(shown) : []),
-    [models, noModels, shown],
+    () => (models && !noModels ? models.arrange(shown, solid) : []),
+    [models, figures, noModels, shown, solid],
+  );
+  const standing = useMemo(
+    () => new Set(standings.flatMap(({ token, isFigure }) => (isFigure ? [token.id] : []))),
+    [standings],
   );
   /** The tokens with a face of their own: creatures, and what has no model that can be drawn. */
   const faces = useMemo(() => {
     const drawn = new Set(standings.map(({ token }) => token.id));
-    return shown.filter(({ id, model }) => !drawn.has(id) && (!model || models || noModels));
+    return shown.filter(
+      (token) =>
+        isFigure(token) || (!drawn.has(token.id) && (!token.model || models || noModels)),
+    );
   }, [shown, standings, models, noModels]);
   const sky = scene.fog && scene.autoVision ? (vision?.light ?? "bright") : "bright";
 
@@ -588,7 +600,7 @@ function SceneMap({
     if (!isGm || !selected) return;
     const press = (event: globalThis.KeyboardEvent) => {
       const isTurn =
-        event.key.toLowerCase() === "r" && selected.model && !event.ctrlKey && !event.metaKey;
+        event.key.toLowerCase() === "r" && (selected.model || selected.figure) && !event.ctrlKey && !event.metaKey;
       if ((event.key !== "Delete" && !isTurn) || event.repeat || isWriting(event.target)) return;
       if (document.querySelector("dialog[open]")) return;
       event.preventDefault();
@@ -619,6 +631,7 @@ function SceneMap({
       return standing.on ? Math.max(own, closeness(standing.on)) + 0.01 : own;
     };
     return standings
+      .filter(({ isFigure }) => !isFigure)
       .map((standing) => ({ standing, near: closeness(standing) }))
       .sort((a, b) => a.near - b.near)
       .map(({ standing }) => ({
@@ -747,6 +760,7 @@ function SceneMap({
                   <TokenMark
                     token={{ ...token, position: { ...token.position, x: 0, y: 0 } }}
                     moving={drag?.token.id === token.id}
+                    isStanding={standing.has(token.id)}
                   />
                 </div>
               );

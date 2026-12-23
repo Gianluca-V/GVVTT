@@ -10,7 +10,16 @@ import { TokenFace } from "./TokenFace";
 /** More than these would hide the token. The plate of the chosen one lists them all. */
 const STATES_SHOWN = 4;
 
-export function TokenMark({ token, moving }: { token: SeenToken; moving: boolean }) {
+export function TokenMark({
+  token,
+  moving,
+  isStanding = false,
+}: {
+  token: SeenToken;
+  moving: boolean;
+  /** Its model is already there: this is only its name, its states and where to press. */
+  isStanding?: boolean;
+}) {
   const { entries, selected, select, target, aim } = useTable();
   const { id, name, position, size, color, health, hidden, conditions } = token;
   const statuses = token.statuses ?? [];
@@ -35,6 +44,7 @@ export function TokenMark({ token, moving }: { token: SeenToken; moving: boolean
     isTarget ? "token-target" : "",
     isActing ? "token-acting" : "",
     moving ? "token-moving" : "",
+    isStanding ? "token-standing" : "",
   ];
 
   return (
@@ -57,9 +67,9 @@ export function TokenMark({ token, moving }: { token: SeenToken; moving: boolean
         else select(id);
       }}
     >
-      <TokenFace token={token} />
+      {isStanding ? <span className="token-face" /> : <TokenFace token={token} />}
       {health === "bloodied" ? <HealthIcon health={health} /> : null}
-      {health === "down" ? (
+      {health === "down" && !isStanding ? (
         <svg className="token-cross" viewBox="0 0 10 10" aria-hidden>
           <path d="M2 2.2 8 7.9M7.8 2 2.1 8" />
         </svg>

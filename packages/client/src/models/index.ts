@@ -45,10 +45,11 @@ const boxes = new WeakMap<Built, Box3>();
 
 /** The box around a model, in its own measures. */
 export function boxOf(model: Built): Box3 {
+  if (model.box) return model.box;
   const known = boxes.get(model);
   if (known) return known;
   const box = new Box3();
-  for (const part of model.parts.values()) {
+  for (const part of [...model.parts.values(), ...(model.own ?? []).map(({ shape }) => shape)]) {
     part.computeBoundingBox();
     if (part.boundingBox) box.union(part.boundingBox);
   }

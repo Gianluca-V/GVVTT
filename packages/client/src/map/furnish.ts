@@ -1,5 +1,6 @@
-import { SIZES, squaresOf } from "@gvvtt/rules";
+import { SIZES, type Size, squaresOf } from "@gvvtt/rules";
 import {
+  type BufferGeometry,
   Group,
   InstancedMesh,
   type Material,
@@ -12,10 +13,13 @@ import {
 } from "three";
 import { boxOf, modelOf, propOf, sideOf } from "../models";
 import type { Built, Shelf } from "../models/kit";
-import { createMaterials, type Surface } from "../models/surfaces";
-import type { SeenToken } from "../table/model";
+import { createMaterials, GHOST, type Surface } from "../models/surfaces";
+import { isFigure, type SeenToken } from "../table/model";
 import type { Point } from "./camera";
+import { figureOf } from "./figures";
 import type { Place } from "./orbit";
+
+export { onFigure } from "./figures";
 
 const FEET_PER_SQUARE = 5;
 
@@ -28,7 +32,23 @@ export interface Standing extends Place {
   scale: number;
   /** What it stands on, when it is a piece of furniture. */
   on?: Standing;
+  /** Somebody, on the base of a token of its own. */
+  isFigure?: true;
+  /** Somebody at 0 hit points, who lies on the floor. */
+  isDown?: true;
 }
+
+/** The height of the base under each figure. */
+export const BASE = 0.08;
+/** Figures are built for one square. The small ones are smaller than theirs. */
+const FIGURE_SCALE: Record<Size, number> = {
+  tiny: 0.5,
+  small: 0.75,
+  medium: 1,
+  large: 2,
+  huge: 3,
+  gargantuan: 4,
+};
 
 /** Up to this height, something is a floor to whatever is on it. */
 const STEP = 0.06;
@@ -54,19 +74,25 @@ function layerOf({ model, fixed }: SeenToken): number {
   return fixed ? 1 : 2;
 }
 
-/** Where each token with a known model stands: a candle goes on top of the table under it. */
-export function arrange(tokens: readonly SeenToken[]): Standing[] {
+/**
+ * Where each token with a known model stands: a candle goes on top of the table under it. On a
+ * map seen from above, creatures and people are the round token with their picture instead.
+ */
+export function arrange(tokens: readonly SeenToken[], withFigures = true): Standing[] {
   const placed: Standing[] = [];
   const order = tokens
-    .filter(({ model }) => model)
+    .filter((token) => (token.model || token.figure) && (withFigures || !isFigure(token)))
     .sort(
       (a, b) =>
         layerOf(a) - layerOf(b) || SIZES.indexOf(b.size) - SIZES.indexOf(a.size),
     );
   for (const token of order) {
-    const { model: id = "", color, position, size, rotation = 0 } = token;
-    const model = modelOf(id, color);
+    const { model: id = "", figure, color, position, size, rotation = 0 } = token;
+    const uploaded = figure && figureOf(figure.assetId);
+    const model = uploaded ?? modelOf(id, color);
     if (!model) continue;
+    const somebody = isFigure(token);
+    const [turned, grown] = uploaded ? [figure?.turn ?? 0, figure?.scale ?? 1] : [0, 1];
     const half = squaresOf(size) / 2;
     const standing: Standing = {
       token,
@@ -74,10 +100,13 @@ export function arrange(tokens: readonly SeenToken[]): Standing[] {
       x: position.x + half,
       y: position.y + half,
       z: position.elevation / FEET_PER_SQUARE,
-      turn: (rotation * Math.PI) / 180,
-      scale: (half * 2) / sideOf(id),
+      turn: ((rotation + turned) * Math.PI) / 180,
+      scale: somebody ? FIGURE_SCALE[size] * grown : (half * 2) / sideOf(id),
+      ...(somebody ? { isFigure: true } : {}),
+      ...(somebody && token.health === "down" ? { isDown: true } : {}),
     };
-    settle(standing, placed, climbs(id));
+    settle(standing, placed, !somebody && climbs(id));
+    if (somebody) standing.z += BASE;
     placed.push(standing);
   }
   return placed;
@@ -94,6 +123,7 @@ function settle(standing: Standing, placed: readonly Standing[], isSmall: boolea
   const { min, max } = boxOf(standing.model);
   const own = (Math.max(max.x - min.x, max.z - min.z) / 2) * standing.scale;
   for (const under of placed) {
+    if (under.isFigure) continue;
     if (under.token.position.elevation !== standing.token.position.elevation) continue;
     const rise = under.model.top * under.scale;
     if (rise === 0 || under.z + rise <= standing.z) continue;
@@ -175,9 +205,10 @@ const CLEAR = new Set<Surface>(["glass", "water", "fire"]);
 /** Everything that decides how the models look, to draw them again only when it changes. */
 export const lookOf = (standings: readonly Standing[]): string =>
   standings
-    .map(({ token: { model, color, hidden }, x, y, z, turn, scale }) =>
-      [model, color, hidden, x, y, z, turn, scale].join(),
-    )
+    .map((standing) => {
+      const { x, y, z, turn, scale, isDown } = standing;
+      return [alike(standing), x, y, z, turn, scale, isDown].join();
+    })
     .join(";");
 
 /**
@@ -189,9 +220,10 @@ export class Furniture extends Group {
   private readonly ghost: Record<Surface, Material>;
   private readonly shadow = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
   private readonly lampShadow = new MeshDistanceMaterial();
+  private readonly own = new Map<string, Material>();
   private look = "";
 
-  constructor(cover: (material: Material) => void = () => undefined) {
+  constructor(private readonly cover: (material: Material) => void = () => undefined) {
     super();
     this.solid = createMaterials(false, cover);
     this.ghost = createMaterials(true, cover);
@@ -209,17 +241,39 @@ export class Furniture extends Group {
       const [first] = same;
       if (!first) continue;
       const { hidden } = first.token;
-      for (const [surface, shape] of first.model.parts) {
-        const mesh = new InstancedMesh(shape, (hidden ? this.ghost : this.solid)[surface], same.length);
+      const draw = (shape: BufferGeometry, material: Material, isClear: boolean, isLit = true) => {
+        const mesh = new InstancedMesh(shape, material, same.length);
         for (const [index, standing] of same.entries()) mesh.setMatrixAt(index, matrixOf(standing));
-        mesh.castShadow = !hidden && !CLEAR.has(surface);
-        mesh.receiveShadow = surface !== "fire";
+        mesh.castShadow = !hidden && !isClear;
+        mesh.receiveShadow = isLit;
         mesh.customDepthMaterial = this.shadow;
         mesh.customDistanceMaterial = this.lampShadow;
         this.add(mesh);
+      };
+      for (const [surface, shape] of first.model.parts) {
+        const material = (hidden ? this.ghost : this.solid)[surface];
+        draw(shape, material, CLEAR.has(surface), surface !== "fire");
+      }
+      for (const { shape, material } of first.model.own ?? []) {
+        draw(shape, this.ownOf(material, hidden), material.transparent);
       }
     }
     return true;
+  }
+
+  /** The material of an uploaded model, with what this map adds to it. */
+  private ownOf(material: Material, isGhost: boolean): Material {
+    const key = `${material.uuid} ${isGhost}`;
+    const known = this.own.get(key);
+    if (known) return known;
+    const made = material.clone();
+    if (isGhost) {
+      made.transparent = true;
+      made.opacity *= GHOST;
+    }
+    this.cover(made);
+    this.own.set(key, made);
+    return made;
   }
 
   /** The shapes stay: every map shares them. */
@@ -233,20 +287,30 @@ export class Furniture extends Group {
     for (const materials of [this.solid, this.ghost]) {
       for (const material of Object.values(materials)) material.dispose();
     }
+    for (const material of this.own.values()) material.dispose();
     this.shadow.dispose();
     this.lampShadow.dispose();
   }
 }
 
-const alike = ({ token: { model, color, hidden } }: Standing) => `${model} ${color} ${hidden}`;
+/** The color of a figure is its own, so its token may have any. */
+function alike({ token: { model, figure, color, hidden }, isFigure, model: { own } }: Standing) {
+  return `${own ? figure?.assetId : model} ${isFigure ? "" : color} ${hidden}`;
+}
 
 const UP = new Vector3(0, 1, 0);
 
 /** The grid has its rows towards the viewer and its heights upwards, as three.js expects. */
-function matrixOf({ x, y, z, turn, scale }: Standing): Matrix4 {
-  return new Matrix4().compose(
+function matrixOf({ x, y, z, turn, scale, model, isDown }: Standing): Matrix4 {
+  const matrix = new Matrix4().compose(
     new Vector3(x, z, y),
     new Quaternion().setFromAxisAngle(UP, -turn),
     new Vector3(scale, scale, scale),
+  );
+  if (!isDown) return matrix;
+  // On its back, with its middle where it stood.
+  const { min, max } = boxOf(model);
+  return matrix.multiply(
+    new Matrix4().makeRotationX(-Math.PI / 2).setPosition(0, -min.z, max.y / 2),
   );
 }

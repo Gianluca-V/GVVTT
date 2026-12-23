@@ -38,8 +38,9 @@ export function PreparePanel() {
       <Actors kind="character" />
       <Actors kind="npc" />
       <Players />
-      <Items />
+      <Bestiary />
       <Props />
+      <Items />
       <History />
       <Trash />
     </div>
@@ -138,7 +139,6 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
       <Button onClick={() => edit({ kind })}>
         {isNpc ? t.prepare.newNpc : t.sheet.newCharacter}
       </Button>
-      {isNpc ? <Bestiary /> : null}
     </Section>
   );
 }

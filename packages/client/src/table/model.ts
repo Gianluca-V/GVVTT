@@ -3,6 +3,7 @@ import type {
   CharacterSheet,
   Condition,
   Content,
+  Figure,
   Item,
   LightRadius,
   NpcSheet,
@@ -52,6 +53,8 @@ export interface SeenToken {
   emblem?: string;
   /** The model that it is drawn with instead, the same in 2D and in 3D. */
   model?: string;
+  /** The model that somebody uploaded for it. It goes before the other. */
+  figure?: Figure;
   /** Degrees that the model is turned clockwise. */
   rotation?: number;
   /** Part of the place, like a wall: nobody moves it by accident. */
@@ -65,6 +68,15 @@ export interface SeenToken {
   /** Only for the GM and the owner. */
   hp?: { current: number; max: number };
 }
+
+/** Creatures and people stand on their token, instead of being the token like a table is. */
+export const isFigure = ({
+  model,
+  figure,
+}: {
+  model?: string | undefined;
+  figure?: Figure | undefined;
+}): boolean => figure !== undefined || /^(creature|npc)-/.test(model ?? "");
 
 export interface SeenCombat {
   id: string;

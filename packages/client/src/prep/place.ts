@@ -16,6 +16,13 @@ import type { Cargo, Placeable } from "./carry";
 /** The color of a token tells its side: old copper for the party, blood for its enemies. */
 const COLORS = { character: "#4fa39a", npc: "#e5534b" };
 
+/** How the token of somebody looks: its picture in 2D, and its model in both. */
+const looksOf = ({ portrait, model, figure }: Pick<NpcInput, "portrait" | "model" | "figure">) => ({
+  ...(portrait ? { image: portrait } : {}),
+  ...(model ? { model } : {}),
+  ...(figure ? { figure } : {}),
+});
+
 /**
  * Puts a character or a creature on the map. Hit points live in the creature, so each token after
  * the first gets a creature of its own.
@@ -40,7 +47,7 @@ export function placeCommand(
     position,
     color: COLORS[actor.kind],
     hidden: actor.kind === "npc",
-    ...(entity.portrait ? { image: entity.portrait } : {}),
+    ...looksOf(entity),
   };
   if (actor.kind === "character" || !placed) {
     return { type: "entity.create", kind: "token", data: { ...token, actor } };
@@ -82,7 +89,7 @@ export function newCreatureCommand(
   npc: NpcInput,
   wanted: { x: number; y: number },
 ): Command {
-  const { id, name, size = "medium", portrait } = npc;
+  const { id, name, size = "medium" } = npc;
   const token = {
     sceneId: scene.id,
     name,
@@ -91,7 +98,7 @@ export function newCreatureCommand(
     color: COLORS.npc,
     hidden: true,
     actor: { kind: "npc", id },
-    ...(portrait ? { image: portrait } : {}),
+    ...looksOf(npc),
   };
   return {
     type: "entity.create-many",

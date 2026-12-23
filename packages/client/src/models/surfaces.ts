@@ -206,7 +206,7 @@ const LOOKS: Record<Exclude<Surface, "fire">, { roughness: number; metalness?: n
 };
 
 /** Opacity of what somebody hidden sees through, such as a trap that only the GM knows. */
-const GHOST = 0.45;
+export const GHOST = 0.45;
 
 /**
  * One material for each surface, shared by all the models of a view. `finish` lets the view add

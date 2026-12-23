@@ -6,9 +6,10 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import { TokenFace } from "../map/TokenFace";
+import { Turntable } from "../prep/Picture";
 import { newCreatureCommand } from "../prep/place";
 import { challengeText } from "../sheet/NpcView";
-import { byName, type Campaign, listOf } from "../table/model";
+import { byName, type Campaign, isFigure, listOf } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, SelectField, ToggleSet } from "../ui/controls";
 import { Dialog } from "../ui/Dialog";
@@ -246,7 +247,9 @@ function CreatureEntry({ creature }: { creature: Monster }) {
 
   return (
     <Entry
-      emblem={<Emblem icon={CREATURE_ICON} image={made.portrait} />}
+      emblem={
+        made.portrait || !made.model ? <Emblem icon={CREATURE_ICON} image={made.portrait} /> : null
+      }
       facts={[
         t.sizes[made.size ?? "medium"],
         made.creatureType,
@@ -260,6 +263,7 @@ function CreatureEntry({ creature }: { creature: Monster }) {
         .join(" · ")}
       text={made.description ?? ""}
     >
+      <Turntable look={{ model: made.model }} />
       <ToggleSet
         label={t.catalog.variants}
         choices={workshop.CREATURE_VARIANTS.map(({ id, name }) => [id, name] as const)}
@@ -340,6 +344,7 @@ function TokenDialog({ id, onClose }: { id: string; onClose(): void }) {
               .join(" · ")}
           </p>
         </div>
+        {isFigure(token) ? <Turntable look={token} /> : null}
         {text ? <p className="prose">{text}</p> : null}
         {!text && !isGm && !details ? <p className="empty">{t.details.nothing}</p> : null}
         {details ? <KnownFacts details={details} /> : null}

@@ -1192,6 +1192,36 @@ button.turn:hover {
   object-fit: cover;
 }
 
+/* The model of a creature, seen whole. */
+.token-face .token-figure {
+  object-fit: contain;
+  scale: 1.08;
+}
+
+.token-face:has(.token-figure) {
+  background: radial-gradient(
+    circle at 50% 35%,
+    color-mix(in srgb, var(--token) 40%, #94877a),
+    color-mix(in srgb, var(--token) 30%, var(--gv-obsidiana))
+  );
+}
+
+/* Under its base, so that it does not cover its feet. */
+.token-standing .token-name {
+  top: calc(100% + 0.5rem);
+}
+
+/* In 3D the model stands on its own base: only its name, its states and its marks show here. */
+.token-standing .token-face {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+
+.token-standing.token-hidden::after {
+  opacity: 0.6;
+}
+
 /* The ring keeps the side; the broken heart over it tells the wounds. */
 .token-bloodied .token-face {
   border-style: dashed;
@@ -3589,6 +3619,85 @@ button.row-name:hover {
   font-weight: 700;
   line-height: 1.15;
   text-align: center;
+}
+
+.fields-pair {
+  grid-template-columns: 1fr 1fr;
+}
+
+.prop > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.model-item {
+  position: relative;
+}
+
+.model-item .model-more {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  width: 2rem;
+  min-width: 0;
+  height: 2rem;
+  min-height: 0;
+  background: color-mix(in srgb, var(--gv-obsidiana) 72%, transparent);
+}
+
+.model[aria-pressed="true"] {
+  border-color: var(--gv-llama);
+}
+
+/* A picture where a list has an emblem. */
+:is(.prop, .catalog-row) > .model-picture {
+  flex: none;
+  width: 2.75rem;
+  margin: 0;
+  overflow: hidden;
+}
+
+.turntable {
+  width: 100%;
+  max-width: 18rem;
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border-radius: 4px;
+  background: radial-gradient(circle at 50% 40%, #4a413b, #211b18);
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.turntable:active {
+  cursor: grabbing;
+}
+
+.look-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.look-row .turntable {
+  width: 11rem;
+  margin: 0;
+}
+
+.look-choices {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+}
+
+.gallery {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.gallery .models {
+  max-height: 24rem;
+  overflow-y: auto;
 }
 
 .model-picture {

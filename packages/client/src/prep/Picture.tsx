@@ -1,43 +1,51 @@
-import { tokenOfProp } from "@gvvtt/rules";
-import type { Prop } from "@gvvtt/rules/workshop";
-import { Castle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import type { Shot } from "../map/photo";
-import type { SeenToken } from "../table/model";
-import { EMBLEMS, Emblem, ITEM_ICONS } from "../ui/emblems";
-import type { Placeable } from "./carry";
+import type { LucideIcon } from "lucide-react";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { t } from "../i18n";
+import type { Shot, turntable } from "../map/photo";
+import { Emblem } from "../ui/emblems";
+import { type Look, shotOfLook } from "./shots";
 
-type Subject = { prop: Prop } | { place: Placeable; look: string };
+/** The picture of a shot, once it is taken. The key of the shot stands for all of it. */
+export function usePicture(shot: Shot | undefined, isWanted = true): string | undefined {
+  const [picture, setPicture] = useState<{ key: string; image: string | undefined }>();
+  const latest = useRef(shot);
+  latest.current = shot;
+  const key = shot?.key;
 
-const ORIGIN = { x: 0, y: 0 };
+  useEffect(() => {
+    if (!isWanted || key === undefined) return;
+    let forget: (() => void) | undefined;
+    let isGone = false;
+    void import("../map/photo").then(
+      ({ takePicture }) => {
+        if (isGone || !latest.current) return;
+        forget = takePicture(latest.current, (image) => setPicture({ key, image }));
+      },
+      () => undefined,
+    );
+    return () => {
+      isGone = true;
+      forget?.();
+    };
+  }, [isWanted, key]);
 
-/** What a list shows of something that is still nowhere, so nothing in it is hidden. */
-const shown = (data: Omit<ReturnType<typeof tokenOfProp>, "hidden">, id: string): SeenToken => ({
-  ...{ id, sceneId: "", conditions: [], position: { ...ORIGIN, elevation: 0 } },
-  ...data,
-  hidden: false,
-});
-
-function shotOf(subject: Subject): Shot {
-  if ("prop" in subject) {
-    const { prop } = subject;
-    const tokens = () => [shown(tokenOfProp(prop), prop.id)];
-    return { key: prop.id, tokens, width: 176, height: 176 };
-  }
-  const { place, look } = subject;
-  const tokens = () =>
-    place.build("", ORIGIN).tokens.map((token, index) => shown(token, String(index)));
-  return { key: look, tokens, width: 352, height: 264, isPlace: true };
+  return picture?.key === key ? picture?.image : undefined;
 }
 
-/** The model of a prop or of a whole place, taken when it comes into view. */
-export function Picture(subject: Subject) {
+/** The model of something, taken when it comes into view. */
+export function Picture({
+  shot,
+  icon,
+  color,
+}: {
+  shot: Shot;
+  /** What is there until the picture is taken, or instead of it. */
+  icon: LucideIcon;
+  color?: string | undefined;
+}) {
   const frame = useRef<HTMLSpanElement>(null);
   const [isSeen, setSeen] = useState(false);
-  const [picture, setPicture] = useState<string>();
-  const latest = useRef(subject);
-  latest.current = subject;
-  const key = "prop" in subject ? subject.prop.id : subject.look;
+  const picture = usePicture(shot, isSeen);
 
   useEffect(() => {
     const element = frame.current;
@@ -49,32 +57,74 @@ export function Picture(subject: Subject) {
     return () => observer.disconnect();
   }, []);
 
-  // The key stands for the whole subject.
+  return (
+    <span ref={frame} className="model-picture">
+      {picture ? (
+        <img src={picture} alt="" draggable={false} />
+      ) : (
+        <Emblem icon={icon} color={color} />
+      )}
+    </span>
+  );
+}
+
+/** Somebody seen from every side. Dragging it, or the arrows, turn it. */
+export function Turntable({ look }: { look: Look }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const table = useRef<ReturnType<typeof turntable>>(undefined);
+  const grabbed = useRef<number>(undefined);
+  const shot = shotOfLook(look, 360);
+  const latest = useRef(shot);
+  latest.current = shot;
+  const key = shot?.key;
+
   useEffect(() => {
-    if (!isSeen) return;
-    let forget: (() => void) | undefined;
+    if (key === undefined) return;
     let isGone = false;
     void import("../map/photo").then(
-      ({ takePicture }) => {
-        if (!isGone) forget = takePicture(shotOf(latest.current), setPicture);
+      (photo) => {
+        if (isGone || !canvas.current || !latest.current) return;
+        table.current = photo.turntable(latest.current, canvas.current);
       },
       () => undefined,
     );
     return () => {
       isGone = true;
-      forget?.();
+      table.current?.stop();
+      table.current = undefined;
     };
-  }, [isSeen, key]);
+  }, [key]);
 
+  if (!shot) return null;
   return (
-    <span ref={frame} className="model-picture">
-      {picture ? (
-        <img src={picture} alt="" draggable={false} />
-      ) : "prop" in subject ? (
-        <Emblem icon={EMBLEMS[subject.prop.emblem] ?? ITEM_ICONS.gear} color={subject.prop.color} />
-      ) : (
-        <Emblem icon={Castle} color="#d9a441" />
-      )}
-    </span>
+    <canvas
+      ref={canvas}
+      className="turntable"
+      role="img"
+      tabIndex={0}
+      aria-label={t.look.turntable}
+      title={t.look.turntable}
+      onPointerDown={(event: PointerEvent<HTMLCanvasElement>) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        grabbed.current = event.clientX;
+      }}
+      onPointerMove={(event) => {
+        if (grabbed.current === undefined) return;
+        table.current?.turn((grabbed.current - event.clientX) * 0.012);
+        grabbed.current = event.clientX;
+      }}
+      onPointerUp={() => {
+        grabbed.current = undefined;
+      }}
+      onPointerCancel={() => {
+        grabbed.current = undefined;
+      }}
+      onKeyDown={(event) => {
+        const by = { ArrowLeft: -0.3, ArrowRight: 0.3 }[event.key];
+        if (by === undefined) return;
+        event.preventDefault();
+        table.current?.turn(by);
+      }}
+    />
   );
 }

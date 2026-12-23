@@ -118,7 +118,7 @@ export function SelectedToken() {
           </IconButton>
           {isGm ? (
             <>
-              {selected.model ? (
+              {selected.model || selected.figure ? (
                 <IconButton
                   label={`${t.token.turn} (${t.token.turnKey})`}
                   onClick={() => run(turnCommand(selected))}
