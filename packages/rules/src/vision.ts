@@ -352,6 +352,29 @@ export function eraseWall(walls: readonly Wall[], { from, to }: Pick<Wall, "from
   return walls.filter((wall) => !joins(wall, from, to));
 }
 
+/** The side of its squares that the back of something is against. At 0 degrees, the north. */
+export function backOf({
+  position: { x, y },
+  size,
+  rotation = 0,
+}: {
+  position: Corner;
+  size: Size;
+  rotation?: number | undefined;
+}): Pick<Wall, "from" | "to"> {
+  const side = squaresOf(size);
+  const corners = [
+    { x, y },
+    { x: x + side, y },
+    { x: x + side, y: y + side },
+    { x, y: y + side },
+  ];
+  const [from = { x, y }, to = { x, y }] = [0, 1].map(
+    (next) => corners[(Math.round(rotation / 90) + next) % 4],
+  );
+  return { from, to };
+}
+
 export function joins(wall: Wall, a: Corner, b: Corner): boolean {
   const same = (one: Corner, other: Corner) => one.x === other.x && one.y === other.y;
   return (same(wall.from, a) && same(wall.to, b)) || (same(wall.from, b) && same(wall.to, a));

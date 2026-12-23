@@ -57,6 +57,33 @@ describe("props with a model", () => {
     expect(seen("beyond")).toHaveProperty("light");
   });
 
+  it("swings the door that stands on a wall that opens, as the same change", () => {
+    const { table, gm } = createEncounter();
+    const doorway = { from: { x: 4, y: 5 }, to: { x: 4, y: 6 } };
+    gm({
+      type: "entity.update",
+      kind: "scene",
+      id: "cave",
+      patch: { walls: [{ ...doorway, door: "closed" }] },
+    });
+    const add = (id: string, x: number, model: string, rotation = 0) =>
+      gm({ type: "entity.create", kind: "token", data: prop(id, x, { model, rotation, fixed: true }) });
+    // Its back is against the east side of its square.
+    add("oak", 3, "door-wood", 90);
+    add("other-side", 3, "door-wood", 270);
+    add("window", 3, "window-wood", 90);
+    const models = () =>
+      ["oak", "other-side", "window"].map((id) => table.store.get("token", id)?.model);
+    const swing = (open: boolean) => gm({ type: "door.set", sceneId: "cave", ...doorway, open });
+    swing(true);
+    expect(models()).toEqual(["door-wood-open", "door-wood", "window-wood"]);
+    gm({ type: "history.undo" });
+    expect(models()).toEqual(["door-wood", "door-wood", "window-wood"]);
+    swing(true);
+    swing(false);
+    expect(models()).toEqual(["door-wood", "door-wood", "window-wood"]);
+  });
+
   it("builds a place with its walls as one change", () => {
     const { table, gm } = createEncounter();
     const before = table.store.get("scene", "cave")?.walls ?? [];

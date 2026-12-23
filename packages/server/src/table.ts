@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import {
   type Attack,
   applyDamage,
+  backOf,
   brighterOf,
   type AttackRoll,
   type CharacterSheet,
@@ -92,6 +93,8 @@ const ROLL_LOG_SIZE = 100;
 const SRD_PACK = createSrdPack(SPANISH_SRD);
 const SRD_ITEM_IDS: ReadonlySet<string> = new Set(SRD_PACK.items?.map(({ id }) => id));
 const secureRng: Rng = (sides) => randomInt(1, sides + 1);
+/** The models that also exist open, with the same name and `-open` after it. */
+const DOOR_MODEL = /^(door-[a-z]+|portcullis|bars)(-open)?$/;
 const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
 
 /** Every change to a campaign goes through `execute`, whoever asks for it. */
@@ -668,12 +671,24 @@ export class Table {
 
   private setDoor(actor: Actor, { sceneId, from, to, open }: CommandOf<"door.set">) {
     const label = open ? "open door" : "close door";
-    return this.changeWalls(actor, sceneId, label, (walls) => {
+    const scene = this.find("scene", sceneId);
+    return this.change(actor, label, (tx) => {
+      const walls = scene.walls ?? [];
       const door = walls.find((wall) => joins(wall, from, to));
       if (!door?.door) throw new TableError("invalid", "There is no door there");
-      return walls.map((wall) =>
-        wall === door ? { ...wall, door: open ? "open" : "closed" } : wall,
-      );
+      tx.put("scene", {
+        ...scene,
+        walls: walls.map((wall) => (wall === door ? { ...wall, door: open ? "open" : "closed" } : wall)),
+      });
+      // What everybody sees there swings with it.
+      for (const token of this.store.list("token")) {
+        if (token.sceneId !== sceneId || !token.model || !DOOR_MODEL.test(token.model)) continue;
+        const back = backOf(token);
+        if (!joins(door, back.from, back.to)) continue;
+        const shut = token.model.replace(/-open$/, "");
+        tx.put("token", { ...token, model: open ? `${shut}-open` : shut });
+      }
+      return { sceneId };
     });
   }
 
