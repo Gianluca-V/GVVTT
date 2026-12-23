@@ -828,6 +828,7 @@ export const es = {
       treasure: "Tesoros y pistas",
       danger: "Peligros",
       place: "Lugares",
+      building: "Construcción",
     },
   },
   emblems: {

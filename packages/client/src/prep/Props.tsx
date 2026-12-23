@@ -1,4 +1,4 @@
-import type { Prop } from "@gvvtt/rules/workshop";
+import type { Prop, PropGroup } from "@gvvtt/rules/workshop";
 import { useState } from "react";
 import { useWorkshop } from "../catalog/Details";
 import { t } from "../i18n";
@@ -10,7 +10,7 @@ import { ItemName } from "../ui/ItemName";
 import { draggable } from "./carry";
 import { propCommand } from "./place";
 
-const GROUPS = Object.entries(t.props.groups) as [Prop["group"], string][];
+const GROUPS = Object.entries(t.props.groups) as [PropGroup, string][];
 
 /** Furniture, lights, traps and the like, which go to the map with one touch. */
 export function Props() {
@@ -35,7 +35,7 @@ export function Props() {
           {GROUPS.map(([group, label]) => (
             <fieldset key={group} className="props" disabled={!scene}>
               <legend>{label}</legend>
-              {workshop.PROPS.filter((prop) => prop.group === group).map((prop) => (
+              {workshop.PROP_CATEGORIES.filter((each) => each.group === group).flatMap(({ props }) => props).map((prop) => (
                 <button key={prop.id} type="button" className="prop" onClick={() => place(prop)} {...draggable({ kind: "prop", prop })}>
                   <Emblem icon={EMBLEMS[prop.emblem] ?? ITEM_ICONS.gear} color={prop.color} />
                   {prop.name}
