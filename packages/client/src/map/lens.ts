@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { SeenScene } from "../table/model";
 import { type Camera, fit, moveBy, open, type Point, positionAt, SQUARE, zoomAt } from "./camera";
 import { groundAt, openOrbit, type Orbit, pan, type Place, quarter, type Seen, seen, turn, whole, zoom } from "./orbit";
@@ -30,7 +30,11 @@ interface Box {
 
 export function useFlatLens(scene: SeenScene, box: Box, focus: Point): Lens & { camera: Camera } {
   const [chosen, setChosen] = useState<Camera | "whole">();
-  const camera = chosen === "whole" ? fit(scene, box) : (chosen ?? open(scene, box, focus));
+  const { columns, rows } = scene;
+  const camera = useMemo(() => {
+    if (typeof chosen === "object") return chosen;
+    return chosen ? fit({ columns, rows }, box) : open({ columns, rows }, box, focus);
+  }, [chosen, columns, rows, box, focus]);
   const change = (next: (camera: Camera) => Camera) =>
     setChosen((current) => next(typeof current === "object" ? current : camera));
   const square = SQUARE * camera.zoom;
@@ -47,7 +51,12 @@ export function useFlatLens(scene: SeenScene, box: Box, focus: Point): Lens & { 
 
 export function useOrbitLens(scene: SeenScene, box: Box, focus: Point): OrbitLens {
   const [chosen, setChosen] = useState<Orbit | "whole">();
-  const orbit = chosen === "whole" ? whole(scene, box) : (chosen ?? openOrbit(scene, box, focus));
+  const { columns, rows } = scene;
+  // The same one until the view moves, so that whoever draws with it knows that it did not.
+  const orbit = useMemo(() => {
+    if (typeof chosen === "object") return chosen;
+    return chosen ? whole({ columns, rows }, box) : openOrbit({ columns, rows }, box, focus);
+  }, [chosen, columns, rows, box, focus]);
   const change = (next: (orbit: Orbit) => Orbit) =>
     setChosen((current) => next(typeof current === "object" ? current : orbit));
   return {

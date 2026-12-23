@@ -44,7 +44,7 @@ import {
   stretchCommand,
   turnCommand,
 } from "../prep/place";
-import { combatOf, isFigure, isParticles, type Position, type SeenScene, type SeenToken, visionOf, walks } from "../table/model";
+import { combatOf, type Entries, isFigure, isParticles, listOf, type Position, type SeenScene, type SeenToken, visionOf, walks } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { assetUrl, Button, IconButton } from "../ui/controls";
@@ -70,7 +70,7 @@ const FlatLayer = lazy(() => import("../effects/FlatLayer"));
 
 /** The models, which load apart and only when a map has some. */
 type Models = typeof import("./furnish");
-function useModels(isNeeded: boolean) {
+function useModels(isNeeded: boolean, entries: Entries) {
   const [models, setModels] = useState<Models>();
   const [failed, setFailed] = useState(false);
   // Counts the uploaded models that finished loading, to arrange them again.
@@ -79,6 +79,12 @@ function useModels(isNeeded: boolean) {
     if (!isNeeded || models) return;
     import("./furnish").then(setModels, () => setFailed(true));
   }, [isNeeded, models]);
+  // Those of the other scenes, which are not built until somebody opens them.
+  const isLoaded = entries.size > 0;
+  useEffect(
+    () => (isLoaded ? models?.buildAhead(listOf<SeenToken>(entries, "token")) : undefined),
+    [models, isLoaded],
+  );
   useEffect(() => models?.onFigure(() => setFigures((count) => count + 1)), [models]);
   return { models, figures, failed, fail: () => setFailed(true) };
 }
@@ -198,9 +204,10 @@ function SceneMap({
     const edges = scene.autoVision ? vision?.edges : undefined;
     return shades && coverOf(scene, shades, edges, fogStyle, JSON.parse(built));
   }, [scene, vision, fogStyle, built]);
+  const lamps = JSON.stringify(glowsOf(tokens));
   const lamplight = useMemo(
-    () => lightingOf(scene, glowsOf(tokens), scene.fog && scene.autoVision ? vision : undefined),
-    [scene, tokens, vision],
+    () => lightingOf(scene, JSON.parse(lamps), scene.fog && scene.autoVision ? vision : undefined),
+    [scene, lamps, vision],
   );
   const { tokens: placed, cover, lighting } = useMotion(tokens, clearing, lamplight);
   // Walls only matter, and only show, while the scene works out what everybody sees.
@@ -237,6 +244,7 @@ function SceneMap({
   );
   const { models, figures, failed: noModels, fail: dropModels } = useModels(
     shown.some((token) => (isFigure(token) ? solid : token.model && !isParticles(token.model))),
+    entries,
   );
   const standings = useMemo(
     () => (models && !noModels ? models.arrange(shown, solid) : []),
@@ -717,10 +725,18 @@ function SceneMap({
   });
 
   const line = lineFor();
-  const shapes = solid ? solidShapes() : flatShapes();
+  /** What stands still, which is the same list while only creatures move. */
+  const things = useMemo(
+    () => (solid && models && !noModels ? models.arrange(shown, false) : standings),
+    [solid, models, noModels, shown, standings],
+  );
+  const shapes = useMemo(
+    () => (solid ? solidShapes() : flatShapes()),
+    [models, things, solid, solid && orbit.orbit, box],
+  );
 
   function flatShapes() {
-    return standings.map((standing) => ({
+    return things.map((standing) => ({
       standing,
       outline: (models?.cornersOf(standing).slice(0, 4) ?? []).map(({ x, y }) => ({
         x: x * SQUARE,
@@ -740,8 +756,7 @@ function SceneMap({
       const corners = models?.cornersOf(standing) ?? [];
       return standing.tiles ? edgeOf(lens, box, corners.slice(0, 4)) : corners.map((corner) => lens.seen(corner));
     };
-    return standings
-      .filter(({ isFigure }) => !isFigure)
+    return things
       .map((standing) => ({ standing, near: closeness(standing) }))
       .sort((a, b) => a.near - b.near)
       .map(({ standing }) => ({

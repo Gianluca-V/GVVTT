@@ -65,7 +65,7 @@ class Studio {
     if (this.props.put(standings)) {
       this.lights.frame(...sidesOf(standings));
       this.lights.shine(shown, standings);
-      this.renderer.shadowMap.needsUpdate = true;
+      this.lights.cast();
     }
     this.renderer.setSize(width, height, false);
     const isSomebody = standings.some(({ isFigure }) => isFigure);

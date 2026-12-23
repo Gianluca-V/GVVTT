@@ -1,4 +1,5 @@
 import { squaresOf } from "@gvvtt/rules";
+import { memo } from "react";
 import { t } from "../i18n";
 import { combatOf, type SeenToken } from "../table/model";
 import { useTable } from "../table/session";
@@ -10,7 +11,8 @@ import { TokenFace } from "./TokenFace";
 /** More than these would hide the token. The plate of the chosen one lists them all. */
 const STATES_SHOWN = 4;
 
-export function TokenMark({
+/** Drawn again only when its own token changes, and not whenever another one moves. */
+export const TokenMark = memo(function TokenMark({
   token,
   moving = false,
   isStanding = false,
@@ -99,4 +101,4 @@ export function TokenMark({
       </span>
     </button>
   );
-}
+});

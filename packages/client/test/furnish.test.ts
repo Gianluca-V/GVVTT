@@ -96,6 +96,38 @@ describe("the models on the map", () => {
     expect(furniture.put(arrange(trees.slice(1)))).toBe(true);
     furniture.dispose();
   });
+
+  it("leaves everything where it is while only creatures walk", () => {
+    const [table, candle] = [prop("table", 0, 0), prop("candle", 0, 0)];
+    const wolf = (x: number) => ({ ...prop("creature-wolf", x, 5), id: "wolf" });
+    const flat = arrange([table, candle, wolf(1)], false);
+    expect(arrange([table, candle, wolf(2)], false)).toBe(flat);
+    const solid = arrange([table, candle, wolf(3)]);
+    expect(solid.filter(({ isFigure }) => !isFigure)).toEqual(flat);
+    expect(solid.find(({ isFigure }) => isFigure)?.x).toBe(3.5);
+    // The candle falls with its table.
+    const moved = arrange([{ ...table, position: { x: 6, y: 0, elevation: 0 } }, candle], false);
+    expect(moved).not.toBe(flat);
+    expect(moved.find(({ token }) => token === candle)?.z).toBeLessThan(
+      flat.find(({ token }) => token === candle)?.z ?? 0,
+    );
+  });
+
+  it("tells where the shadows change: where something was and where it is", () => {
+    const furniture = new Furniture();
+    const [still, tree] = [prop("tree", 0, 0), prop("tree", 4, 0)];
+    furniture.put(arrange([still, tree]));
+    const meshes = [...furniture.children];
+    expect(furniture.put(arrange([still, { ...tree, position: { x: 7, y: 2, elevation: 0 } }]))).toBe(true);
+    expect(furniture.children).toEqual(meshes);
+    const half = (furniture.touched[0]?.x ?? 0) - 4;
+    expect(furniture.touched.map(({ x, y }) => [x - half, y - half])).toEqual([[4, 0], [7, 2]]);
+    furniture.put(arrange([still, { ...tree, hidden: true }]));
+    // What only the GM sees has no shadow.
+    furniture.put(arrange([still, { ...tree, hidden: true, position: { x: 1, y: 1, elevation: 0 } }]));
+    expect(furniture.touched).toEqual([]);
+    furniture.dispose();
+  });
 });
 
 describe("turning a model", () => {

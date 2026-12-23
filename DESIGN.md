@@ -165,6 +165,8 @@ A floor is one rectangle, drawn from corner to corner with its size in the middl
 ### Creatures and people
 A creature is a model in code too. In 3D it stands on the map; in 2D it is a round token with the picture of that model, because the ring, the health and the states live there. An uploaded image wins in 2D and an uploaded GLB in 3D.
 
+The 2D and the 3D map share one drawing (`map/Stage.ts`), which stays alive for as long as the page is open: a view only takes its canvas on and off the page. Every shader is prepared ahead, without stopping the page, from the samples of `Stage.prepare` and `Effects.samples`. A new material needs a sample there too, or the table stops the first time that it is seen. Shadows are drawn again only for the lights that reach what changed.
+
 ### Effects
 Effects are data: layers of particles and shapes in `packages/client/src/effects`, played the same on both maps. The color says the kind of magic or damage and the shape says what it does. One lasts under four seconds, leaves nothing behind and never hides the result of the dice: it starts when they have landed. Particles placed as props go on for as long as they are there; only the GM sees the handle that moves them. With reduced motion each one is a still picture that shows for a moment, and placed particles do not move.
 

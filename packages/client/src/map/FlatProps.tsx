@@ -1,13 +1,14 @@
 import type { LightLevel } from "@gvvtt/rules";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { SeenToken } from "../table/model";
 import type { Camera } from "./camera";
-import { FlatStage } from "./FlatStage";
 import type { Standing } from "./furnish";
+import { useReady } from "./keep";
+import { useStage } from "./useStage";
 
 /** Draws the models over the image of the 2D map. It covers the window, whatever the zoom. */
 export default function FlatProps({
-  scene: { columns, rows },
+  scene,
   sky,
   tokens,
   standings,
@@ -15,7 +16,7 @@ export default function FlatProps({
   box,
   onFail,
 }: {
-  scene: { columns: number; rows: number };
+  scene: { id: string; columns: number; rows: number };
   sky: LightLevel;
   tokens: readonly SeenToken[];
   standings: readonly Standing[];
@@ -23,45 +24,30 @@ export default function FlatProps({
   box: { width: number; height: number };
   onFail(): void;
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [stage, setStage] = useState<FlatStage>();
-  const fail = useRef(onFail);
-  useEffect(() => {
-    fail.current = onFail;
-  });
+  const host = useRef<HTMLDivElement>(null);
+  const stage = useStage(host, { sceneId: scene.id, isSolid: false, onFail });
+  const { columns, rows } = scene;
 
-  useEffect(() => {
-    const element = canvas.current;
-    if (!element) return;
-    let created: FlatStage | undefined;
-    try {
-      created = new FlatStage(element);
-    } catch {
-      fail.current();
-      return;
-    }
-    setStage(created);
-    const lost = () => fail.current();
-    element.addEventListener("webglcontextlost", lost);
-    return () => {
-      element.removeEventListener("webglcontextlost", lost);
-      setStage(undefined);
-      created.dispose();
-    };
-  }, []);
-
-  useLayoutEffect(() => stage?.setFloor(columns, rows, sky), [stage, columns, rows, sky]);
+  useLayoutEffect(() => {
+    if (!stage) return;
+    stage.measure(columns, rows);
+    // The fog and the night are other layers of the page.
+    stage.setFog({ columns, rows }, undefined);
+    stage.setLighting({ columns, rows }, undefined, sky);
+  }, [stage, columns, rows, sky]);
   useLayoutEffect(() => stage?.setTokens(tokens, standings), [stage, tokens, standings]);
+  const isReady = useReady(stage);
   // Before the browser paints, so that the models move together with the rest of the map.
-  useLayoutEffect(() => stage?.render(camera, box));
+  useLayoutEffect(() => stage?.render({ camera }, box));
 
   return (
-    <canvas
-      ref={canvas}
+    <div
+      ref={host}
       className="flat-props"
       style={{
         width: box.width,
         height: box.height,
+        visibility: isReady ? undefined : "hidden",
         // It lives inside the map, which is moved and scaled: this undoes both.
         transform: `scale(${1 / camera.zoom}) translate(${-camera.x}px, ${-camera.y}px)`,
       }}

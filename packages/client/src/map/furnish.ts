@@ -19,6 +19,7 @@ import { createMaterials, GHOST, type Surface } from "../models/surfaces";
 import { isFigure, type SeenToken } from "../table/model";
 import type { Point } from "./camera";
 import { figureOf } from "./figures";
+import type { Spread } from "./lights3d";
 import type { Place } from "./orbit";
 
 export { onFigure } from "./figures";
@@ -83,9 +84,44 @@ function layerOf({ model, fixed }: SeenToken): number {
   return fixed ? 1 : 2;
 }
 
+/** Milliseconds that have to be left to begin with another model. */
+const ROOM = 10;
+
+/**
+ * Builds the models of some tokens one by one, only while the page has nothing else to do. Each one
+ * takes some milliseconds, which would add up when a scene opens. Returns how to stop.
+ */
+export function buildAhead(tokens: readonly SeenToken[]): () => void {
+  // Safari does not tell when it is idle.
+  if (!("requestIdleCallback" in globalThis)) return () => undefined;
+  const pending = tokens.filter(({ figure }) => !figure);
+  const next = (deadline: IdleDeadline) => {
+    // Most of them are the same as another one, which is already built.
+    do {
+      const token = pending.pop();
+      if (!token) return;
+      modelOf(token.model ?? "", token.color);
+    } while (deadline.timeRemaining() > ROOM);
+    waiting = requestIdleCallback(next);
+  };
+  let waiting = requestIdleCallback(next);
+  return () => cancelIdleCallback(waiting);
+}
+
+/** What was arranged last, which hardly ever changes: on most frames only creatures move. */
+let last: { things: readonly SeenToken[]; uploads: readonly unknown[]; placed: Standing[] } = {
+  things: [],
+  uploads: [],
+  placed: [],
+};
+
+const isEqual = (some: readonly unknown[], others: readonly unknown[]) =>
+  some.length === others.length && some.every((each, at) => each === others[at]);
+
 /**
  * Where each token with a known model stands: a candle goes on top of the table under it. On a
  * map seen from above, creatures and people are the round token with their picture instead.
+ * Things that did not change keep the same place, and a map without creatures the same list.
  */
 export function arrange(tokens: readonly SeenToken[], withFigures = true): Standing[] {
   const placed: Standing[] = [];
@@ -97,7 +133,18 @@ export function arrange(tokens: readonly SeenToken[], withFigures = true): Stand
         squaresIn(b) - squaresIn(a) ||
         SIZES.indexOf(b.size) - SIZES.indexOf(a.size),
     );
+  // Creatures never change where things stand.
+  const things = order.filter((token) => !isFigure(token));
+  const uploads = things.map(({ figure }) => figure && figureOf(figure.assetId));
+  const isKnown = isEqual(things, last.things) && isEqual(uploads, last.uploads);
+  if (isKnown && things.length === order.length) return last.placed;
+  const known = new Map(isKnown ? last.placed.map((standing) => [standing.token, standing]) : []);
   for (const token of order) {
+    const same = known.get(token);
+    if (same) {
+      placed.push(same);
+      continue;
+    }
     const { model: id = "", figure, color, position, size, rotation = 0, area } = token;
     const uploaded = figure && figureOf(figure.assetId);
     const isDrawn = !uploaded && area !== undefined && isKnownFloor(id);
@@ -125,7 +172,8 @@ export function arrange(tokens: readonly SeenToken[], withFigures = true): Stand
     if (isDrawn) standing.tiles = lay(standing, id, own);
     placed.push(standing);
   }
-  return placed;
+  if (!isKnown) last = { things, uploads, placed: placed.filter((each) => !each.isFigure) };
+  return isKnown || things.length < order.length ? placed : last.placed;
 }
 
 const squaresIn = (token: SeenToken) => {
@@ -254,15 +302,22 @@ export const isGround = (standing: Standing): boolean =>
 /** Which of these surfaces let the light through. */
 const CLEAR = new Set<Surface>(["glass", "water", "fire"]);
 
-/** Everything that decides how the models look, to draw them again only when it changes. */
-export const lookOf = (standings: readonly Standing[]): string =>
-  standings
-    .map((standing) => {
-      const { x, y, z, turn, scale, isDown, token, tiles } = standing;
-      const { columns, rows } = tiles ? sidesOf(token) : { columns: 0, rows: 0 };
-      return [alike(standing), x, y, z, turn, scale, isDown, columns, rows].join();
-    })
-    .join(";");
+/** What is the same is drawn at once up to this many squares, and not at all out of the view. */
+const PATCH = 10;
+
+/** How many numbers tell where a piece stands. */
+const POSE = 6;
+const poseOf = ({ x, y, z, turn, scale, isDown }: Standing) => [x, y, z, turn, scale, isDown ? 1 : 0];
+
+/** The models that are the same in a part of the map, one mesh for each thing they are made of. */
+interface Patch {
+  meshes: InstancedMesh[];
+  /** Where each of them stands, one after the other. */
+  poses: Float64Array;
+  /** Squares from the middle of each one to the farthest that it gets, for a scale of 1. */
+  reach: number;
+  hasShadow: boolean;
+}
 
 /**
  * The models on the map. Those that are the same are drawn at once, since a forest has the same
@@ -274,7 +329,10 @@ export class Furniture extends Group {
   private readonly shadow = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
   private readonly lampShadow = new MeshDistanceMaterial();
   private readonly own = new Map<string, Material>();
-  private look = "";
+  private readonly patches = new Map<string, Patch>();
+  private shown: readonly Standing[] = [];
+  /** Where the shadows changed the last time that something did. */
+  touched: Spread[] = [];
 
   constructor(private readonly cover: (material: Material) => void = () => undefined) {
     super();
@@ -284,35 +342,107 @@ export class Furniture extends Group {
     cover(this.lampShadow);
   }
 
-  /** Whether something changed. */
+  /** Whether something changed. What did not is left as it was. */
   put(standings: readonly Standing[]): boolean {
-    const look = lookOf(standings);
-    if (look === this.look) return false;
-    this.look = look;
-    this.empty();
+    this.touched = [];
+    const { shown } = this;
+    if (standings.length === shown.length && standings.every((each, at) => each === shown[at])) {
+      return false;
+    }
+    this.shown = standings;
+    let isChanged = false;
     const pieces = standings.flatMap((standing): readonly Standing[] => standing.tiles ?? [standing]);
-    for (const same of Map.groupBy(pieces, alike).values()) {
-      const [first] = same;
-      if (!first) continue;
-      const { hidden } = first.token;
-      const draw = (shape: BufferGeometry, material: Material, isClear: boolean, isLit = true) => {
-        const mesh = new InstancedMesh(shape, material, same.length);
-        for (const [index, standing] of same.entries()) mesh.setMatrixAt(index, matrixOf(standing));
-        mesh.castShadow = !hidden && !isClear;
-        mesh.receiveShadow = isLit;
-        mesh.customDepthMaterial = this.shadow;
-        mesh.customDistanceMaterial = this.lampShadow;
-        this.add(mesh);
-      };
-      for (const [surface, shape] of first.model.parts) {
-        const material = (hidden ? this.ghost : this.solid)[surface];
-        draw(shape, material, CLEAR.has(surface), surface !== "fire");
-      }
-      for (const { shape, material } of first.model.own ?? []) {
-        draw(shape, this.ownOf(material, hidden), material.transparent);
-      }
+    const wanted = Map.groupBy(pieces, patchOf);
+    for (const [key, patch] of this.patches) {
+      if (wanted.get(key)?.length === patch.poses.length / POSE) continue;
+      this.drop(key, patch);
+      isChanged = true;
+    }
+    for (const [key, same] of wanted) {
+      const known = this.patches.get(key);
+      if (known ? this.move(known, same) : this.build(key, same)) isChanged = true;
+    }
+    return isChanged;
+  }
+
+  private build(key: string, same: readonly Standing[]): boolean {
+    const [first] = same;
+    if (!first) return false;
+    const { hidden } = first.token;
+    const patch: Patch = {
+      meshes: [],
+      poses: new Float64Array(same.length * POSE).fill(Number.NaN),
+      reach: reachOf(first),
+      hasShadow: !hidden,
+    };
+    const draw = (shape: BufferGeometry, material: Material, isClear: boolean, isLit = true) => {
+      const mesh = new InstancedMesh(shape, material, same.length);
+      mesh.castShadow = !hidden && !isClear;
+      mesh.receiveShadow = isLit;
+      mesh.customDepthMaterial = this.shadow;
+      mesh.customDistanceMaterial = this.lampShadow;
+      this.add(mesh);
+      patch.meshes.push(mesh);
+    };
+    for (const [surface, shape] of first.model.parts) {
+      const material = (hidden ? this.ghost : this.solid)[surface];
+      draw(shape, material, CLEAR.has(surface), surface !== "fire");
+    }
+    for (const { shape, material } of first.model.own ?? []) {
+      draw(shape, this.ownOf(material, hidden), material.transparent);
+    }
+    this.patches.set(key, patch);
+    return this.move(patch, same);
+  }
+
+  /** Puts each model where it stands now. Tells whether some was not there. */
+  private move(patch: Patch, same: readonly Standing[]): boolean {
+    const { meshes, poses } = patch;
+    let isChanged = false;
+    for (const [index, standing] of same.entries()) {
+      const pose = poseOf(standing);
+      const start = index * POSE;
+      if (pose.every((value, at) => poses[start + at] === value)) continue;
+      isChanged = true;
+      this.touch(patch, index);
+      poses.set(pose, start);
+      this.touch(patch, index);
+      const matrix = matrixOf(standing);
+      for (const mesh of meshes) mesh.setMatrixAt(index, matrix);
+    }
+    if (!isChanged) return false;
+    for (const mesh of meshes) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
     }
     return true;
+  }
+
+  private touch({ poses, reach, hasShadow }: Patch, index: number): void {
+    const [x = 0, y = 0, , , scale = 1] = poses.subarray(index * POSE);
+    if (hasShadow && !Number.isNaN(x)) this.touched.push({ x, y, reach: reach * scale });
+  }
+
+  private drop(key: string, patch: Patch): void {
+    for (let index = 0; index < patch.poses.length / POSE; index++) this.touch(patch, index);
+    this.patches.delete(key);
+    // The shapes stay: every map shares them.
+    for (const mesh of patch.meshes) {
+      mesh.dispose();
+      mesh.removeFromParent();
+    }
+  }
+
+  /** One small piece of everything that a model can be made of, to prepare its shaders. */
+  samples(shape: BufferGeometry): Group {
+    const group = new Group();
+    for (const material of [this.solid, this.ghost].flatMap((all) => Object.values(all))) {
+      const mesh = new InstancedMesh(shape, material, 1);
+      mesh.customDepthMaterial = this.shadow;
+      mesh.customDistanceMaterial = this.lampShadow;
+      group.add(mesh);
+    }
+    return group;
   }
 
   /** The material of an uploaded model, with what this map adds to it. */
@@ -330,14 +460,8 @@ export class Furniture extends Group {
     return made;
   }
 
-  /** The shapes stay: every map shares them. */
-  private empty(): void {
-    for (const mesh of this.children as InstancedMesh[]) mesh.dispose();
-    this.clear();
-  }
-
   dispose(): void {
-    this.empty();
+    for (const [key, patch] of this.patches) this.drop(key, patch);
     for (const materials of [this.solid, this.ghost]) {
       for (const material of Object.values(materials)) material.dispose();
     }
@@ -353,6 +477,23 @@ function alike(standing: Standing) {
   const { model, figure, color, hidden } = token;
   if ("key" in standing) return `${standing.key} ${hidden}`;
   return `${own ? figure?.assetId : model} ${isFigure ? "" : color} ${hidden}`;
+}
+
+/** Those that are drawn at once. Whoever walks is always in the same patch. */
+function patchOf(standing: Standing): string {
+  const { x, y, isFigure } = standing;
+  const place = isFigure ? "" : `${Math.floor(x / PATCH)},${Math.floor(y / PATCH)}`;
+  return `${alike(standing)} ${place}`;
+}
+
+/** Squares from where a model stands to its farthest corner, standing up or lying down. */
+function reachOf({ model }: Standing): number {
+  const { min, max } = boxOf(model);
+  return Math.hypot(
+    Math.max(-min.x, max.x),
+    Math.max(-min.y, max.y),
+    Math.max(-min.z, max.z),
+  );
 }
 
 const UP = new Vector3(0, 1, 0);

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { t } from "../i18n";
 import { combatOf } from "../table/model";
 import { useTable } from "../table/session";
@@ -23,7 +24,7 @@ export function hullOf(points: readonly Point[]): Point[] {
 }
 
 /** Where to press each model. The models are a drawing, which knows nothing about pointers. */
-export function PropMarks({
+export const PropMarks = memo(function PropMarks({
   shapes,
   width,
   height,
@@ -84,4 +85,4 @@ export function PropMarks({
       })}
     </svg>
   );
-}
+});

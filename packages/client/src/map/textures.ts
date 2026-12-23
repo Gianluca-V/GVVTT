@@ -63,17 +63,3 @@ export function paintLight(
   }
   paint(target, points, [columns * FINENESS, rows * FINENESS], RGBAFormat);
 }
-
-/** The same as `paintFog`, for whoever makes another one each time. */
-export function fogMapOf(cover: Uint8Array | undefined, columns: number, rows: number): DataTexture {
-  const target = { value: blank() };
-  paintFog(target, cover, columns, rows);
-  return target.value;
-}
-
-/** The same as `paintLight`, for whoever makes another one each time. */
-export function lightMapOf(picture: Uint8ClampedArray, columns: number, rows: number): DataTexture {
-  const target = { value: blank() };
-  paintLight(target, picture, columns, rows);
-  return target.value;
-}

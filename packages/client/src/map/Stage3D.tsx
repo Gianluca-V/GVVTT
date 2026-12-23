@@ -1,5 +1,5 @@
 import type { FogStyle, LightLevel } from "@gvvtt/rules";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import type { SeenScene, SeenToken } from "../table/model";
 import { assetUrl } from "../ui/controls";
@@ -8,7 +8,9 @@ import type { Standing } from "./furnish";
 import type { Orbit } from "./orbit";
 import { playedOf } from "../effects/magic";
 import { useTable } from "../table/session";
-import { disposeOf, loadModel, Stage } from "./Stage";
+import { disposeOf, loadModel } from "./Stage";
+import { useReady } from "./keep";
+import { useStage } from "./useStage";
 
 /** Draws the scene in three dimensions. It loads apart, so the 2D map does not wait for it. */
 export default function Stage3D({
@@ -39,8 +41,8 @@ export default function Stage3D({
   seeThrough: boolean;
   onFail(reason: "stage" | "model"): void;
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [stage, setStage] = useState<Stage>();
+  const host = useRef<HTMLDivElement>(null);
+  const stage = useStage(host, { sceneId: scene.id, isSolid: true, onFail: () => onFail("stage") });
   const [loading, setLoading] = useState(false);
   // Counts what finished loading, to draw again.
   const [loaded, setLoaded] = useState(0);
@@ -49,31 +51,12 @@ export default function Stage3D({
     fail.current = onFail;
   });
 
-  useEffect(() => {
-    const element = canvas.current;
-    if (!element) return;
-    let created: Stage | undefined;
-    try {
-      created = new Stage(element);
-    } catch {
-      fail.current("stage");
-      return;
-    }
-    setStage(created);
-    const lost = () => fail.current("stage");
-    element.addEventListener("webglcontextlost", lost);
-    return () => {
-      element.removeEventListener("webglcontextlost", lost);
-      setStage(undefined);
-      created.dispose();
-    };
-  }, []);
-
   const { columns, rows, map2d, map3d } = scene;
   const image = map2d?.assetId;
   const model = map3d?.assetId;
 
-  useEffect(() => {
+  // All of it before the browser paints: until then, the drawing shows how the last view left it.
+  useLayoutEffect(() => {
     if (!stage) return;
     const drawn = () => setLoaded((count) => count + 1);
     // Without its image, the floor is still a grid to play on.
@@ -83,19 +66,18 @@ export default function Stage3D({
       .then(drawn, drawn);
   }, [stage, columns, rows, image]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!stage) return;
-    if (!model) {
-      stage.setModel(undefined);
-      setLoaded((count) => count + 1);
-      return;
-    }
+    const isMissing = model !== undefined && !stage.hasModel(model);
+    setLoading(isMissing);
+    if (!model) stage.setModel(undefined, undefined);
+    if (!isMissing) return;
     let current = true;
-    setLoading(true);
     loadModel(assetUrl(model))
-      .then((object) => {
+      .then(async (object) => {
+        await stage.dress(object);
         if (!current) return disposeOf(object);
-        stage.setModel(object);
+        stage.setModel(model, object);
         setLoaded((count) => count + 1);
       })
       .catch(() => {
@@ -109,15 +91,15 @@ export default function Stage3D({
     };
   }, [stage, model]);
 
-  useEffect(
+  useLayoutEffect(
     () => stage?.setFog(scene, cover, fogStyle, seeThrough),
     [stage, columns, rows, cover, fogStyle, seeThrough],
   );
-  useEffect(
+  useLayoutEffect(
     () => stage?.setLighting(scene, lighting, model ? "bright" : sky),
     [stage, columns, rows, lighting, model, sky],
   );
-  useEffect(
+  useLayoutEffect(
     () => stage?.setTokens(tokens, standings),
     [stage, tokens, standings, columns, rows],
   );
@@ -133,8 +115,9 @@ export default function Stage3D({
       stage.reel.start();
     });
   }, [stage, onCue]);
-  useEffect(() => stage?.placeModel(scene), [stage, map3d, loaded]);
-  useEffect(() => stage?.render(orbit, box));
+  useLayoutEffect(() => stage?.placeModel(scene), [stage, map3d, loaded]);
+  const isReady = useReady(stage);
+  useLayoutEffect(() => stage?.render({ orbit }, box));
   const isCovered = cover !== undefined;
   useEffect(() => {
     if (stage && isCovered) return drift(fogStyle, (time) => stage.moveClouds(time));
@@ -142,10 +125,15 @@ export default function Stage3D({
 
   return (
     <>
-      <canvas ref={canvas} className="stage-3d" aria-hidden />
-      {loading ? (
+      <div
+        ref={host}
+        className="stage-3d"
+        style={{ visibility: isReady ? undefined : "hidden" }}
+        aria-hidden
+      />
+      {loading || !isReady ? (
         <p className="stage-wait" role="status">
-          {t.map.loadingModel}
+          {isReady ? t.map.loadingModel : t.map.loadingStage}
         </p>
       ) : null}
     </>
