@@ -1,7 +1,7 @@
 import { squaresOf } from "@gvvtt/rules";
 import { PROPS } from "@gvvtt/rules/workshop";
 import { describe, expect, it } from "vitest";
-import { MODELS, modelOf } from "../src/models/index";
+import { isFigure, MODELS, modelOf } from "../src/models/index";
 
 describe("the models of the props", () => {
   it("has one for each prop, and none that nobody can place", () => {
@@ -37,6 +37,7 @@ describe("the models of the props", () => {
     }
     expect(low[1]).toBeGreaterThan(-0.25);
     expect(high[1]).toBeLessThan(5);
-    expect(Boolean(model.glow)).toBe(Boolean(prop.light));
+    // Whoever carries a lantern does not light the scene until the GM says so.
+    if (!isFigure(id)) expect(Boolean(model.glow)).toBe(Boolean(prop.light));
   });
 });

@@ -842,6 +842,7 @@ export const es = {
       `${name} ocupa ${columns} × ${rows} casillas y no entra en esta escena.`,
     dragHint: "Arrastrá un nombre al mapa para ponerlo ahí. También una imagen de tu PC.",
     groups: {
+      people: "NPCs",
       furniture: "Muebles",
       light: "Luces",
       nature: "Naturaleza",
@@ -852,6 +853,11 @@ export const es = {
     },
   },
   emblems: {
+    person: "Persona",
+    hammer: "Martillo",
+    crown: "Corona",
+    book: "Libro",
+    mask: "Máscara",
     table: "Mesa",
     chair: "Silla",
     bed: "Cama",
