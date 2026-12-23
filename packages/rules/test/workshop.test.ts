@@ -17,6 +17,7 @@ import {
   ITEM_VARIANTS,
   ORIGINAL_CREATURES,
   ORIGINAL_ITEMS,
+  PROP_CATEGORIES,
   PROPS,
   variantOfCreature,
   variantOfItem,
@@ -124,7 +125,7 @@ describe("original content", () => {
     }
     expect(ORIGINAL_ITEMS.some(({ rarity }) => rarity === "mythic")).toBe(true);
     expect(ORIGINAL_CREATURES.some(({ legendary }) => legendary)).toBe(true);
-    for (const list of [ORIGINAL_CREATURES, ORIGINAL_ITEMS, PROPS]) {
+    for (const list of [ORIGINAL_CREATURES, ORIGINAL_ITEMS, PROPS, PROP_CATEGORIES]) {
       expect(new Set(list.map(({ id }) => id)).size).toBe(list.length);
     }
   });

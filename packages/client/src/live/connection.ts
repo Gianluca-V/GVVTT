@@ -1,4 +1,4 @@
-import type { Command, ServerMessage } from "@gvvtt/server";
+import type { Command, Cue, ServerMessage } from "@gvvtt/server";
 
 export type ConnectionStatus = "connecting" | "online" | "reconnecting" | "unauthorized";
 
@@ -43,6 +43,7 @@ interface Pending {
 export class LiveConnection {
   private snapshot: Snapshot = { status: "connecting", role: undefined, entries: new Map() };
   private readonly listeners = new Set<() => void>();
+  private readonly watchers = new Set<(cue: Cue) => void>();
   private readonly pending = new Map<number, Pending>();
   private socket: WebSocket | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -61,6 +62,12 @@ export class LiveConnection {
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  };
+
+  /** Tells about what happens and leaves nothing behind, such as a spell that is cast. */
+  onCue = (watcher: (cue: Cue) => void): (() => void) => {
+    this.watchers.add(watcher);
+    return () => this.watchers.delete(watcher);
   };
 
   execute(command: Command): Promise<unknown> {
@@ -110,6 +117,9 @@ export class LiveConnection {
         this.publish({ status: "online", entries });
         return;
       }
+      case "cue":
+        for (const watcher of this.watchers) watcher(message.cue);
+        return;
       case "result": {
         const pending = this.pending.get(message.id);
         this.pending.delete(message.id);

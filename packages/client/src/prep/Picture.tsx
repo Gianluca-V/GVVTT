@@ -68,6 +68,46 @@ export function Picture({
   );
 }
 
+/** An effect as it moves, while it is in view. */
+export function Film({ id, icon, color }: { id: string; icon: LucideIcon; color?: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    let stop: (() => void) | undefined;
+    let isSeen = false;
+    const observer = new IntersectionObserver(([entry]) => {
+      isSeen = entry?.isIntersecting ?? false;
+      stop?.();
+      stop = undefined;
+      if (!isSeen) return;
+      Promise.all([import("../map/photo"), import("../effects/props")]).then(
+        ([{ film }, { PROP_EFFECTS }]) => {
+          const effect = PROP_EFFECTS[id];
+          if (isSeen && effect && !stop) stop = film(effect, element);
+        },
+        () => setFailed(true),
+      );
+    });
+    observer.observe(element);
+    return () => {
+      isSeen = false;
+      observer.disconnect();
+      stop?.();
+    };
+  }, [id]);
+  return (
+    <span className="model-picture">
+      {failed ? (
+        <Emblem icon={icon} color={color} />
+      ) : (
+        <canvas ref={canvas} width={176} height={176} aria-hidden />
+      )}
+    </span>
+  );
+}
+
 /** Somebody seen from every side. Dragging it, or the arrows, turn it. */
 export function Turntable({ look }: { look: Look }) {
   const canvas = useRef<HTMLCanvasElement>(null);

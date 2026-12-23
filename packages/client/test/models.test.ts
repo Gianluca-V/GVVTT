@@ -1,7 +1,10 @@
-import { squaresOf } from "@gvvtt/rules";
-import { PROPS } from "@gvvtt/rules/workshop";
+import { isParticles, squaresOf } from "@gvvtt/rules";
+import { PROPS as ALL } from "@gvvtt/rules/workshop";
 import { describe, expect, it } from "vitest";
 import { isFigure, MODELS, modelOf } from "../src/models/index";
+
+// The particles are drawn by the effects.
+const PROPS = ALL.filter(({ id }) => !isParticles(id));
 
 describe("the models of the props", () => {
   it("has one for each prop, and none that nobody can place", () => {

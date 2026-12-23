@@ -51,6 +51,8 @@ export function describeChange(
       return t.history.putOut(rest.replace(/^out /, ""));
     case "cast":
       return t.history.cast(rest);
+    case "use":
+      return t.history.use(rest);
     case "adjust": {
       const actor = rest.replace(/^hit points of /, "");
       return t.history.adjust(actorName(actor));

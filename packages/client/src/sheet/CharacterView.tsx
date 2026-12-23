@@ -9,6 +9,7 @@ import {
 import type { ActorRef, AttackSpec } from "@gvvtt/server";
 import { ChevronsUp } from "lucide-react";
 import { useState } from "react";
+import { isPassive } from "../effects/passive";
 import { t } from "../i18n";
 import { explainStat, signed } from "../rolls/explain";
 import { useTable } from "../table/session";
@@ -28,6 +29,7 @@ import {
   StatRow,
   Tally,
   useActorPatch,
+  UseButton,
   Vitals,
 } from "./parts";
 import { restPatch } from "./rest";
@@ -268,7 +270,8 @@ function Resources({ character, sheet }: { character: Character; sheet: Characte
 
 function Features({ character, sheet }: { character: Character; sheet: CharacterSheet }) {
   const { content } = useTable();
-  const patch = useActorPatch({ kind: "character", id: character.id });
+  const actor = { kind: "character", id: character.id } as const;
+  const patch = useActorPatch(actor);
   const background = character.background && content.backgrounds.get(character.background);
   const featIds = new Set([
     ...(background && background.feat ? [background.feat] : []),
@@ -305,11 +308,15 @@ function Features({ character, sheet }: { character: Character; sheet: Character
                   })
                 }
               />
-            ) : null}
+            ) : isPassive(id) ? null : (
+              <UseButton actor={actor} id={id} name={name} />
+            )}
           </Described>
         ))}
         {feats.map(({ id, name, description }) => (
-          <Described key={`feat-${id}`} name={name} description={description} />
+          <Described key={`feat-${id}`} name={name} description={description}>
+            {isPassive(id) ? null : <UseButton actor={actor} id={id} name={name} />}
+          </Described>
         ))}
         {background ? (
           <Described

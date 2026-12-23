@@ -19,10 +19,9 @@ import {
   WebGLRenderer,
 } from "three";
 import { type Die, facesFor, shapeOf } from "./dice";
+import { FALL } from "./falling";
 import { type Face, solidOf } from "./solids";
 
-/** Milliseconds from the hand to the last bounce. */
-export const FALL = 1100;
 const APART = 45;
 const DIGITS = 128;
 

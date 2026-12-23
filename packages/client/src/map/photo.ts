@@ -1,4 +1,16 @@
-import { Box3, NeutralToneMapping, OrthographicCamera, Scene, Vector3, WebGLRenderer } from "three";
+import {
+  Box3,
+  CircleGeometry,
+  Mesh,
+  MeshBasicMaterial,
+  NeutralToneMapping,
+  OrthographicCamera,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from "three";
+import { Effects, openAir } from "../effects/Effects";
+import { type Effect, isWide as coversAll } from "../effects/types";
 import { boxOf } from "../models";
 import type { SeenToken } from "../table/model";
 import { loadFigure } from "./figures";
@@ -13,6 +25,13 @@ const FROM_THE_FRONT = new Vector3(0.42, 0.45, 1).normalize();
 const FROM_ABOVE = new Vector3(0.12, 1.25, 1).normalize();
 const UP = new Vector3(0, 1, 0);
 
+/** Squares per side of the piece of a scene where the weather is shown. */
+const WIDE = 5;
+const BACKDROP = "#2f2823";
+
+/** Effects that are kept ready: preparing one takes far longer than drawing it. */
+const READY = 48;
+
 /** Takes pictures of models, all with one renderer: browsers allow only a few of them. */
 class Studio {
   private readonly renderer = new WebGLRenderer({ antialias: true, alpha: true });
@@ -21,7 +40,18 @@ class Studio {
   private readonly props = new Furniture();
   private readonly lights = new Lights(this.renderer, this.scene);
 
+  /** The effects have a room of their own, dark enough for what shines and for what does not. */
+  private readonly stage = new Scene();
+  private readonly small = openAir(1, 1);
+  private readonly wide = openAir(WIDE, WIDE);
+  private readonly rooms = new Map<Effect, Effects>();
+  private readonly floor = new Mesh(
+    new CircleGeometry(1, 48).rotateX(-Math.PI / 2),
+    new MeshBasicMaterial({ color: "#5a4e46", toneMapped: false }),
+  );
+
   constructor() {
+    this.stage.add(this.floor);
     this.renderer.toneMapping = NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.2;
     this.renderer.setClearColor(0x000000, 0);
@@ -47,6 +77,50 @@ class Studio {
     else this.aim(around(corners), width / height, from.applyAxisAngle(UP, angle));
     this.renderer.render(this.scene, this.camera);
     return this.renderer.domElement;
+  }
+
+  /** Draws an effect that never ends, as it is after some seconds. */
+  film(effect: Effect, seconds: number, side: number): HTMLCanvasElement {
+    const { renderer, stage } = this;
+    const isWide = coversAll(effect);
+    const middle = isWide ? WIDE / 2 : 0.5;
+    const room = this.roomOf(effect, isWide, middle);
+    for (const other of this.rooms.values()) other.visible = other === room;
+    this.floor.position.set(middle, 0, middle);
+    this.floor.scale.setScalar(isWide ? 3 : 0.8);
+    room.tick(seconds * 1000);
+    renderer.setSize(side, side, false);
+    renderer.setClearColor(BACKDROP, 1);
+    const reach = isWide ? 1.5 : 0.55;
+    const high = isWide ? 2.4 : 1.15;
+    const corners = [0, high].flatMap((y) =>
+      [-reach, reach].flatMap((x) =>
+        [-reach, reach].map((z) => new Vector3(middle + x, y, middle + z)),
+      ),
+    );
+    this.aim(corners, 1, FROM.clone());
+    renderer.render(stage, this.camera);
+    renderer.setClearColor(0x000000, 0);
+    return renderer.domElement;
+  }
+
+  /** Where an effect is, prepared the first time. Whoever has not been drawn for longest leaves. */
+  private roomOf(effect: Effect, isWide: boolean, middle: number): Effects {
+    let room = this.rooms.get(effect);
+    if (!room) {
+      room = new Effects(isWide ? this.wide : this.small);
+      room.keep([{ id: "film", effect, at: { x: middle, y: middle, z: 0, side: 1, turn: -0.6 } }]);
+      this.stage.add(room);
+    }
+    this.rooms.delete(effect);
+    this.rooms.set(effect, room);
+    const [oldest] = this.rooms;
+    if (oldest && this.rooms.size > READY) {
+      this.rooms.delete(oldest[0]);
+      this.stage.remove(oldest[1]);
+      oldest[1].dispose();
+    }
+    return room;
   }
 
   /** Fits everything into the picture. */
@@ -162,6 +236,49 @@ export function takePicture(shot: Shot, give: (picture: string | undefined) => v
     setTimeout(work);
   }
   return () => void waiting.delete(shot);
+}
+
+/** Milliseconds that the previews may take from each frame of the page. */
+const BUDGET = 7;
+/** A moment when every effect has something to see. */
+const STILL = 2.2;
+const films = new Map<HTMLCanvasElement, Effect>();
+let rolling = 0;
+
+function roll(now: number): void {
+  rolling = films.size ? requestAnimationFrame(roll) : 0;
+  const from = performance.now();
+  for (const [canvas, effect] of films) {
+    // To the end of the line, so that everyone gets a turn.
+    films.delete(canvas);
+    films.set(canvas, effect);
+    if (!show(canvas, effect, now / 1000)) return;
+    if (performance.now() - from > BUDGET) return;
+    if ([...films.keys()][0] === canvas) return;
+  }
+}
+
+function show(canvas: HTMLCanvasElement, effect: Effect, seconds: number): boolean {
+  try {
+    const drawn = open().film(effect, seconds, canvas.width);
+    canvas.getContext("2d")?.drawImage(drawn, 0, 0);
+    return true;
+  } catch (problem) {
+    films.clear();
+    console.warn("The effects cannot be shown", problem);
+    return false;
+  }
+}
+
+/** Shows an effect as it moves on a square canvas, until the function that returns is called. */
+export function film(effect: Effect, canvas: HTMLCanvasElement): () => void {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    show(canvas, effect, STILL);
+    return () => undefined;
+  }
+  films.set(canvas, effect);
+  rolling ||= requestAnimationFrame(roll);
+  return () => void films.delete(canvas);
 }
 
 /** Radians of each second that a model turns by itself. */

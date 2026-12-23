@@ -54,7 +54,8 @@ export function LegendaryBar() {
 
 /** Its uses, what each action spends, and its resistances. */
 export function LegendaryActions({ npcId, ready = true }: { npcId: string; ready?: boolean }) {
-  const { scene, entries, tokens, run, failure } = useTable();
+  const { scene, entries, tokens, target, run, failure } = useTable();
+  const aimed = target ? { targetTokenId: target.id } : {};
   const npc = entries.get(`npc:${npcId}`) as Npc | undefined;
   const sheet = sheetOf(entries, { kind: "npc", id: npcId });
   if (!npc || !isUsable(sheet)) return null;
@@ -89,7 +90,7 @@ export function LegendaryActions({ npcId, ready = true }: { npcId: string; ready
           <Button
             kind="gm"
             disabled={!ready || cost > left}
-            onClick={() => run({ type: "legendary.spend", npcId, actionId: id, ...here })}
+            onClick={() => run({ type: "legendary.spend", npcId, actionId: id, ...here, ...aimed })}
           >
             {t.legendary.use(cost)}
           </Button>
@@ -101,7 +102,7 @@ export function LegendaryActions({ npcId, ready = true }: { npcId: string; ready
           <Button
             kind="gm"
             disabled={!ready || !left}
-            onClick={() => run({ type: "legendary.spend", npcId, ...here })}
+            onClick={() => run({ type: "legendary.spend", npcId, ...here, ...aimed })}
           >
             {t.legendary.use(1)}
           </Button>

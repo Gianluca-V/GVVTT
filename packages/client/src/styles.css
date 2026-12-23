@@ -995,6 +995,46 @@ button.turn:hover {
   pointer-events: none;
 }
 
+.effect-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: calc(1.75rem * var(--unzoom));
+  height: calc(1.75rem * var(--unzoom));
+  padding: 0;
+  place-items: center;
+  border: calc(1px * var(--unzoom)) solid var(--token);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--gv-obsidiana) 78%, transparent);
+  color: var(--gv-hueso);
+  cursor: inherit;
+  opacity: 0.6;
+  transition: opacity 160ms var(--ease);
+}
+
+.effect-mark svg {
+  width: 55%;
+  height: 55%;
+}
+
+.effect-mark-hidden {
+  border-style: dashed;
+}
+
+.effect-mark:is(:hover, :focus-visible, .effect-mark-selected) {
+  opacity: 1;
+}
+
+.effect-mark-selected {
+  outline: calc(2px * var(--unzoom)) solid var(--gv-brasa);
+  outline-offset: calc(2px * var(--unzoom));
+}
+
+.effect-mark:not(:hover, :focus-visible, .effect-mark-selected) .token-name {
+  display: none;
+}
+
 .props-layer {
   position: absolute;
   top: 0;
@@ -2367,6 +2407,13 @@ button.box-main:hover,
   border-top: 1px dotted var(--gv-filo);
 }
 
+.feature > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .attack header p,
 .facts {
   color: var(--gv-ceniza);
@@ -3711,6 +3758,12 @@ button.row-name:hover {
 
 .models-places .model-picture {
   aspect-ratio: 4 / 3;
+}
+
+.model-picture canvas {
+  width: 100%;
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 .model-picture img {

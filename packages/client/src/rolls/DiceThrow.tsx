@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import type { Die } from "./dice";
 import type { DiceBox } from "./DiceBox";
+import { FALL, throwDice } from "./falling";
 
-const REST = 1700;
+const REST = 1300;
 const FADE = 350;
 
 export interface Throw {
@@ -42,8 +43,9 @@ export function DiceThrow({ thrown, onLand }: { thrown: Throw | undefined; onLan
       if (!dice.length || matchMedia("(prefers-reduced-motion: reduce)").matches) {
         return land.current(id);
       }
+      throwDice();
       try {
-        const { DiceBox, FALL } = await load();
+        const { DiceBox } = await load();
         if (isOver || !canvas.current || !layer.current) return;
         box.current ??= new DiceBox(canvas.current);
         const current = box.current;

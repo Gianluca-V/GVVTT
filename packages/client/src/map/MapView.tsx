@@ -35,12 +35,13 @@ import {
 import { t } from "../i18n";
 import { carried } from "../prep/carry";
 import { areaOf, cornerFor, dropCommand, fits, pictureCommand, turnCommand } from "../prep/place";
-import { combatOf, isFigure, type Position, type SeenScene, type SeenToken, visionOf } from "../table/model";
+import { combatOf, isFigure, isParticles, type Position, type SeenScene, type SeenToken, visionOf } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { assetUrl, Button, IconButton } from "../ui/controls";
 import { type Point, SQUARE } from "./camera";
 import { type Area, areaBetween, coverOf, shadesOf } from "./fog";
+import { EffectMark } from "./EffectMark";
 import { FogLayer } from "./FogLayer";
 import { type Lens, useFlatLens, useOrbitLens } from "./lens";
 import type { Standing } from "./furnish";
@@ -55,6 +56,7 @@ import { WallsLayer } from "./WallsLayer";
 
 const Stage3D = lazy(() => import("./Stage3D"));
 const FlatProps = lazy(() => import("./FlatProps"));
+const FlatLayer = lazy(() => import("../effects/FlatLayer"));
 
 /** The models, which load apart and only when a map has some. */
 type Models = typeof import("./furnish");
@@ -210,7 +212,7 @@ function SceneMap({
     [tokens, drag],
   );
   const { models, figures, failed: noModels, fail: dropModels } = useModels(
-    shown.some((token) => (isFigure(token) ? solid : token.model)),
+    shown.some((token) => (isFigure(token) ? solid : token.model && !isParticles(token.model))),
   );
   const standings = useMemo(
     () => (models && !noModels ? models.arrange(shown, solid) : []),
@@ -225,9 +227,12 @@ function SceneMap({
     const drawn = new Set(standings.map(({ token }) => token.id));
     return shown.filter(
       (token) =>
-        isFigure(token) || (!drawn.has(token.id) && (!token.model || models || noModels)),
+        !isParticles(token.model) &&
+        (isFigure(token) || (!drawn.has(token.id) && (!token.model || models || noModels))),
     );
   }, [shown, standings, models, noModels]);
+  /** Players see the particles, and have nothing to grab. */
+  const handles = isGm ? shown.filter(({ model }) => isParticles(model)) : [];
   const sky = scene.fog && scene.autoVision ? (vision?.light ?? "bright") : "bright";
 
   useLayoutEffect(() => {
@@ -288,7 +293,7 @@ function SceneMap({
       const { x, y, square } = lens.seen(faceOf(token));
       return Math.hypot(x - point.x, y - point.y) - (squaresOf(token.size) * square) / 2;
     };
-    const [closest] = [...faces].sort((a, b) => reach(a) - reach(b));
+    const [closest] = [...faces, ...handles].sort((a, b) => reach(a) - reach(b));
     return closest && reach(closest) <= FINGER ? closest : undefined;
   };
 
@@ -765,6 +770,26 @@ function SceneMap({
                 </div>
               );
             })}
+            {handles.map((token) => {
+              const { x, y, square } = lens.seen({ ...faceOf(token), z: heightOf(token.position) + 0.3 });
+              const half = (squaresOf(token.size) * SQUARE) / 2;
+              return (
+                <div
+                  key={token.id}
+                  className="mark"
+                  style={{
+                    transform: `translate(${x - half}px, ${y - half}px)`,
+                    zIndex: Math.round(square * 10),
+                    ["--unzoom" as string]: 1,
+                  }}
+                >
+                  <EffectMark
+                    token={{ ...token, position: { ...token.position, x: 0, y: 0 } }}
+                    moving={drag?.token.id === token.id}
+                  />
+                </div>
+              );
+            })}
             {line ? <DistanceLabel {...line} place={lens.seen} /> : null}
           </div>
         ) : (
@@ -827,6 +852,21 @@ function SceneMap({
             {line ? <DistanceLine {...line} place={onSheet} width={width} height={height} /> : null}
             {faces.map((token) => (
               <TokenMark key={token.id} token={token} moving={drag?.token.id === token.id} />
+            ))}
+            <Suspense>
+              <FlatLayer
+                scene={scene}
+                cover={cover}
+                lighting={lighting}
+                fogStyle={fogStyle}
+                tokens={shown}
+                camera={camera}
+                box={box}
+                seeThrough={isGm}
+              />
+            </Suspense>
+            {handles.map((token) => (
+              <EffectMark key={token.id} token={token} moving={drag?.token.id === token.id} />
             ))}
             {area ? <FlatArea {...area} /> : null}
             {landing ? <FlatArea area={landing} revealed /> : null}

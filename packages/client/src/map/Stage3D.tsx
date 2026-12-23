@@ -6,6 +6,8 @@ import { assetUrl } from "../ui/controls";
 import { drift } from "./clouds";
 import type { Standing } from "./furnish";
 import type { Orbit } from "./orbit";
+import { playedOf } from "../effects/magic";
+import { useTable } from "../table/session";
 import { disposeOf, loadModel, Stage } from "./Stage";
 
 /** Draws the scene in three dimensions. It loads apart, so the 2D map does not wait for it. */
@@ -115,7 +117,22 @@ export default function Stage3D({
     () => stage?.setLighting(scene, lighting, model ? "bright" : sky),
     [stage, columns, rows, lighting, model, sky],
   );
-  useEffect(() => stage?.setTokens(tokens, standings), [stage, tokens, standings]);
+  useEffect(
+    () => stage?.setTokens(tokens, standings),
+    [stage, tokens, standings, columns, rows],
+  );
+  const { onCue } = useTable();
+  const latest = useRef(tokens);
+  latest.current = tokens;
+  useEffect(() => {
+    if (!stage) return;
+    return onCue((cue) => {
+      for (const played of playedOf(cue, latest.current, (token) => stage.spotOf(token))) {
+        stage.effects.play(played, performance.now());
+      }
+      stage.reel.start();
+    });
+  }, [stage, onCue]);
   useEffect(() => stage?.placeModel(scene), [stage, map3d, loaded]);
   useEffect(() => stage?.render(orbit, box));
   const isCovered = cover !== undefined;

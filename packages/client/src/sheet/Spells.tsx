@@ -97,7 +97,7 @@ function SpellCard({
   spell: Spell;
   prepared: boolean;
 }) {
-  const { roll, run } = useTable();
+  const { roll, run, onMap } = useTable();
   const pact = sheet.pactMagic;
   const slots = sheet.spellSlots.flatMap((max, index) =>
     max > 0 && index + 1 >= spell.level ? [index + 1] : [],
@@ -127,6 +127,7 @@ function SpellCard({
       ...upcast,
       ...(slot === "pact" ? { pact: true } : {}),
       ...(slot === "free" ? { free: true } : {}),
+      ...onMap(actor),
     });
 
   return (
@@ -165,7 +166,13 @@ function SpellCard({
             {t.sheet.cast}
           </Button>
         </div>
-      ) : null}
+      ) : (
+        <div>
+          <Button kind="primary" onClick={cast}>
+            {t.sheet.cast}
+          </Button>
+        </div>
+      )}
       <RollButtons
         name={spell.name}
         toHit={toHit}

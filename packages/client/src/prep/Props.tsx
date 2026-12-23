@@ -1,4 +1,4 @@
-import { matchesSearch } from "@gvvtt/rules";
+import { isParticles, matchesSearch } from "@gvvtt/rules";
 import type { Prefab, PrefabGroup, Prop, PropCategory, PropGroup } from "@gvvtt/rules/workshop";
 import { ArrowLeft, Castle, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -10,7 +10,7 @@ import { Button, CheckField, TextField } from "../ui/controls";
 import { EMBLEMS, Emblem, ITEM_ICONS } from "../ui/emblems";
 import { ItemName } from "../ui/ItemName";
 import { type Placeable, draggable } from "./carry";
-import { Picture } from "./Picture";
+import { Film, Picture } from "./Picture";
 import { fits, prefabCommand, propCommand } from "./place";
 import { shotOfPlace, shotOfProp } from "./shots";
 
@@ -101,7 +101,7 @@ function Categories({
   focused: string | undefined;
   onChoose(id: string): void;
 }) {
-  const tile = ({ id, name, emblem, color, props }: PropCategory) => (
+  const tile = ({ id, name, emblem, color, props, group }: PropCategory) => (
     <button
       key={id}
       type="button"
@@ -111,7 +111,8 @@ function Categories({
     >
       <Emblem icon={EMBLEMS[emblem] ?? ITEM_ICONS.gear} color={color} />
       <span>
-        {name} <small>{t.props.count(props.length)}</small>
+        {name}{" "}
+        <small>{(group === "effects" ? t.props.effectCount : t.props.count)(props.length)}</small>
       </span>
     </button>
   );
@@ -178,11 +179,19 @@ function Models({ props }: { props: readonly Prop[] }) {
             onClick={() => place(prop)}
             {...draggable({ kind: "prop", prop })}
           >
-            <Picture
-              shot={shotOfProp(prop)}
-              icon={EMBLEMS[prop.emblem] ?? ITEM_ICONS.gear}
-              color={prop.color}
-            />
+            {isParticles(prop.id) ? (
+              <Film
+                id={prop.id}
+                icon={EMBLEMS[prop.emblem] ?? ITEM_ICONS.gear}
+                color={prop.color}
+              />
+            ) : (
+              <Picture
+                shot={shotOfProp(prop)}
+                icon={EMBLEMS[prop.emblem] ?? ITEM_ICONS.gear}
+                color={prop.color}
+              />
+            )}
             {prop.name}
           </button>
         </li>

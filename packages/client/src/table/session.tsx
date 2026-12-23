@@ -16,6 +16,7 @@ import {
 } from "react";
 import { failureText, t } from "../i18n";
 import { CommandFailure, type LiveConnection, type Snapshot } from "../live/connection";
+import { whenDiceLand } from "../rolls/falling";
 import { buildRoll, isBonus, PLAIN_OPTIONS, type RollOptions, type RollRequest } from "../rolls/request";
 import {
   byName,
@@ -94,6 +95,8 @@ export interface TableSession {
   rollOptions: RollOptions;
   setRollOptions(change: Partial<RollOptions>): void;
   roll(request: RollRequest): Promise<boolean>;
+  /** Who does something and on whom, for commands that show it on the map. */
+  onMap(actor: ActorRef): { tokenId?: string; targetTokenId?: string; secret?: true };
 
   /** Resolves to undefined after telling the person what went wrong. */
   run<Result = unknown>(command: Command): Promise<Result | undefined>;
@@ -103,6 +106,8 @@ export interface TableSession {
   clearFailure(): void;
   /** Tells this person that something of their own page went wrong. */
   warn(message: string): void;
+  /** Listens to what happens on the table, to show it. What some dice decide waits for them. */
+  onCue: LiveConnection["onCue"];
   /** The square in the middle of the map, where new tokens appear. */
   center: RefObject<{ x: number; y: number }>;
 }
@@ -212,18 +217,28 @@ export function TableProvider({
     [accessKey],
   );
 
+  const tokenOf = (ref: ActorRef) => {
+    const isIts = ({ actor: other }: SeenToken) => other?.kind === ref.kind && other.id === ref.id;
+    return selected && isIts(selected) ? selected : tokens.find(isIts);
+  };
+  const onMap = (ref: ActorRef) => {
+    const token = tokenOf(ref);
+    return {
+      ...(token ? { tokenId: token.id } : {}),
+      ...(target ? { targetTokenId: target.id } : {}),
+      ...(rollOptions.secret ? { secret: true as const } : {}),
+    };
+  };
+
   const roll = async (request: RollRequest): Promise<boolean> => {
     if (!isBonus(rollOptions.bonus)) {
       setFailure(`${t.options.bonus}: ${t.options.bonusInvalid}`);
       return false;
     }
-    const isActor = ({ actor: other }: SeenToken) =>
-      other?.kind === request.actor.kind && other.id === request.actor.id;
-    const token = selected && isActor(selected) ? selected : tokens.find(isActor);
     const result = await run(
       buildRoll(request, {
         options: rollOptions,
-        tokenId: token?.id,
+        tokenId: tokenOf(request.actor)?.id,
         targetTokenId: target?.id,
       }),
     );
@@ -247,6 +262,24 @@ export function TableProvider({
     setTab(next);
     setPanelOpen(true);
   };
+
+  const onCue = useCallback<TableSession["onCue"]>(
+    (watcher) => {
+      const waiting = new Set<() => void>();
+      const forget = connection.onCue((cue) => {
+        const cancel = whenDiceLand(() => {
+          waiting.delete(cancel);
+          watcher(cue);
+        });
+        waiting.add(cancel);
+      });
+      return () => {
+        forget();
+        for (const cancel of waiting) cancel();
+      };
+    },
+    [connection],
+  );
 
   const session: TableSession = {
     status,
@@ -299,11 +332,13 @@ export function TableProvider({
     rollOptions,
     setRollOptions: (change) => setOptions((current) => ({ ...current, ...change })),
     roll,
+    onMap,
     run,
     upload,
     failure,
     clearFailure: () => setFailure(undefined),
     warn: setFailure,
+    onCue,
     center,
   };
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;

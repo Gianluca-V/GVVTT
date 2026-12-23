@@ -12,14 +12,12 @@ import {
   MeshDepthMaterial,
   MeshDistanceMaterial,
   MeshStandardMaterial,
-  LinearFilter,
   type Material,
   NeutralToneMapping,
   type Object3D,
   PerspectiveCamera,
   PlaneGeometry,
   RedFormat,
-  RGBAFormat,
   RGBADepthPacking,
   Scene,
   ShaderMaterial,
@@ -31,12 +29,16 @@ import {
   WebGLRenderer,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import type { SeenScene, SeenToken } from "../table/model";
+import { isParticles, type SeenScene, type SeenToken } from "../table/model";
 import { CLOUDS, cloudValues, timeOf } from "./clouds";
 import { DETAIL } from "./fog";
+import { Effects } from "../effects/Effects";
+import { keptOf, spotOf } from "../effects/places";
+import { Reel } from "../effects/reel";
+import type { Spot } from "../effects/types";
+import { blank, fogMapOf, lightMapOf } from "./textures";
 import { BASE, Furniture, groundUnder, type Standing } from "./furnish";
 import { extend, FLOOR_HEIGHT, gridUpTo, shadowSheet } from "./grid";
-import { FINENESS } from "./lighting";
 import { Lights } from "./lights3d";
 import type { Bounds } from "./model3d";
 import { axesOf, FIELD_OF_VIEW, type Orbit, type Place } from "./orbit";
@@ -114,12 +116,18 @@ export class Stage {
   // After the fog, which its materials take.
   private readonly props = new Furniture((material) => this.cover(material, "prop"));
 
+  readonly effects = new Effects(this.fog);
+  readonly reel = new Reel(this.effects, () => {
+    if (this.view) this.render(...this.view);
+  });
+  private standings: readonly Standing[] = [];
+
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true });
     this.renderer.toneMapping = NeutralToneMapping;
     this.lights = new Lights(this.renderer, this.scene);
     this.scene.background = new Color(OBSIDIAN);
-    this.scene.add(this.table, this.bases, this.model, this.props);
+    this.scene.add(this.table, this.bases, this.model, this.props, this.effects);
   }
 
   /** The floor of the scene: its image, or a plain slab. */
@@ -166,15 +174,8 @@ export class Stage {
     style: FogStyle = FOG_PRESETS.dark,
     seeThrough = false,
   ): void {
-    const map = cover
-      ? new DataTexture(cover, columns * DETAIL, rows * DETAIL, RedFormat)
-      : new DataTexture(new Uint8Array([0]), 1, 1, RedFormat);
-    map.minFilter = map.magFilter = LinearFilter;
-    // Rows of any length: by default, each one has to measure a multiple of four.
-    map.unpackAlignment = 1;
-    map.needsUpdate = true;
     this.fog.fogMap.value.dispose();
-    this.fog.fogMap.value = map;
+    this.fog.fogMap.value = fogMapOf(cover, columns, rows);
     this.fog.fogSize.value.set(columns, rows);
     const { fogColor, ...values } = cloudValues(style);
     this.fog.fogColor.value.set(...fogColor);
@@ -287,6 +288,10 @@ export class Stage {
 
   /** What stands on the grid under each token; its face is drawn by the page. */
   setTokens(tokens: readonly SeenToken[], standings: readonly Standing[]): void {
+    this.standings = standings;
+    this.effects.keep(keptOf(tokens, (token) => this.spotOf(token).z));
+    this.effects.tick(performance.now());
+    this.reel.start();
     disposeOf(this.bases);
     this.bases.clear();
     this.props.put(standings);
@@ -298,8 +303,8 @@ export class Stage {
     const figures = new Set(
       standings.flatMap(({ token, isFigure }) => (isFigure ? [token.id] : [])),
     );
-    for (const { id, position, size, color, hidden } of tokens) {
-      if (drawn.has(id)) continue;
+    for (const { id, position, size, color, hidden, model } of tokens) {
+      if (drawn.has(id) || isParticles(model)) continue;
       const side = squaresOf(size);
       const [x, y] = [position.x + side / 2, position.y + side / 2];
       const height = groundUnder(standings, { x, y, elevation: position.elevation });
@@ -327,6 +332,13 @@ export class Stage {
     }
   }
 
+  /** Where a token is, on whatever is under it. */
+  spotOf(token: SeenToken): Spot {
+    const { x, y } = spotOf(token);
+    const { elevation } = token.position;
+    return spotOf(token, groundUnder(this.standings, { x, y, elevation }));
+  }
+
   render(orbit: Orbit, { width, height }: { width: number; height: number }): void {
     if (width === 0 || height === 0) return;
     this.view = [orbit, { width, height }];
@@ -344,8 +356,11 @@ export class Stage {
   }
 
   dispose(): void {
-    this.props.dispose();
-    this.props.removeFromParent();
+    this.reel.stop();
+    for (const own of [this.effects, this.props]) {
+      own.dispose();
+      own.removeFromParent();
+    }
     disposeOf(this.scene);
     this.fog.fogMap.value.dispose();
     this.fog.lightMap.value.dispose();
@@ -366,28 +381,6 @@ export class Stage {
       after: [LAMPLIGHT, gridUpTo(how === "prop" ? FLOOR_HEIGHT : undefined), FOG].join("\n"),
     });
   }
-}
-
-function blank(): DataTexture {
-  const map = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat);
-  map.needsUpdate = true;
-  return map;
-}
-
-/** With its colors already multiplied by their opacity, so that they mix well between points. */
-function lightMapOf(picture: Uint8ClampedArray, columns: number, rows: number): DataTexture {
-  const points = new Uint8Array(picture.length);
-  for (let at = 0; at < picture.length; at += 4) {
-    const opacity = picture[at + 3] ?? 0;
-    for (let part = 0; part < 3; part++) {
-      points[at + part] = Math.round(((picture[at + part] ?? 0) * opacity) / 255);
-    }
-    points[at + 3] = opacity;
-  }
-  const map = new DataTexture(points, columns * FINENESS, rows * FINENESS, RGBAFormat);
-  map.minFilter = map.magFilter = LinearFilter;
-  map.needsUpdate = true;
-  return map;
 }
 
 const FOG_INPUTS = /* glsl */ `

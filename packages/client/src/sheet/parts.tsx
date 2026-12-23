@@ -6,7 +6,7 @@ import {
   SKILLS,
 } from "@gvvtt/rules";
 import type { ActorRef, EditableKind } from "@gvvtt/server";
-import { ChevronDown, Pencil } from "lucide-react";
+import { ChevronDown, Pencil, Sparkles } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { t } from "../i18n";
 import { explainDamage, explainParts, explainStat, type RollLine, signed } from "../rolls/explain";
@@ -397,6 +397,7 @@ export function RollButtons({
   onAttack,
   onDamage,
   onHeal,
+  first,
 }: {
   name: string;
   toHit?: Stat | undefined;
@@ -405,13 +406,16 @@ export function RollButtons({
   onAttack?: (() => void) | undefined;
   onDamage?(critical: boolean): void;
   onHeal?(): void;
+  /** A button that comes before the rolls. */
+  first?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const attacks = Boolean(toHit && onAttack);
-  if (!attacks && !damage.length && !healing) return null;
+  if (!attacks && !damage.length && !healing) return first ?? null;
   return (
     <>
       <div className="attack-actions">
+        {first}
         {toHit && onAttack ? (
           <Button kind="primary" onClick={onAttack}>
             {t.sheet.attack} <span className="pencil">{toHit.text}</span>
@@ -459,6 +463,39 @@ function TitledSum({ title, lines, notes }: { title: string; lines: RollLine[]; 
       <h5>{title}</h5>
       <Breakdown lines={lines} {...(notes ? { notes } : {})} />
     </section>
+  );
+}
+
+/** For whatever has no roll of its own: it is written in the log and shown on the map. */
+export function UseButton({
+  actor,
+  id,
+  name,
+  isSmall,
+}: {
+  actor: ActorRef;
+  id: string;
+  name: string;
+  /** Only the icon, for what is seldom used by hand. */
+  isSmall?: boolean;
+}) {
+  const { run, onMap } = useTable();
+  const use = () => run({ type: "ability.use", actor, abilityId: id, ...onMap(actor) });
+  const label = `${t.sheet.use}: ${name}`;
+  if (isSmall) {
+    return (
+      <IconButton label={label} onClick={use}>
+        <Sparkles aria-hidden />
+      </IconButton>
+    );
+  }
+  return (
+    <div className="use">
+      <Button aria-label={label} onClick={use}>
+        <Sparkles aria-hidden />
+        {t.sheet.use}
+      </Button>
+    </div>
   );
 }
 
