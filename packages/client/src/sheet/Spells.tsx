@@ -4,6 +4,7 @@ import {
   type PreparedSpell,
   prepareSpell,
   type Spell,
+  SPELL_BUFFS,
 } from "@gvvtt/rules";
 import type { ActorRef } from "@gvvtt/server";
 import { BookOpen } from "lucide-react";
@@ -13,6 +14,7 @@ import { explainParts, explainStat } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { Box } from "../ui/Box";
 import { Button, SelectField } from "../ui/controls";
+import { AreaButtons } from "./AreaButtons";
 import { Spellbook } from "./Spellbook";
 import { damageFacts, RollButtons, Section, Tally, useActorPatch } from "./parts";
 
@@ -189,6 +191,13 @@ function SpellCard({
         onAttack={() => roll({ type: "roll.attack", actor, attack: spec })}
         onDamage={(critical) => roll({ type: "roll.damage", actor, attack: spec, critical })}
         onHeal={() => roll({ type: "roll.healing", actor, spellId: spell.id, ...upcast })}
+      />
+      <AreaButtons
+        actor={actor}
+        name={spell.name}
+        text={spell.description}
+        {...(prepared?.save ? { attack: spec } : {})}
+        {...(SPELL_BUFFS[spell.id] ? { spellId: spell.id } : {})}
       />
     </details>
   );

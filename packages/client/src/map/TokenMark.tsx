@@ -41,12 +41,12 @@ export const TokenMark = memo(function TokenMark({
   /** Its model is already there: this is only its name, its states and where to press. */
   isStanding?: boolean;
 }) {
-  const { entries, chosenIds, select, target, aim } = useTable();
+  const { entries, chosenIds, select, targets, aim } = useTable();
   const { id, name, position, size, color, health, hidden, conditions } = token;
   const statuses = token.statuses ?? [];
   const more = conditions.length + statuses.length - STATES_SHOWN;
   const side = squaresOf(size) * SQUARE;
-  const isTarget = target?.id === id;
+  const isTarget = targets.some((one) => one.id === id);
   const isActing = combatOf(entries, token.sceneId)?.currentTokenId === id;
 
   const bar = isGhost ? undefined : barOf(token, entries, chosenIds.has(id));

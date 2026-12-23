@@ -5,6 +5,8 @@ import { LegendaryActions } from "../map/LegendaryBar";
 import { explainStat } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { assetUrl } from "../ui/controls";
+import { AreaButtons } from "./AreaButtons";
+import { Effects } from "./Effects";
 import {
   Abilities,
   AttackCard,
@@ -113,12 +115,14 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
                 }
               >
                 {description ? <p className="prose">{description}</p> : null}
+                {save ? <AreaButtons actor={actor} name={name} text={description} attack={spec} /> : null}
               </AttackCard>
             );
           })}
         </Section>
       ) : null}
       <Conditions actor={actor} states={npc} />
+      <Effects actor={actor} states={npc} />
       {sheet.traits.length ? (
         <Section title={t.sheet.traits}>
           {sheet.traits.map(({ id, name, description }) => (

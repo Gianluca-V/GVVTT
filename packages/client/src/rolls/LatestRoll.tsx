@@ -5,6 +5,7 @@ import { listOf, newestFirst, type SeenRoll } from "../table/model";
 import { useTable } from "../table/session";
 import { IconButton } from "../ui/controls";
 import { Embers } from "../ui/Embers";
+import { ApplyButton } from "./ApplyDialog";
 import { DiceThrow, type Throw } from "./DiceThrow";
 import { diceOf, MOST_DICE } from "./dice";
 import { shortSum } from "./explain";
@@ -72,6 +73,7 @@ function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
           {note}
         </p>
       ))}
+      <ApplyButton roll={roll} />
       <IconButton label={t.close} onClick={onClose}>
         <X aria-hidden />
       </IconButton>

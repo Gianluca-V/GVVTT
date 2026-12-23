@@ -18,6 +18,8 @@ export interface RollRequest {
   onSuccess?: "half" | "none";
   /** What deals the damage. */
   attack?: { actor: ActorRef; attack: AttackSpec };
+  /** What the spell leaves on whoever fails. */
+  effect?: { actor: ActorRef; spellId: string };
   /** Whoever fails it loses their concentration. */
   concentration?: true;
   /** Who asks. Missing for the GM. */
@@ -25,15 +27,14 @@ export interface RollRequest {
   entries: { tokenId: string; total?: number; success?: boolean }[];
 }
 
-export interface SeenRequest extends Omit<RollRequest, "playerId" | "attack"> {
-  attack?: RollRequest["attack"];
+export interface SeenRequest extends Omit<RollRequest, "playerId"> {
   /** This person asked for it, and can finish it. */
   own?: true;
 }
 
 /** Only those in sight, and who succeeds only for whoever knows the difficulty. */
 export function publicRequest(
-  { playerId: by, attack, dc, entries, ...request }: RollRequest,
+  { playerId: by, attack, effect, dc, entries, ...request }: RollRequest,
   playerId: string,
   visible: ReadonlyMap<string, Token>,
 ): SeenRequest | undefined {
@@ -43,7 +44,7 @@ export function publicRequest(
   if (seen.length === 0 && !own) return undefined;
   return {
     ...request,
-    ...(own ? { own, ...(attack ? { attack } : {}) } : {}),
+    ...(own ? { own, ...(attack ? { attack } : {}), ...(effect ? { effect } : {}) } : {}),
     ...(knows && dc !== undefined ? { dc } : {}),
     entries: seen.map(({ success, ...entry }) => ({
       ...entry,

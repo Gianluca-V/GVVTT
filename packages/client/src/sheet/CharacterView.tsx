@@ -14,6 +14,7 @@ import { t } from "../i18n";
 import { explainStat, signed } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { assetUrl, Button, CheckField } from "../ui/controls";
+import { Effects } from "./Effects";
 import { Inventory } from "./Inventory";
 import { LevelUp } from "./LevelUp";
 import {
@@ -109,6 +110,7 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
         actor={actor}
         states={character}
       />
+      <Effects actor={actor} states={character} />
       <Abilities actor={actor} sheet={sheet} />
       <Skills actor={actor} sheet={sheet} />
       <Resources character={character} sheet={sheet} />

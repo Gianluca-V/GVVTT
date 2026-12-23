@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   CloudFog,
+  Cone,
   DoorOpen,
   Eraser,
   Lamp,
@@ -56,6 +57,16 @@ import { useTable } from "../table/session";
 import { isWriting } from "../table/shortcuts";
 import { assetUrl, Button, IconButton } from "../ui/controls";
 import { type Point, SQUARE } from "./camera";
+import { AreaBar, Areas, DraftBar } from "./AreasLayer";
+import {
+  angleTo,
+  COLORS as AREA_COLORS,
+  insideOf,
+  isDirected,
+  placed as placedArea,
+  type SeenTemplate,
+  snapped,
+} from "./areas";
 import { type Area, areaBetween, areaFrom, coverOf, shadesOf } from "./fog";
 import { EffectMark } from "./EffectMark";
 import { FogLayer } from "./FogLayer";
@@ -100,7 +111,7 @@ function useModels(isNeeded: boolean, entries: Entries) {
   return { models, figures, failed, fail: () => setFailed(true) };
 }
 
-type Tool = "move" | "group" | "measure" | "ping" | "pull" | "reveal" | "cover" | Stroke | "erase" | "light" | "floor";
+type Tool = "move" | "group" | "measure" | "ping" | "pull" | "reveal" | "cover" | Stroke | "erase" | "light" | "floor" | "area";
 
 const isStroke = (tool: Tool): tool is Stroke =>
   tool === "wall" || tool === "room" || tool === "door";
@@ -120,6 +131,8 @@ type Gesture =
   | { kind: "light"; square: Point }
   /** The first press may be only where it begins, and the second one where it ends. */
   | { kind: "floor"; from: Point; isSecond: boolean }
+  /** An area that somebody places, moves or turns. */
+  | { kind: "area"; template: SeenTemplate; from: Point; does: "place" | "carry" | "turn"; moved: boolean }
   | { kind: "stretch"; token: SeenToken; still: Point; before: Area };
 
 /** Pixels that the pointer can shake before a press becomes a drag. */
@@ -195,12 +208,14 @@ function SceneMap({
     useTable();
   const { upload, warn, floor, drawFloor, group, choose, chosenIds, point: signal, called, detach } =
     useTable();
+  const { targets, aimAt, placing, place } = useTable();
   const viewport = useRef<HTMLDivElement>(null);
   const [chosen, setTool] = useState<Tool>("move");
-  const tool = isGm && floor ? "floor" : chosen;
+  const tool = isGm && floor ? "floor" : placing ? "area" : chosen;
   const chooseTool = (next: Tool) => {
     drawFloor(undefined);
-    setTool(next);
+    place(next === "area" ? { shape: "sphere", size: 20 } : undefined);
+    setTool(next === "area" ? "move" : next);
   };
   const gesture = useRef<Gesture>(undefined);
   const pointers = useRef(new Map<number, Point>());
@@ -209,6 +224,9 @@ function SceneMap({
   /** Where a ruler turns, and where it ends for now. */
   const [route, setRoute] = useState<{ turns: Point[]; tip: Point }>();
   const [isShared, setShared] = useState(!isGm);
+  /** The area that follows the pointer, until the table answers. */
+  const [shifting, setShifting] = useState<SeenTemplate>();
+  const [areaId, setAreaId] = useState<string>();
   const press = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [area, setArea] = useState<Marked>();
   /** Where the floor that somebody draws with two presses begins. */
@@ -387,6 +405,7 @@ function SceneMap({
     setArea(undefined);
     setStroke(undefined);
     setBegun(undefined);
+    setShifting(undefined);
   };
 
   /** The corner of the grid closest to a point of the screen. */
@@ -470,6 +489,29 @@ function SceneMap({
       // What stays is the corner in front of it.
       const still = cornersIn(before)[(Number(corner) + 2) % 4] ?? before;
       gesture.current = { kind: "stretch", token: stretched, still, before };
+      return;
+    }
+    const mark = (event.target as Element).closest<HTMLElement>("[data-template]");
+    const held = saved.find((template) => template.id === mark?.dataset.template);
+    const spot = lens.at(point);
+    if (event.button === 0 && held && spot) {
+      const does = mark?.dataset.turns === undefined ? "carry" : "turn";
+      gesture.current = { kind: "area", template: held, from: spot, does, moved: false };
+      return;
+    }
+    if (event.button === 0 && tool === "area" && placing && spot) {
+      // An emanation belongs to whoever is under the pointer.
+      const under = placing.shape === "emanation" ? tokenAt(tokens, squareUnder(lens, point) ?? spot) : undefined;
+      const template: SeenTemplate = {
+        ...{ id: "draft", sceneId: scene.id, name: placing.name ?? "", shape: placing.shape },
+        ...{ size: placing.size, color: AREA_COLORS[placing.shape], origin: snapped(spot) },
+        ...(placing.shape === "line" ? { width: placing.width ?? 5 } : {}),
+        ...(isDirected(placing.shape) ? { angle: 0 } : {}),
+        ...(placing.hidden ? { hidden: true } : {}),
+        ...(under ? { tokenId: under.id } : {}),
+      };
+      gesture.current = { kind: "area", template, from: spot, does: "place", moved: false };
+      setShifting(template);
       return;
     }
     const id = (event.target as Element).closest<HTMLElement>("[data-token]")?.dataset.token;
@@ -616,6 +658,25 @@ function SceneMap({
       case "floor":
         if (square) markFloor(current.from, square);
         return;
+      case "area": {
+        const at = lens.at(point);
+        if (!at) return;
+        const { template, from, does } = current;
+        const origin = placedArea(template, tokens).origin;
+        const angle = does === "carry" ? undefined : angleTo(origin, at);
+        if (does === "turn" || (does === "place" && isDirected(template.shape))) {
+          if (angle === undefined) return;
+          current.moved = true;
+          setShifting({ ...template, angle });
+          return;
+        }
+        // One that a token holds goes where the token goes.
+        if (template.tokenId) return;
+        if (!current.moved && Math.hypot(at.x - from.x, at.y - from.y) < 0.25) return;
+        current.moved = true;
+        setShifting({ ...template, origin: snapped(at) });
+        return;
+      }
       case "stretch": {
         const { token, still, before } = current;
         const to = cornerAt(point, solid ? heightOf(token.position) : 0);
@@ -643,6 +704,7 @@ function SceneMap({
       case "token": {
         const { token, moved } = current;
         if (!moved) {
+          if (event.shiftKey && (event.ctrlKey || event.metaKey)) return aimAt(toggled(targets.map(({ id }) => id), token.id));
           if (event.ctrlKey || event.metaKey || tool === "group") {
             return choose(toggled([...chosenIds], token.id));
           }
@@ -660,6 +722,27 @@ function SceneMap({
         // The preview stays until the table answers, so nobody ever jumps back and forth.
         await move(drag.moves);
         setDrag((latest) => (latest === drag ? undefined : latest));
+        return;
+      }
+      case "area": {
+        const { template, does, moved } = current;
+        if (!moved && does !== "place") {
+          setAreaId(areaId === template.id ? undefined : template.id);
+          return choose([]);
+        }
+        const { id, own: _own, playerId: _by, ...data } = shifting ?? template;
+        const isNew = does === "place";
+        const put = await run<SeenTemplate>({
+          type: "template.put",
+          template: { ...data, ...(isNew ? {} : { id }) },
+        });
+        setShifting(undefined);
+        if (!put || !isNew) return;
+        place(undefined);
+        choose([]);
+        setAreaId(put.id);
+        // Only aims: whoever placed it still has to roll or ask for something.
+        aimAt(insideOf(put, tokens).map((token) => token.id));
         return;
       }
       case "measure":
@@ -767,6 +850,8 @@ function SceneMap({
       }
     } else if (event.key === "Escape") {
       cancelGesture();
+      place(undefined);
+      setAreaId(undefined);
       select(undefined);
       aim(undefined);
     } else if (event.key === "+") zoomFromCenter(1.25);
@@ -834,6 +919,17 @@ function SceneMap({
     document.addEventListener("keydown", press);
     return () => document.removeEventListener("keydown", press);
   });
+
+  const saved = listOf<SeenTemplate>(entries, "template").filter(({ sceneId }) => sceneId === scene.id);
+  const templates = [
+    ...saved.filter(({ id }) => id !== shifting?.id),
+    ...(shifting ? [shifting] : []),
+  ];
+  const chosenArea = saved.find(({ id }) => id === areaId);
+  const canCarry = (template: SeenTemplate) => isGm || template.own === true;
+  /** Along the edges when the view has depth, where some of them can be behind the camera. */
+  const outlineOn = (corners: readonly Point[]) =>
+    solid ? edgeOf(lens, box, corners.map((corner) => ({ ...corner, z: 0 }))) : corners.map((corner) => lens.seen({ ...corner, z: 0 }));
 
   const signals = useSignals(scene.id);
   const elevationAt = (square: Point) => tokenAt(tokens, square)?.position.elevation ?? 0;
@@ -1130,6 +1226,13 @@ function SceneMap({
             {line ? <DistanceLabel {...line} place={onSheet} /> : null}
           </div>
         )}
+        <Areas
+          templates={templates}
+          chosenId={shifting?.id ?? areaId}
+          canMove={canCarry}
+          outline={outlineOn}
+          place={lens.seen}
+        />
         <Pointers lens={lens} box={box} signals={signals} own={own} elevationAt={elevationAt} />
       </div>
 
@@ -1164,6 +1267,9 @@ function SceneMap({
             <Share2 aria-hidden />
           </IconButton>
         ) : null}
+        <ToolButton tool="area" current={tool} onChoose={chooseTool} label={t.tools.area}>
+          <Cone aria-hidden />
+        </ToolButton>
         <ToolButton tool="ping" current={tool} onChoose={chooseTool} label={t.tools.ping}>
           <LocateFixed aria-hidden />
         </ToolButton>
@@ -1251,6 +1357,10 @@ function SceneMap({
             </div>
           </div>
         </section>
+      ) : placing ? (
+        <DraftBar draft={placing} />
+      ) : chosenArea && canCarry(chosenArea) && !selected && group.length === 0 ? (
+        <AreaBar template={chosenArea} onClose={() => setAreaId(undefined)} />
       ) : (
         <>
           <SelectedToken />

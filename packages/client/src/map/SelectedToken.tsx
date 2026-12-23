@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Copy,
   Crosshair,
+  Dices,
   Eye,
   EyeOff,
   Flame,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
+import { AskDialog } from "../rolls/Requests";
 import { type OwnStates, StatePicker } from "../sheet/States";
 import { turnCommand } from "../prep/place";
 import { combatOf, type SeenToken } from "../table/model";
@@ -36,14 +38,15 @@ const sidesText = (token: SeenToken): [columns: number, rows: number] => {
 
 /** Who the chosen token is, as far as this person knows, and what can be done with it. */
 export function SelectedToken() {
-  const { scene, selected, target, aim, controls, isGm, run, openSheet, edit, inspect, entries, duplicate } =
+  const { scene, selected, targets, aimAt, controls, isGm, run, openSheet, edit, inspect, entries, duplicate } =
     useTable();
   const { remove } = useRemoval();
   const [statesOf, setStatesOf] = useState<string>();
+  const [asking, setAsking] = useState(false);
   if (!selected) return null;
   const { id, name, position, actor, hidden, hp, health, light, conditions } = selected;
   const statuses = selected.statuses ?? [];
-  const isTarget = target?.id === id;
+  const isTarget = targets.some((one) => one.id === id);
   const mine = actor && controls(actor) ? actor : undefined;
   const states = mine && (entries.get(`${mine.kind}:${mine.id}`) as OwnStates | undefined);
   const about = selected.details?.description ?? selected.description;
@@ -124,7 +127,10 @@ export function SelectedToken() {
           <IconButton
             label={isTarget ? t.options.clearTarget : t.token.aim}
             aria-pressed={isTarget}
-            onClick={() => aim(isTarget ? undefined : id)}
+            onClick={(event) => {
+              const others = event.ctrlKey || event.metaKey ? targets.map((one) => one.id) : [];
+              aimAt([...others.filter((one) => one !== id), ...(isTarget ? [] : [id])]);
+            }}
           >
             <Crosshair aria-hidden />
           </IconButton>
@@ -148,6 +154,11 @@ export function SelectedToken() {
               >
                 {hidden ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
               </IconButton>
+              {actor ? (
+                <IconButton label={t.requests.title} kind="gm" onClick={() => setAsking(true)}>
+                  <Dices aria-hidden />
+                </IconButton>
+              ) : null}
               {canJoin ? (
                 <IconButton
                   label={t.combat.join}
@@ -180,6 +191,7 @@ export function SelectedToken() {
           ) : null}
         </div>
       </div>
+      {asking ? <AskDialog tokenIds={[id]} onClose={() => setAsking(false)} /> : null}
     </section>
   );
 }

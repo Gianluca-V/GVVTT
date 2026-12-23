@@ -434,7 +434,8 @@ function publicRoll(
     id: roll.id,
     at: roll.at,
     actorName,
-    ...(target === undefined ? {} : { targetName: target }),
+    ...(target === undefined ? {} : { targetName: target, targetTokenId: record.targetTokenId }),
+    ...(own && record.requestId ? { requestId: record.requestId } : {}),
     ...diceOf(table, record),
   };
   // The GM rolls with what only the GM knows, such as hidden enemies nearby or a hidden target.

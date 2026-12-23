@@ -50,6 +50,8 @@ function createFight(face = 10) {
 const requests = (table: Table, actor: Actor) =>
   [...buildView(table, actor)].filter(([key]) => key.startsWith("request:")).map(([, value]) => value);
 
+const requestId = (table: Table, actor: Actor) => (requests(table, actor)[0] as { id: string }).id;
+
 describe("applying damage", () => {
   it("reaches several at once, each with its part and its resistances, as one change", () => {
     const { gm, npcNow, ariaNow, table } = createFight();
@@ -203,6 +205,12 @@ describe("concentration", () => {
     expect(requests(table, ana)).toMatchObject([
       { concentration: true, dc: 12, test: { ability: "con" }, entries: [{ tokenId: "t-aria" }] },
     ]);
+    table.execute(ana, { type: "request.roll", requestId: requestId(table, ana), tokenId: "t-aria" });
+    // It failed, and waits until somebody ends it.
+    expect(requests(table, ana)).toMatchObject([{ entries: [{ success: false }] }]);
+    table.execute(ana, { type: "concentration.set", actor: aria });
+    expect(requests(table, ana)).toEqual([]);
+    table.execute(ana, cast("bless"));
     gm({ type: "hp.adjust", actor: aria, damage: 200 });
     expect(ariaNow()?.concentration).toBeUndefined();
   });
@@ -258,6 +266,17 @@ describe("effects that last", () => {
       result: { kind: "damage", name: "En llamas", damage: { total: 3 } },
     });
     expect(npcNow()?.damageTaken).toBe(0);
+  });
+
+  it("whoever is on fire burns, without anything else", () => {
+    const { table, gm } = createFight(4);
+    gm({ type: "combat.start", sceneId: "cave", tokenIds: ["t-aria", "t-goblin"] });
+    gm({ type: "condition.set", actor: goblin, add: ["burning"] });
+    gm({ type: "combat.next", sceneId: "cave" });
+    expect(table.rolls().at(-1)?.data).toMatchObject({
+      targetTokenId: "t-goblin",
+      result: { kind: "damage", damage: { total: 4, components: [{ type: "fire" }] } },
+    });
   });
 
   it("a player only reaches others with a spell that they know, as the manual says", () => {

@@ -49,7 +49,12 @@ export function describeChange(
       return t.history.delete(kind, named);
     case "restore":
       return t.history.restore(kind, named);
+    case "give": {
+      const [, what = "", whom = ""] = /^(.*) to (.*)$/.exec(rest) ?? [];
+      return t.history.give(what, whom.split(", ").map(actorName).join(", "));
+    }
     case "remove":
+      if (rest.startsWith("effect of ")) return t.history.takeEffect(actorName(rest.slice(10)));
       return t.history.remove(id);
     case "invite":
       return t.history.invite(rest);
@@ -65,9 +70,11 @@ export function describeChange(
       return t.history.use(rest);
     case "adjust": {
       const actor = rest.replace(/^hit points of /, "");
+      if (/^\d+ creatures$/.test(actor)) return t.history.adjustMany(actor.split(" ")[0] ?? "");
       return t.history.adjust(actorName(actor));
     }
     case "change":
+      if (rest.startsWith("concentration of ")) return t.history.concentration(actorName(rest.slice(17)));
       return t.history.conditions(actorName(rest.replace(/^conditions of /, "")));
     case "legendary": {
       const [, what, npcId = "", action] = /^(action|resistance) of ([^:]+)(?:: (.*))?$/.exec(rest) ?? [];

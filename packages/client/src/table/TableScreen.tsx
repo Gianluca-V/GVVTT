@@ -5,7 +5,9 @@ import { t } from "../i18n";
 import { CombatStrip } from "../map/CombatStrip";
 import { MapView } from "../map/MapView";
 import { LegendaryBar } from "../map/LegendaryBar";
+import { ApplyDialog } from "../rolls/ApplyDialog";
 import { LatestRoll } from "../rolls/LatestRoll";
+import { Requests } from "../rolls/Requests";
 import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
 import { Confirmation } from "./Confirmation";
@@ -44,6 +46,9 @@ export function TableScreen({ only }: { only?: string | undefined }) {
           </Guard>
           <Guard>
             <LegendaryBar />
+          </Guard>
+          <Guard>
+            <Requests />
           </Guard>
           <Guard>
             <LatestRoll />
@@ -89,6 +94,7 @@ export function TableScreen({ only }: { only?: string | undefined }) {
       <Guard key={`${editing?.kind}:${editing?.id}`} onRetry={() => edit(undefined)}>
         <Editor />
       </Guard>
+      <ApplyDialog />
       <Confirmation />
     </div>
   );

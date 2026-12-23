@@ -3,6 +3,7 @@ import { useState } from "react";
 import { t } from "../i18n";
 import type { SeenRoll } from "../table/model";
 import { Breakdown } from "../ui/Box";
+import { ApplyButton } from "./ApplyDialog";
 import { type ExplainedRoll, explainRoll } from "./explain";
 
 /** Players only receive the total of what the GM rolls for creatures, so it has no lines. */
@@ -55,6 +56,7 @@ export function RollEntry({ roll }: { roll: SeenRoll }) {
         <div className="roll-main">{content}</div>
       )}
       {open && explained ? <Breakdown lines={lines} notes={notes} /> : null}
+      {open ? <ApplyButton roll={roll} /> : null}
     </li>
   );
 }

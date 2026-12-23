@@ -7,9 +7,11 @@ import {
   backOf,
   brighterOf,
   type AttackRoll,
+  BURNING,
   type Condition,
   type CharacterSheet,
   concentrationDc,
+  conditionsOf,
   type Content,
   createContent,
   createSrdPack,
@@ -47,6 +49,7 @@ import {
   routeBetween,
   type Sheet,
   type Sides,
+  type Source,
   SPELL_BUFFS,
   sidesOf,
   shownFacts,
@@ -591,6 +594,10 @@ export class Table {
           return { left: activeEffects.length };
         });
       case "concentration.set":
+        for (const { id, concentration, entries } of this.requests()) {
+          const token = this.store.get("token", entries[0]?.tokenId ?? "");
+          if (concentration && isSame(token?.actor, command.actor)) this.asked.delete(id);
+        }
         return this.change(actor, `change concentration of ${command.actor.id}`, (tx) => {
           this.find(command.actor.kind, command.actor.id);
           this.concentrate(tx, command.actor, command.on);
@@ -1357,7 +1364,10 @@ export class Table {
     // Players bring to others only what the manual says of the spell.
     const effect =
       spell && !refs.every(isOwn)
-        ? { ...given, name: spell.name, turnDamage: undefined, clock: undefined, ...SPELL_BUFFS[spell.id] }
+        ? {
+            ...{ name: spell.name, source: given.source, clock: given.source?.actor },
+            ...{ effects: [], ...SPELL_BUFFS[spell.id] },
+          }
         : given;
     const names = refs.map(({ id }) => id).join(", ");
     return this.change(actor, `give ${effect.name} to ${names}`, (tx) => {
@@ -1407,6 +1417,7 @@ export class Table {
       ...(command.showsDc ? { showsDc: true } : {}),
       ...(told ? { onSuccess: told.onSuccess } : {}),
       ...(from && told?.isHarmful ? { attack: from } : {}),
+      ...(from && told?.spellId ? { effect: { actor: from.actor, spellId: told.spellId } } : {}),
       ...(actor.role === "player" ? { playerId: actor.playerId } : {}),
     });
   }
@@ -1427,6 +1438,7 @@ export class Table {
       dc: typeof save.dc === "number" ? save.dc : save.dc.total,
       onSuccess: save.onSuccess,
       isHarmful: damage.length > 0,
+      ...(spell && SPELL_BUFFS[spell.spell.id] ? { spellId: spell.spell.id } : {}),
     };
   }
 
@@ -1449,7 +1461,10 @@ export class Table {
       const { dc } = request;
       return { ...one, total, ...(dc === undefined ? {} : { success: !fails && total >= dc }) };
     });
-    this.asked.set(requestId, { ...request, entries });
+    // Whoever keeps their concentration has nothing left to do.
+    if (request.concentration && entries.every(({ success }) => success)) {
+      this.asked.delete(requestId);
+    } else this.asked.set(requestId, { ...request, entries });
     return {};
   }
 
@@ -1637,10 +1652,19 @@ export class Table {
     const token = tokenId === undefined ? undefined : this.store.get("token", tokenId);
     if (!token?.actor) return;
     const { kind, id } = token.actor;
-    for (const { name, turnDamage } of this.store.get(kind, id)?.activeEffects ?? []) {
+    const entity = this.store.get(kind, id);
+    const each: (Pick<ActiveEffect, "name" | "turnDamage"> & { source: Source })[] = (
+      entity?.activeEffects ?? []
+    ).map(({ name, turnDamage }) => ({ name, turnDamage, source: { kind: "custom", name } }));
+    // Whoever somebody set on fire by hand burns as the manual says.
+    const isBurning = entity && conditionsOf(entity).includes("burning");
+    if (isBurning && !each.some(({ turnDamage }) => turnDamage?.type === "fire")) {
+      const source = { kind: "condition", id: "burning" } as const;
+      each.push({ name: "", turnDamage: BURNING.turnDamage, source });
+    }
+    for (const { name, turnDamage, source } of each) {
       if (turnDamage?.at !== moment) continue;
       const { formula, type } = turnDamage;
-      const source = { kind: "custom", name } as const;
       const damage = rollDamage([{ source, type, formula, parts: [] }], {}, this.rng);
       this.log({
         ...{ actor: token.actor, actorName: token.name, tokenId: token.id },

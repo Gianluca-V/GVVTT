@@ -25,7 +25,7 @@ export function isBonus(text: string): boolean {
 export type RollRequest = { actor: ActorRef } & (
   | { type: "roll.test"; test: Test }
   | { type: "roll.attack"; attack: AttackSpec }
-  | { type: "roll.damage"; attack: AttackSpec; critical: boolean }
+  | { type: "roll.damage"; attack: AttackSpec; critical: boolean; requestId?: string }
   | { type: "roll.healing"; spellId: string; slotLevel?: number }
 );
 

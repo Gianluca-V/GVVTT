@@ -9,7 +9,7 @@ const MODES: RollOptions["mode"][] = ["disadvantage", "normal", "advantage"];
 
 /** What changes in the next roll, whichever box it comes from. */
 export function NextRoll() {
-  const { rollOptions, setRollOptions, target, aim, isGm } = useTable();
+  const { rollOptions, setRollOptions, targets, aim, isGm } = useTable();
   const { mode, bonus, secret } = rollOptions;
   const bonusId = useId();
   const invalid = !isBonus(bonus);
@@ -56,9 +56,9 @@ export function NextRoll() {
           {t.options.bonusInvalid}
         </p>
       ) : null}
-      <p className={target ? "next-target" : "next-target next-target-none"}>
-        {t.options.target}: <strong>{target?.name ?? t.options.noTarget}</strong>
-        {target ? (
+      <p className={targets.length ? "next-target" : "next-target next-target-none"}>
+        {t.options.target}: <strong>{targets.map(({ name }) => name).join(", ") || t.options.noTarget}</strong>
+        {targets.length ? (
           <IconButton label={t.options.clearTarget} onClick={() => aim(undefined)}>
             <X aria-hidden />
           </IconButton>

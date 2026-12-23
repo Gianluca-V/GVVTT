@@ -20,6 +20,7 @@ import { CommandFailure, type LiveConnection, type Snapshot } from "../live/conn
 import { explainRoll } from "../rolls/explain";
 import { whenDiceLand } from "../rolls/falling";
 import { buildRoll, isBonus, PLAIN_OPTIONS, type RollOptions, type RollRequest } from "../rolls/request";
+import type { Draft } from "../map/areas";
 import { linkAs, linkOnly } from "./link";
 import { type Step, stepOf } from "./profile";
 import {
@@ -73,8 +74,17 @@ export interface TableSession {
   tokens: SeenToken[];
   selected: SeenToken | undefined;
   select(id: string | undefined): void;
+  /** The first of those that somebody aims at. */
   target: SeenToken | undefined;
+  targets: SeenToken[];
   aim(id: string | undefined): void;
+  aimAt(ids: readonly string[]): void;
+  /** The area that somebody is about to place on the map. */
+  placing: Draft | undefined;
+  place(draft: Draft | undefined): void;
+  /** The roll whose damage or healing is about to reach somebody. */
+  applying: number | undefined;
+  apply(rollId: number | undefined): void;
   /** Several tokens at once. While there is a group, no token is chosen alone. */
   group: SeenToken[];
   /** One is a token chosen alone, and none forgets what was chosen. */
@@ -188,7 +198,9 @@ export function TableProvider({
   const [groupIds, setGroupIds] = useState<readonly string[]>([]);
   const [called, setCalled] = useState<TableSession["called"]>();
   const copied = useRef<{ tokenIds: string[]; sceneId: string } | undefined>(undefined);
-  const [targetId, setTargetId] = useState<string>();
+  const [targetIds, setTargetIds] = useState<readonly string[]>([]);
+  const [placing, setPlacing] = useState<Draft>();
+  const [applying, setApplying] = useState<number>();
   const [openActor, setOpenActor] = useState<ActorRef>();
   const [tab, setTab] = useState<Tab>("sheet");
   const [panelOpen, setPanelOpen] = useState(true);
@@ -217,7 +229,11 @@ export function TableProvider({
     scenes[0];
   const tokens = useMemo(() => (scene ? tokensOf(entries, scene.id) : []), [entries, scene]);
   const selected = tokens.find(({ id }) => id === selectedId);
-  const target = tokens.find(({ id }) => id === targetId);
+  const targets = useMemo(
+    () => targetIds.flatMap((id) => tokens.find((token) => token.id === id) ?? []),
+    [tokens, targetIds],
+  );
+  const [target] = targets;
   const group = useMemo(
     () => (groupIds.length ? tokens.filter(({ id }) => groupIds.includes(id)) : []),
     [tokens, groupIds],
@@ -303,16 +319,21 @@ export function TableProvider({
       setFailure(`${t.options.bonus}: ${t.options.bonusInvalid}`);
       return false;
     }
-    const result = await run(
-      buildRoll(request, {
-        options: rollOptions,
-        tokenId: tokenOf(request.actor)?.id,
-        targetTokenId: target?.id,
-      }),
-    );
-    if (!result) return false;
+    // An attack is rolled once for each target, and the damage once for all of them.
+    const isAttack = request.type === "roll.attack";
+    const reached = targets.length > 1 && !isAttack ? [undefined] : targets.map(({ id }) => id);
+    for (const targetTokenId of reached.length ? reached : [undefined]) {
+      const result = await run(
+        buildRoll(request, {
+          options: rollOptions,
+          tokenId: tokenOf(request.actor)?.id,
+          targetTokenId,
+        }),
+      );
+      if (!result) return false;
+    }
     // Features such as Sneak Attack stay chosen from the attack until its damage.
-    const keepFeatures = request.type === "roll.attack";
+    const keepFeatures = isAttack;
     setOptions(({ secret, activate }) => ({
       ...PLAIN_OPTIONS,
       secret,
@@ -428,7 +449,16 @@ export function TableProvider({
     },
     watchLink: (playerId) => linkAs(accessKey, playerId),
     target,
-    aim: setTargetId,
+    targets,
+    aim: (id) => setTargetIds(id === undefined ? [] : [id]),
+    aimAt: setTargetIds,
+    placing,
+    place: (draft) => {
+      setPlacing(draft);
+      if (draft) setFloor(undefined);
+    },
+    applying,
+    apply: setApplying,
     controls,
     ownCharacters,
     actor,
@@ -475,6 +505,7 @@ export function TableProvider({
     floor,
     drawFloor: (next) => {
       setFloor(next);
+      setPlacing(undefined);
       // What is chosen would cover the map with its own buttons and handles.
       if (next) choose([]);
     },

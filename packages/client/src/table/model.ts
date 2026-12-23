@@ -92,6 +92,9 @@ export interface SeenRoll {
   at: string;
   actorName: string;
   targetName?: string;
+  targetTokenId?: string;
+  /** The request whose results tell who takes it. */
+  requestId?: string;
   secret?: boolean;
   /** Missing when only the total is public. */
   result?: RollResult;
@@ -161,7 +164,8 @@ export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
       const [current, max] = [sheet.currentHp, sheet.maxHp.total];
       const health = current <= 0 ? "down" : current * 2 <= max ? "bloodied" : "healthy";
       const own = actor && (entries.get(`${actor.kind}:${actor.id}`) as Partial<Character>);
-      const statuses = own?.statuses ?? token.statuses ?? [];
+      const lasting = own?.activeEffects?.map(({ name }) => name) ?? [];
+      const statuses = own?.statuses ? [...own.statuses, ...lasting] : (token.statuses ?? []);
       const brightest = brighterOf(glow, sheet.light);
       return { ...base, ...(brightest ? { glow: brightest } : {}), statuses, conditions: sheet.conditions, health, hp: { current, max } };
     });

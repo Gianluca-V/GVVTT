@@ -128,9 +128,12 @@ export function explainRoll(result: RollResult): ExplainedRoll {
         ...(attack.automaticMiss ? { mark: "miss" as const } : {}),
       };
     }
-    case "damage":
+    case "damage": {
+      // What burns by itself has no name, only where it comes from.
+      const [first] = result.damage.components[0]?.parts ?? [];
+      const cause = first?.source.kind === "condition" ? sourceName(first.source) : "";
       return {
-        title: t.rolls.damage(result.name),
+        title: t.rolls.damage(result.name || cause),
         total: result.damage.total,
         lines: result.damage.components.flatMap(({ type, parts, total }) => [
           ...parts.map((part) => {
@@ -147,6 +150,7 @@ export function explainRoll(result: RollResult): ExplainedRoll {
             : [],
         ...(result.damage.critical ? { mark: "critical" as const } : {}),
       };
+    }
     case "healing":
       return {
         title: t.rolls.healing(result.name),
