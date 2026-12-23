@@ -39,6 +39,7 @@ import {
   JournalSchema,
   RandomTableSchema,
 } from "./story";
+import { RecordSchema } from "./records";
 
 const name = z.string().min(1).max(120);
 const ShowsSchema = z.array(z.enum(TOKEN_FACTS));
@@ -118,6 +119,7 @@ export const CampaignSchema = z.strictObject({
     .optional()
     .describe("Minutes since the first moment of the year 1. Without it, nobody counts the days"),
   calendar: CalendarSchema.optional().describe("Without it, the one that everybody knows"),
+  modules: z.array(IdSchema).max(50).optional().describe("Those that are in use, by their folder"),
   /** The macros and the dice of the GM. */
   ...profileShape,
 });
@@ -239,6 +241,7 @@ export const TokenSchema = z.strictObject({
       "Only for floors, whose model begins with floor-: the squares that it covers from its " +
         "position, whatever its size and its rotation. Without it, a square by its size",
     ),
+  record: IdSchema.optional().describe("Its free sheet, whose players move it"),
   position: PositionSchema,
   hidden: z.boolean().default(false),
   /** Light that it gives off. A hidden marker with light works as a brazier. */
@@ -322,9 +325,13 @@ export const CombatSchema = z.strictObject({
     .default([]),
 });
 
+/** An assistant does what the GM does, except deciding who comes in. */
+export const PLAYER_ROLES = ["player", "assistant"] as const;
+
 export const PlayerSchema = z.strictObject({
   id: IdSchema,
   name,
+  role: z.enum(PLAYER_ROLES).optional(),
   characterIds: z.array(IdSchema).default([]),
   ...profileShape,
 });
@@ -348,6 +355,7 @@ export const EDITABLE_SCHEMAS = {
   deck: DeckSchema,
   container: ContainerSchema,
   encounter: EncounterSchema,
+  record: RecordSchema,
   item: ItemSchema,
   spell: SpellSchema,
   species: SpeciesSchema,

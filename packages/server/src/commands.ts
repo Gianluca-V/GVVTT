@@ -19,6 +19,7 @@ import {
   DiceLookSchema,
   EDITABLE_KINDS,
   PositionSchema,
+  PLAYER_ROLES,
   profileShape,
   TemplateSchema,
   WallSchema,
@@ -169,6 +170,7 @@ export const CommandSchema = z.discriminatedUnion("type", [
     playerId: IdSchema,
     patch: z.strictObject({
       name: z.string().min(1).max(120).optional(),
+      role: z.enum(PLAYER_ROLES).optional(),
       /** Every character this player controls. */
       characterIds: z.array(IdSchema).max(50).optional(),
     }),

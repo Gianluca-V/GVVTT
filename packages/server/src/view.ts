@@ -19,6 +19,7 @@ import { type ChatRecord, publicMessage } from "./chat";
 import type { Cue, StagedCue } from "./cues";
 import { publicDeck } from "./decks";
 import { type ActorRef, type EntityOf, KINDS, type Scene, type Token } from "./entities";
+import { publicRecord } from "./records";
 import { publicRequest } from "./requests";
 import { noisesFor } from "./sound";
 import type { StoredRoll } from "./store";
@@ -115,18 +116,23 @@ function playerView(table: Table, playerId: string): View {
 
   const campaign = store.get("campaign", "main");
   if (campaign) {
-    const { id, name, synopsis, paused, bars, time, calendar } = campaign;
+    const { id, name, synopsis, paused, bars, time, calendar, modules } = campaign;
     view.set("campaign:main", {
       ...{ id, name, synopsis },
       ...(paused ? { paused } : {}),
       ...(bars ? { bars } : {}),
       ...(time === undefined ? {} : { time }),
       ...(calendar ? { calendar } : {}),
+      ...(modules ? { modules } : {}),
     });
   }
   for (const entry of store.list("journal")) {
     const shown = publicEntry(table, entry, playerId);
     if (shown) view.set(`journal:${entry.id}`, shown);
+  }
+  for (const record of store.list("record")) {
+    const shown = publicRecord(record, playerId);
+    if (shown) view.set(`record:${record.id}`, shown);
   }
   for (const { id, name, open } of store.list("random-table")) {
     if (open) view.set(`random-table:${id}`, { id, name });
@@ -477,8 +483,10 @@ function publicToken(table: Table, playerId: string, token: Token) {
   // Nobody hides from players the state of their own characters.
   if (table.ownsToken(playerId, id)) shows.add("conditions").add("health").add("hit-points");
   const details = detailsOf(table, token, shows);
+  const isTheirs = token.record && table.store.get("record", token.record)?.players.includes(playerId);
   const base = {
     ...{ id, sceneId, name, size, position, image, color },
+    ...(isTheirs ? { record: token.record } : {}),
     ...(emblem ? { emblem } : {}),
     ...(bar ? { bar } : {}),
     ...(model ? { model } : {}),

@@ -1,5 +1,8 @@
 import { SPANISH_BESTIARY } from "@gvvtt/rules/bestiary";
-import { Store, Table } from "@gvvtt/server";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Campaigns, Store, Table } from "@gvvtt/server";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCampaignMcpHandler } from "../src/index";
@@ -301,4 +304,33 @@ describe("campaign MCP server", () => {
     expect(JSON.stringify(everything)).not.toContain(key);
     expect((await call("get_entity", { kind: "player", id: "ana" })).isError).toBe(true);
   });
+});
+
+it("works on the campaign that the agent opens", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "gvvtt-mcp-"));
+  const campaigns = new Campaigns(folder);
+  const { id } = campaigns.create({ role: "gm", name: "GM" }, "Otra");
+  const handler = createCampaignMcpHandler(campaigns);
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL("http://test.local/mcp"), {
+      fetch: (url, init) => handler.fetch(new Request(url, init)),
+    }),
+  );
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    return JSON.parse((result.content as { text: string }[])[0]?.text ?? "");
+  };
+  expect(await call("list_campaigns")).toMatchObject([{ id: "main", open: true }, { id, open: false }]);
+  await call("open_campaign", { id });
+  await call("create_entities", {
+    entities: [{ kind: "journal", data: { id: "nota", title: "Nota" } }],
+  });
+  expect(campaigns.get(id)?.store.get("journal", "nota")).toBeDefined();
+  expect(campaigns.get("main")?.store.get("journal", "nota")).toBeUndefined();
+  await call("back_up_campaign");
+  expect(campaigns.backups(id).map(({ reason }) => reason)).toContain("hand");
+  await client.close();
+  campaigns.close();
+  rmSync(folder, { recursive: true, force: true });
 });

@@ -64,7 +64,7 @@ export interface LogPage {
 const CATEGORIES: readonly (readonly [LogCategory, readonly Kind[]])[] = [
   ["combat", ["combat"]],
   ["player", ["player"]],
-  ["character", ["character"]],
+  ["character", ["character", "record"]],
   ["creature", ["npc"]],
   ["map", ["scene", "token", "template", "region", "layer", "drawing", "pin"]],
   ["campaign", [

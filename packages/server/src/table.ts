@@ -96,6 +96,7 @@ import {
   EDITABLE_SCHEMAS,
   type EditableKind,
   type EntityOf,
+  type Kind,
   MAX_WALLS,
   type Scene,
   type Token,
@@ -103,6 +104,8 @@ import {
 import { invalid, TableError, toTableError } from "./errors";
 import { discarded, drawn, shuffled } from "./decks";
 import { put, split, taken, withCoins } from "./stash";
+import { type Parcel, unpacked } from "./parcel";
+import { isOwnRecord } from "./records";
 import { accessTo } from "./story";
 import { isSame, later, type Moment, passed, withoutThoseOf } from "./lasting";
 import { Player } from "./sound";
@@ -117,7 +120,18 @@ import { inOrder, withEntries, withPlace } from "./turns";
 import { onSquares, Watch, wallsOf } from "./vision";
 import { Walks } from "./walks";
 
-export type Actor = { role: "gm"; name: string } | { role: "player"; playerId: string };
+export type Actor =
+  /** An assistant is a player whom the GM trusts. */
+  | { role: "gm"; name: string; assistant?: string }
+  | { role: "player"; playerId: string };
+
+/** Only the GM decides who comes in, and as what. */
+const FOR_THE_GM: ReadonlySet<Command["type"]> = new Set([
+  "player.invite",
+  "player.new-key",
+  "player.update",
+  "player.remove",
+]);
 
 export type RollResult =
   | ({ kind: "test"; test: CommandOf<"roll.test">["test"] } & TestRoll)
@@ -272,9 +286,11 @@ export class Table {
 
   authenticate(key: string): Actor | undefined {
     const playerId = this.store.playerByKey(hashKey(key));
-    return playerId && this.store.get("player", playerId)
-      ? { role: "player", playerId }
-      : undefined;
+    const player = playerId === undefined ? undefined : this.store.get("player", playerId);
+    if (!player) return undefined;
+    return player.role === "assistant"
+      ? { role: "gm", name: player.name, assistant: player.id }
+      : { role: "player", playerId: player.id };
   }
 
   /** Everything this person may see, by `kind:id`. */
@@ -555,7 +571,10 @@ export class Table {
   }
 
   private authorize(actor: Actor, command: ParsedCommand): void {
-    if (actor.role === "gm") return;
+    if (actor.role === "gm") {
+      if (actor.assistant !== undefined) this.authorizeAssistant(command);
+      return;
+    }
     // Tokens a player cannot see must look the same as tokens that do not exist.
     if ("tokenId" in command && command.tokenId !== undefined) {
       this.findVisibleToken(actor, command.tokenId);
@@ -576,6 +595,13 @@ export class Table {
     }
   }
 
+  private authorizeAssistant(command: ParsedCommand): void {
+    const undone = command.type === "history.undo" ? this.store.undoable(command.changeId) : undefined;
+    if (FOR_THE_GM.has(command.type) || undone?.changes.some(({ kind }) => kind === "player")) {
+      throw new TableError("forbidden", "Only the GM decides who plays");
+    }
+  }
+
   private isAllowed(playerId: string, command: ParsedCommand): boolean {
     const owns = (characterId: string) => this.isOwner(playerId, characterId);
     const controls = (ref: ActorRef) => this.controls(playerId, ref);
@@ -584,9 +610,19 @@ export class Table {
         if (command.kind === "journal") {
           return !command.replaceDeleted && isOwnWriting(command.data, "owner");
         }
+        if (command.kind === "record") {
+          const { id: _, ...data } = command.data;
+          return !command.replaceDeleted && isOwnRecord(data);
+        }
         return command.kind === "character" && !command.replaceDeleted && !("gmNotes" in command.data);
       case "entity.update":
         if (command.kind === "journal") return this.canWrite(playerId, command);
+        if (command.kind === "record") {
+          const { players, open } = this.find("record", command.id);
+          if (players.includes(playerId)) return !command.unset?.length && isOwnRecord(command.patch);
+          if (!open) throw notFound("record", command.id);
+          return false;
+        }
         return (
           command.kind === "character" &&
           owns(command.id) &&
@@ -763,8 +799,9 @@ export class Table {
   }
 
   ownsToken(playerId: string, tokenId: string): boolean {
-    const ref = this.store.get("token", tokenId)?.actor;
-    return ref !== undefined && this.controls(playerId, ref);
+    const { actor, record } = this.store.get("token", tokenId) ?? {};
+    if (record !== undefined && this.store.get("record", record)?.players.includes(playerId)) return true;
+    return actor !== undefined && this.controls(playerId, actor);
   }
 
   private run(
@@ -1099,8 +1136,15 @@ export class Table {
         if (typeof id === "string" && isTaken(id)) {
           throw new TableError("already-exists", `${kind} "${id}" already exists or is in the trash`);
         }
-        const isWriting = actor.role === "player" && kind === "journal";
-        const signed = isWriting ? { ...data, id, playerId: actor.playerId } : { ...data, id };
+        const own =
+          actor.role !== "player"
+            ? {}
+            : kind === "journal"
+              ? { playerId: actor.playerId }
+              : kind === "record"
+                ? { players: [actor.playerId] }
+                : {};
+        const signed = { ...data, id, ...own };
         const entity = this.putTidy(tx, kind, signed);
         this.checkReferences(tx, kind, entity);
         if (actor.role === "player" && kind === "character") {
@@ -1116,6 +1160,43 @@ export class Table {
       ...(changeId === undefined ? {} : { changeId }),
       warnings: warningsFor(warnings, created),
     }));
+  }
+
+  /** Brings what somebody took from another campaign, as one change. */
+  receive(actor: Actor, parcel: Parcel): { name: string; count: number; root?: Parcel["root"] } {
+    try {
+      const { result } = this.transact(actor, `import ${parcel.name}`, (tx) => {
+        const taken = new Set<string>();
+        const freeId = (kind: Kind, id: string) => {
+          for (let suffix = 1; ; suffix++) {
+            const next = suffix === 1 ? id : `${id.slice(0, 50)}-${suffix}`;
+            const key = `${kind}:${next}`;
+            if (taken.has(key) || this.store.isTaken(kind, next)) continue;
+            taken.add(key);
+            return next;
+          }
+        };
+        const { entities, root } = unpacked(parcel, this.store, freeId);
+        for (const { kind, data } of entities) tx.put(kind, data);
+        return { name: parcel.name, count: entities.length, ...(root ? { root } : {}) };
+      });
+      this.look();
+      return result;
+    } catch (error) {
+      throw toTableError(error);
+    }
+  }
+
+  /** A whole campaign, with its players, in the place of the empty one that this is. */
+  fill(actor: Actor, { name, entities }: Parcel): void {
+    try {
+      this.transact(actor, `import ${name}`, (tx) => {
+        for (const { kind, data } of entities) tx.put(kind, data);
+      });
+      this.look();
+    } catch (error) {
+      throw toTableError(error);
+    }
   }
 
   private updateEntity(actor: Actor, command: CommandOf<"entity.update">) {
@@ -1432,7 +1513,7 @@ export class Table {
     return tx.get(kind, id) !== undefined || this.store.isTaken(kind, id);
   }
 
-  private freeId(tx: Transaction, kind: EditableKind | "player", name: string): string {
+  private freeId(tx: Transaction, kind: Kind, name: string): string {
     const base =
       name
         .normalize("NFD")
@@ -1469,6 +1550,7 @@ export class Table {
       const { id, name, characterIds } = tx.put("player", {
         ...player,
         ...(patch.name === undefined ? {} : { name: patch.name }),
+        ...(patch.role === undefined ? {} : { role: patch.role }),
         ...(patch.characterIds === undefined
           ? {}
           : { characterIds: [...new Set(patch.characterIds)] }),
@@ -1486,10 +1568,11 @@ export class Table {
       if (!parsed.success) throw invalid(parsed.error);
     }
     return this.change(actor, "change profile", (tx) => {
+      const playerId = actor.role === "gm" ? actor.assistant : actor.playerId;
       const { dice: before, ...own } =
-        actor.role === "gm" ? this.find("campaign", "main") : this.find("player", actor.playerId);
+        playerId === undefined ? this.find("campaign", "main") : this.find("player", playerId);
       const chosen = dice === undefined ? before : (dice ?? undefined);
-      tx.put(actor.role === "gm" ? "campaign" : "player", {
+      tx.put(playerId === undefined ? "campaign" : "player", {
         ...own,
         ...(macros ? { macros } : {}),
         ...(chosen ? { dice: chosen } : {}),
@@ -2966,7 +3049,7 @@ export class Table {
 
   private authorOf(actor: Actor): Author {
     const name = this.nameOf(actor);
-    return actor.role === "gm" ? { name } : { name, playerId: actor.playerId };
+    return { name, playerId: actor.role === "gm" ? actor.assistant : actor.playerId };
   }
 
   nameOf(actor: Actor): string {

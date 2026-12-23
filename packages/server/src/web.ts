@@ -1,11 +1,12 @@
-import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, readdirSync, rmSync } from "node:fs";
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { extname, join, relative, sep } from "node:path";
 import { pipeline } from "node:stream";
 import { createGzip } from "node:zlib";
-import { checkModel, isGlb } from "./glb";
+import { ASSET_PATH, formatOf, nameOf, storeAsset, typeOf } from "./assets";
+import { isGlb } from "./glb";
+import type { Platform } from "./platform";
 import type { Actor } from "./table";
 
 const MEGABYTE = 1024 * 1024;
@@ -27,63 +28,13 @@ const PAGE_TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
   ".woff": "font/woff",
   ".wasm": "application/wasm",
+  ".json": "application/json",
 };
 
 /** The rest are already compressed. */
 const COMPRESSIBLE = new Set([".html", ".js", ".css", ".svg"]);
 /** The build puts here the files whose name changes with their content. */
 const NAMED_BY_CONTENT = /^\/assets\/.+-[\w-]{8}\.\w+$/;
-
-/** Formats are recognized by their content. SVG is left out because it can carry scripts. */
-const IMAGES = [
-  { extension: "png", type: "image/png", matches: (b: Buffer) => hex(b, 0, 8) === "89504e470d0a1a0a" },
-  { extension: "jpg", type: "image/jpeg", matches: (b: Buffer) => hex(b, 0, 3) === "ffd8ff" },
-  {
-    extension: "webp",
-    type: "image/webp",
-    matches: (b: Buffer) =>
-      b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP",
-  },
-];
-/** Only the GM uploads them. */
-const SOUNDS = [
-  {
-    extension: "mp3",
-    type: "audio/mpeg",
-    // With its title first, or straight into the sound.
-    matches: (b: Buffer) =>
-      b.toString("latin1", 0, 3) === "ID3" || (b[0] === 0xff && ((b[1] ?? 0) & 0xe6) === 0xe2),
-  },
-  { extension: "ogg", type: "audio/ogg", matches: (b: Buffer) => b.toString("latin1", 0, 4) === "OggS" },
-  {
-    extension: "wav",
-    type: "audio/wav",
-    matches: (b: Buffer) =>
-      b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WAVE",
-  },
-  {
-    extension: "m4a",
-    type: "audio/mp4",
-    matches: (b: Buffer) => b.toString("latin1", 4, 11) === "ftypM4A",
-  },
-];
-/** Only the GM uploads them. An m4a is recognized before, since it begins like an mp4. */
-const VIDEOS = [
-  {
-    extension: "mp4",
-    type: "video/mp4",
-    matches: (b: Buffer) => b.toString("latin1", 4, 8) === "ftyp",
-  },
-  { extension: "webm", type: "video/webm", matches: (b: Buffer) => hex(b, 0, 4) === "1a45dfa3" },
-];
-const hex = (buffer: Buffer, start: number, end: number) => buffer.toString("hex", start, end);
-const MODEL = { extension: "glb", type: "model/gltf-binary" };
-const PDF = {
-  extension: "pdf",
-  type: "application/pdf",
-  matches: (b: Buffer) => b.toString("latin1", 0, 5) === "%PDF-",
-};
-const ASSET_PATH = /^\/assets\/([0-9a-f]{64}\.(png|jpg|webp|pdf|glb|mp3|ogg|wav|m4a|mp4|webm))$/;
 
 const FOREVER = "private, max-age=31536000, immutable";
 
@@ -111,6 +62,7 @@ export interface WebOptions {
 export function createWebHandler(
   { clientFolder, assetsFolder, playerQuota = PLAYER_QUOTA }: WebOptions,
   authenticate: (key: string) => Actor | undefined,
+  platform?: Platform,
 ): RequestListener {
   // Requests only choose among these files, so no path can reach anything else.
   const pages = clientFolder ? listFiles(clientFolder) : new Map<string, string>();
@@ -143,15 +95,20 @@ export function createWebHandler(
       });
       return;
     }
+    if (path.startsWith("/api/") && platform) return platform.answer(request, response);
+    const own = path.startsWith("/modules/") ? platform?.moduleFile(path) : undefined;
+    if (reading && own) {
+      response.setHeader("content-security-policy", "default-src 'none'");
+      response.setHeader("cache-control", "no-cache");
+      const extension = extname(own);
+      return sendFile(request, response, own, PAGE_TYPES[extension] ?? typeOf(extension.slice(1)));
+    }
     const asset = ASSET_PATH.exec(path);
     if (reading && asset?.[1] && assetsFolder) {
-      const type = [...IMAGES, ...SOUNDS, ...VIDEOS, PDF, MODEL].find(
-        ({ extension }) => extension === asset[2],
-      )?.type;
       response.setHeader("content-security-policy", "default-src 'none'");
       // The name is the hash of the content, so it can never change.
       response.setHeader("cache-control", FOREVER);
-      return sendAsset(request, response, join(assetsFolder, asset[1]), type);
+      return sendAsset(request, response, join(assetsFolder, asset[1]), typeOf(asset[2]));
     }
     const page = pages.get(path === "/" ? "/index.html" : path);
     if (reading && page) {
@@ -196,54 +153,21 @@ async function upload(
   }
 
   const content = Buffer.concat(chunks);
-  const film = [...SOUNDS, ...VIDEOS].find(({ matches }) => matches(content));
-  if (film && actor.role === "player") {
+  const format = formatOf(content);
+  if (format === "unknown") return finish(response, 415, "not a file that the table can use");
+  if (format === "damaged") return finish(response, 415, "damaged model");
+  if (format === "unsupported") return finish(response, 422, "compressed or incomplete model");
+  if (format.isFilm && actor.role === "player") {
     return finish(response, 403, "only the GM adds sounds and videos");
   }
-  const format = isGlb(content)
-    ? MODEL
-    : ([...IMAGES, PDF].find(({ matches }) => matches(content)) ?? film);
-  if (!format) return finish(response, 415, "not a file that the table can use");
-  if (format === MODEL) {
-    const verdict = checkModel(content);
-    if (verdict === "damaged") return finish(response, 415, "damaged model");
-    if (verdict === "unsupported") return finish(response, 422, "compressed or incomplete model");
-  }
-  const assetId = `${createHash("sha256").update(content).digest("hex")}.${format.extension}`;
+  const assetId = nameOf(content, format.extension);
   if (actor.role === "player" && !existsSync(join(folder, assetId))) {
     // Counted before writing, so simultaneous uploads cannot pass the limit together.
     if (!reserve(actor.playerId, content.length)) return finish(response, 429, "too many files");
   }
-  await store(folder, assetId, content);
+  await storeAsset(folder, assetId, content);
   response.writeHead(201, { "content-type": "application/json" });
   response.end(JSON.stringify({ assetId }));
-}
-
-/** Files being written now. Windows refuses two renames to the same name at the same time. */
-const writing = new Map<string, Promise<void>>();
-
-function store(folder: string, name: string, content: Buffer): Promise<void> {
-  const file = join(folder, name);
-  const current = writing.get(file);
-  if (current) return current;
-  const write = writeOnce(folder, name, content).finally(() => writing.delete(file));
-  writing.set(file, write);
-  return write;
-}
-
-async function writeOnce(folder: string, name: string, content: Buffer): Promise<void> {
-  await mkdir(folder, { recursive: true });
-  // A power cut can leave a file with its final name and without all its content.
-  const current = await stat(join(folder, name)).catch(() => undefined);
-  if (current?.size === content.length) return;
-  // Written apart first, so an interruption never leaves half a file under its final name.
-  const partial = join(folder, `${randomUUID()}.partial`);
-  try {
-    await writeFile(partial, content, { flush: true });
-    await rename(partial, join(folder, name));
-  } finally {
-    await rm(partial, { force: true });
-  }
 }
 
 /**
@@ -272,7 +196,7 @@ function refuse(
   request.resume();
 }
 
-function finish(response: ServerResponse, status: number, text: string): void {
+export function finish(response: ServerResponse, status: number, text: string): void {
   response.writeHead(status, { "content-type": "text/plain" });
   response.end(text);
 }

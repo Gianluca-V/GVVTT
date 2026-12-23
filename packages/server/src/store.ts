@@ -422,6 +422,26 @@ export class Store {
     }
   }
 
+  /** Who can come in. */
+  keys(): { playerId: string; hash: string }[] {
+    return this.db.prepare("SELECT player_id AS playerId, key_hash AS hash FROM player_keys").all() as {
+      playerId: string;
+      hash: string;
+    }[];
+  }
+
+  /** Those of now, so that going back in time does not open the door to an old key. */
+  replaceKeys(keys: readonly { playerId: string; hash: string }[]): void {
+    this.db.exec("DELETE FROM player_keys");
+    const add = this.db.prepare("INSERT INTO player_keys (player_id, key_hash) VALUES (?, ?)");
+    for (const { playerId, hash } of keys) add.run(playerId, hash);
+  }
+
+  /** Writes a copy of the campaign as it is now in another file. */
+  copyTo(path: string): void {
+    this.db.prepare("VACUUM INTO ?").run(path);
+  }
+
   close(): void {
     this.db.close();
   }
@@ -499,12 +519,16 @@ export class Store {
       : { result, changeId: this.commit(author, label, changes, null) };
   }
 
+  /** What undoing reverts: one change, or the latest one that is still in effect. */
+  undoable(changeId?: number): HistoryEntry | undefined {
+    return changeId === undefined
+      ? this.history(1, "undoable")[0]
+      : this.history(1, "all", changeId)[0];
+  }
+
   /** Reverts one change, or the latest one that is still in effect. */
   undo(author: string | Author, changeId?: number): { changeId: number; label: string } {
-    const target =
-      changeId === undefined
-        ? this.history(1, "undoable")[0]
-        : this.history(1, "all", changeId)[0];
+    const target = this.undoable(changeId);
     if (!target || target.undone || target.changes.length === 0) {
       throw new TableError("nothing-to-undo", "There is no change to undo");
     }

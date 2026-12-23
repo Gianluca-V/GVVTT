@@ -12,11 +12,13 @@ import {
 } from "@gvvtt/rules/workshop";
 import {
   type Actor,
+  Campaigns,
   type Command,
+  hallOf,
   EDITABLE_KINDS,
   EDITABLE_SCHEMAS,
   type EditableKind,
-  type Table,
+  Table,
   TableError,
 } from "@gvvtt/server";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
@@ -49,6 +51,8 @@ Over the map of a scene, a "layer" is an image or a video, such as a roof with "
 a journal entry; a "drawing" is a line, a shape or a text. A "region" is only seen by the GM and makes
 things happen to whoever enters, leaves or begins their turn there: traps, stairs with "teleport" to
 another scene, difficult ground. Scenes with the same "building" in their "floor" are its floors.
+A "record" is a free sheet, for other games or for what the sheets of D&D do not have: its "fields"
+can be rolls such as 1d20 + [Fuerza], which use the number of the field with that label.
 "take_form" turns a character into a beast or another creature, and "summon_creatures" brings the ones
 that somebody calls. An NPC casts what its text says, or what its "spellcasting" lists.
 Text for players should be in the language of the campaign.`;
@@ -86,11 +90,31 @@ const labelOf = (entity: { id: string; name?: string; title?: string }) => ({
 const withoutDescriptions = (sheet: object): unknown =>
   JSON.parse(JSON.stringify(sheet, (key, value) => (key === "description" ? undefined : value)));
 
-export function createCampaignMcpHandler(table: Table) {
-  return createMcpHandler(() => createCampaignMcpServer(table));
+/** Every request finds the campaign that the agent opened last, or the first one. */
+export function createCampaignMcpHandler(where: Table | Campaigns) {
+  const hall = where instanceof Table ? hallOf(where) : where;
+  let opened = "";
+  const choice = {
+    current: () => (hall.get(opened) ? opened : (hall.ids()[0] ?? "")),
+    open: (id: string) => {
+      opened = id;
+    },
+  };
+  return createMcpHandler(() =>
+    createCampaignMcpServer(
+      hall.get(choice.current()) as Table,
+      where instanceof Campaigns ? { campaigns: where, ...choice } : undefined,
+    ),
+  );
 }
 
-export function createCampaignMcpServer(table: Table): McpServer {
+interface Desk {
+  campaigns: Campaigns;
+  current(): string;
+  open(id: string): void;
+}
+
+export function createCampaignMcpServer(table: Table, desk?: Desk): McpServer {
   const server = new McpServer(
     { name: "gvvtt", version: "0.1.0" },
     { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
@@ -133,6 +157,45 @@ export function createCampaignMcpServer(table: Table): McpServer {
           .map(({ id, name, characterIds }) => ({ id, name, characterIds })),
       })),
   );
+
+  if (desk) {
+    const { campaigns, current, open } = desk;
+    server.registerTool(
+      "list_campaigns",
+      {
+        description: "Lists the campaigns of this server. The other tools work on the open one.",
+        inputSchema: z.object({}),
+        annotations: readOnly,
+      },
+      async () =>
+        reply(() => campaigns.list().map((one) => ({ ...one, open: one.id === current() }))),
+    );
+    server.registerTool(
+      "open_campaign",
+      {
+        description:
+          "Chooses the campaign that the other tools read and change from now on. People at the " +
+          "table stay where they are.",
+        inputSchema: z.object({ id: Id }),
+        annotations: reversible,
+      },
+      async ({ id }) =>
+        reply(() => {
+          if (!campaigns.get(id)) throw new TableError("not-found", `There is no campaign "${id}"`);
+          open(id);
+          return { id };
+        }),
+    );
+    server.registerTool(
+      "back_up_campaign",
+      {
+        description: "Keeps a copy of the open campaign, which the GM can go back to from the page.",
+        inputSchema: z.object({}),
+        annotations: reversible,
+      },
+      async () => reply(() => campaigns.backUp(current())),
+    );
+  }
 
   server.registerTool(
     "describe_kind",

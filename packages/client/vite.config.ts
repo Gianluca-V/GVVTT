@@ -18,6 +18,12 @@ export default defineConfig({
     },
   },
   server: {
-    proxy: { "/assets/": server, "/assets": server, "/live": { target: server, ws: true } },
+    proxy: {
+      "/assets/": server,
+      "/assets": server,
+      "/api": server,
+      "/modules": server,
+      "/live": { target: server, ws: true },
+    },
   },
 });

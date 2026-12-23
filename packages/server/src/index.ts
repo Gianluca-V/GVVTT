@@ -1,3 +1,7 @@
+export { type Backup, type CampaignInfo, Campaigns, type Hall, hallOf } from "./campaigns";
+export type { ModuleInfo } from "./modules";
+export { collect, PORTABLE_KINDS } from "./parcel";
+export type { GameRecord, RecordField } from "./records";
 export type { ChatRecord, SeenMessage } from "./chat";
 export * from "./commands";
 export * from "./cues";

@@ -3,11 +3,13 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
+import { type Campaigns, type Hall, hallOf } from "./campaigns";
 import type { Command } from "./commands";
 import type { Cue, StagedCue } from "./cues";
 import { TableError } from "./errors";
+import { Platform } from "./platform";
 import { idOfActor, type Signal, signalFor } from "./signals";
-import type { Actor, Table } from "./table";
+import { type Actor, Table } from "./table";
 import { cueFor } from "./view";
 import { type VoiceMessage, VoiceRoom } from "./voice";
 import { createWebHandler, type WebOptions } from "./web";
@@ -18,6 +20,8 @@ const ClientMessageSchema = z.discriminatedUnion("type", [
     key: z.string().min(1).max(200),
     /** The GM sees what this player sees, without being able to change anything. */
     as: z.string().min(1).max(100).optional(),
+    /** Where the GM wants to go. The key of a player already says it. */
+    campaign: z.string().max(100).optional(),
   }),
   z.strictObject({ type: z.literal("command"), id: z.int().min(0), command: z.unknown() }),
   z.strictObject({ type: z.literal("voice.join") }),
@@ -32,6 +36,9 @@ export type ServerMessage =
       type: "welcome";
       role: Actor["role"];
       isWatching?: true;
+      /** Whoever helps the GM does not decide who plays, nor keeps the campaigns. */
+      isAssistant?: true;
+      campaign: string;
       /** The clock of the server, by which everybody hears the same at once. */
       now: number;
       /** Servers that tell a page its public address, to talk over the internet. */
@@ -50,6 +57,8 @@ export type ServerMessage =
 export const CLOSE_UNAUTHORIZED = 4001;
 /** Standard close code for a message that breaks the protocol. */
 const CLOSE_INVALID = 1008;
+/** Standard close code for something that begins again: whoever was there comes back. */
+const CLOSE_RESTART = 1012;
 
 const HELLO_TIMEOUT = 10_000;
 const HEARTBEAT = 30_000;
@@ -69,29 +78,96 @@ export interface LiveServer {
   close(): Promise<void>;
 }
 
+/** Where somebody sits. */
+interface Seat {
+  key: string;
+  as?: string | undefined;
+  campaign: string;
+  table: Table;
+  actor: Actor;
+}
+
+/** Everybody who is at one table. */
+class Place {
+  readonly connections = new Set<Connection>();
+  readonly room = new VoiceRoom<Connection>((connection, message) => connection.send(message));
+  private readonly stops: (() => void)[];
+
+  constructor(table: Table) {
+    this.stops = [
+      table.subscribe(() => this.each((connection) => connection.refresh())),
+      table.onCue((cue) => this.each((connection) => connection.show(cue))),
+      table.onSignal((signal) => this.each((connection) => connection.point(signal))),
+    ];
+  }
+
+  showVoice(): void {
+    this.each((connection) => connection.showVoice());
+  }
+
+  close(): void {
+    for (const stop of this.stops) stop();
+  }
+
+  private each(act: (connection: Connection) => void): void {
+    for (const connection of this.connections) act(connection);
+  }
+}
+
+/** `where` is one table, or the campaigns of a folder. */
 export async function startLiveServer(
-  table: Table,
+  where: Table | Campaigns,
   { gmKey, port, host = "127.0.0.1", stun, ...web }: LiveServerOptions,
 ): Promise<LiveServer> {
-  const authenticate = (key: string): Actor | undefined =>
-    sameKey(key, gmKey) ? { role: "gm", name: "GM" } : table.authenticate(key);
-  const http = createServer(createWebHandler(web, authenticate));
+  const hall: Hall = where instanceof Table ? hallOf(where) : where;
+  /** The GM goes to the campaign that they say, or to the first one. */
+  const find = (key: string, wanted?: string): Seat | undefined => {
+    const ids = hall.ids();
+    if (sameKey(key, gmKey)) {
+      const campaign = wanted !== undefined && ids.includes(wanted) ? wanted : ids[0];
+      const table = campaign === undefined ? undefined : hall.get(campaign);
+      return campaign && table ? { key, campaign, table, actor: { role: "gm", name: "GM" } } : undefined;
+    }
+    for (const campaign of ids) {
+      const table = hall.get(campaign);
+      const actor = table?.authenticate(key);
+      if (table && actor) return { key, campaign, table, actor };
+    }
+    return undefined;
+  };
+  const platform =
+    where instanceof Table || !web.assetsFolder
+      ? undefined
+      : new Platform(where, web.assetsFolder, (key) => {
+          if (sameKey(key, gmKey)) return { actor: { role: "gm", name: "GM" } };
+          return find(key);
+        });
+  const http = createServer(createWebHandler(web, (key) => find(key)?.actor, platform));
   const sockets = new WebSocketServer({ server: http, path: "/live", maxPayload: MAX_MESSAGE });
   // The HTTP server reports its errors below; without this, they would also stop the process.
   sockets.on("error", () => {});
   const connections = new Set<Connection>();
-  const room = new VoiceRoom<Connection>((connection, message) => connection.send(message));
-  const showRoom = () => {
-    for (const connection of connections) connection.showVoice();
+  const places = new Map<Table, Place>();
+  const sit = (connection: Connection, table: Table): Place => {
+    const place = places.get(table) ?? new Place(table);
+    places.set(table, place);
+    place.connections.add(connection);
+    return place;
   };
 
   sockets.on("connection", (socket) => {
-    const connection = new Connection(socket, table, authenticate, room, showRoom, stun);
+    const connection = new Connection(socket, find, sit, stun);
     connections.add(connection);
     socket.on("close", () => {
       connections.delete(connection);
-      if (room.leave(connection)) showRoom();
+      connection.leave();
     });
+  });
+  const unwatch = hall.onGone((table) => {
+    const place = places.get(table);
+    places.delete(table);
+    place?.close();
+    for (const connection of place?.connections ?? []) connection.restart();
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -99,15 +175,6 @@ export async function startLiveServer(
     http.listen(port, host, resolve);
   });
 
-  const unsubscribe = table.subscribe(() => {
-    for (const connection of connections) connection.refresh();
-  });
-  const uncue = table.onCue((cue) => {
-    for (const connection of connections) connection.show(cue);
-  });
-  const unsignal = table.onSignal((signal) => {
-    for (const connection of connections) connection.point(signal);
-  });
   const heartbeat = setInterval(() => {
     for (const connection of connections) connection.checkAlive();
   }, HEARTBEAT);
@@ -117,9 +184,8 @@ export async function startLiveServer(
     http,
     async close() {
       clearInterval(heartbeat);
-      unsubscribe();
-      uncue();
-      unsignal();
+      unwatch();
+      for (const place of places.values()) place.close();
       for (const socket of sockets.clients) socket.terminate();
       await new Promise((resolve) => sockets.close(resolve));
       const closed = new Promise((resolve) => http.close(resolve));
@@ -131,7 +197,8 @@ export async function startLiveServer(
 }
 
 class Connection {
-  private session: { key: string; as?: string | undefined; actor: Actor } | undefined;
+  private session: Seat | undefined;
+  private place: Place | undefined;
   /** What the client already has, serialized, to send only the differences. */
   private sent = new Map<string, string>();
   private alive = true;
@@ -139,10 +206,8 @@ class Connection {
 
   constructor(
     private readonly socket: WebSocket,
-    private readonly table: Table,
-    private readonly authenticate: (key: string) => Actor | undefined,
-    private readonly room: VoiceRoom<Connection>,
-    private readonly showRoom: () => void,
+    private readonly find: (key: string, campaign?: string) => Seat | undefined,
+    private readonly sit: (connection: Connection, table: Table) => Place,
     private readonly stun: string[] | undefined,
   ) {
     this.helloTimer = setTimeout(() => this.reject(), HELLO_TIMEOUT);
@@ -152,6 +217,18 @@ class Connection {
     });
     socket.on("error", () => socket.terminate());
     socket.on("close", () => clearTimeout(this.helloTimer));
+  }
+
+  leave(): void {
+    this.session = undefined;
+    this.place?.connections.delete(this);
+    if (this.place?.room.leave(this)) this.place.showVoice();
+  }
+
+  /** The table is not what it was: the page comes back and gets everything again. */
+  restart(): void {
+    this.session = undefined;
+    this.socket.close(CLOSE_RESTART, "restart");
   }
 
   checkAlive(): void {
@@ -166,15 +243,23 @@ class Connection {
   refresh(): void {
     if (!this.session || this.socket.readyState !== this.socket.OPEN) return;
     // The key may have been replaced, or the player removed, since the last change.
-    const actor = this.whoIs(this.session);
-    if (!actor) {
+    const seat = this.seatOf(this.session);
+    const { table, actor: before } = this.session;
+    if (seat?.table !== table) {
       this.reject();
       return;
     }
+    const { actor } = seat;
+    // Somebody began or stopped helping the GM: the page is another one.
+    if (actor.role !== before.role) {
+      this.restart();
+      return;
+    }
+    this.session = seat;
 
     let view: ReadonlyMap<string, unknown>;
     try {
-      view = this.table.view(actor);
+      view = table.view(actor);
     } catch (error) {
       // The client keeps what it had and catches up with the next change.
       console.error("A view cannot be computed", error);
@@ -196,44 +281,51 @@ class Connection {
 
   show(staged: StagedCue): void {
     if (!this.session) return;
-    const cue = cueFor(this.table, this.session.actor, staged);
+    const cue = cueFor(this.session.table, this.session.actor, staged);
     if (cue) this.send({ type: "cue", cue });
   }
 
   point(staged: Signal): void {
     if (!this.session) return;
-    const signal = signalFor(this.table, this.session.actor, staged);
+    const signal = signalFor(this.session.table, this.session.actor, staged);
     if (signal) this.send({ type: "signal", signal });
   }
 
   /** Only the GM can look at the table as somebody else. */
-  private whoIs({ key, as }: { key: string; as?: string | undefined }): Actor | undefined {
-    const actor = this.authenticate(key);
-    if (as === undefined || !actor) return actor;
-    const isThere = actor.role === "gm" && this.table.store.get("player", as) !== undefined;
-    return isThere ? { role: "player", playerId: as } : undefined;
+  private seatOf({ key, as, campaign }: Pick<Seat, "key" | "as"> & { campaign?: string | undefined }) {
+    const seat = this.find(key, campaign);
+    if (as === undefined || !seat) return seat;
+    const player = seat.table.store.get("player", as);
+    // Not as another assistant, who sees everything.
+    const isThere = seat.actor.role === "gm" && player !== undefined && player.role !== "assistant";
+    const actor: Actor = { role: "player", playerId: as };
+    return isThere ? { ...seat, as, actor } : undefined;
   }
 
   private receive(text: string): void {
     const message = parseMessage(text);
     if (!this.session) {
-      const actor = message?.type === "hello" ? this.whoIs(message) : undefined;
-      if (message?.type !== "hello" || !actor) {
+      const seat = message?.type === "hello" ? this.seatOf(message) : undefined;
+      if (message?.type !== "hello" || !seat) {
         this.reject();
         return;
       }
       clearTimeout(this.helloTimer);
-      const { key, as } = message;
-      this.session = { key, as, actor };
+      const { as } = message;
+      const { actor, campaign, table } = seat;
+      this.session = seat;
+      this.place = this.sit(this, table);
       this.send({
         type: "welcome",
         role: actor.role,
+        campaign,
         ...(as === undefined ? {} : { isWatching: true }),
+        ...(actor.role === "gm" && actor.assistant !== undefined ? { isAssistant: true } : {}),
         now: Date.now(),
         ...(this.stun?.length ? { stun: this.stun } : {}),
       });
       this.refresh();
-      if (!this.room.isEmpty) this.showVoice();
+      if (!this.place.room.isEmpty) this.showVoice();
       return;
     }
     if (message?.type === "command" && this.session.as !== undefined) {
@@ -242,7 +334,7 @@ class Connection {
       return;
     }
     if (message?.type === "command") {
-      this.execute(this.session.actor, message.id, message.command);
+      this.execute(this.session, message.id, message.command);
       return;
     }
     if (message?.type.startsWith("voice.")) {
@@ -260,24 +352,25 @@ class Connection {
   }
 
   showVoice(): void {
-    if (this.session) this.room.show(this);
+    if (this.session) this.place?.room.show(this);
   }
 
   private talk(message: ClientMessage): void {
-    const actor = this.session?.actor;
-    if (!actor) return;
-    if (message.type === "voice.signal") return this.room.signal(this, message.to, message.data);
+    const { session, place } = this;
+    if (!session || !place) return;
+    const { actor, table } = session;
+    if (message.type === "voice.signal") return place.room.signal(this, message.to, message.data);
     if (message.type === "voice.join") {
-      this.room.join(this, { by: idOfActor(actor), name: this.table.nameOf(actor) });
+      place.room.join(this, { by: idOfActor(actor), name: table.nameOf(actor) });
     } else {
-      this.room.leave(this);
+      place.room.leave(this);
     }
-    this.showRoom();
+    place.showVoice();
   }
 
-  private execute(actor: Actor, id: number, command: unknown): void {
+  private execute({ actor, table }: Seat, id: number, command: unknown): void {
     try {
-      const result = this.table.execute(actor, command as Command);
+      const result = table.execute(actor, command as Command);
       this.send({ type: "result", id, ok: true, result });
     } catch (error) {
       if (!(error instanceof TableError)) console.error("Unexpected command failure", error);
