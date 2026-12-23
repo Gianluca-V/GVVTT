@@ -34,7 +34,7 @@ Assumptions, for the whole feature:
 - [x] T4 (S8, S9, S10, S11) templates, requests, damage and effects · inline · b128a81, 5e9ee6d
 - [x] T5 (S14) chat, sound, voice · inline · 550caf6, a8b94e5
 - [x] T6 (S15) journal, show, tables, decks, party, loot, encounters, calendar · inline · b0d4c1d, f3ef3f0
-- [ ] T7 (S13) walls, sight, lights, regions, levels, grids, drawings, pins, import · inline
+- [x] T7 (S13) walls, sight, lights, regions, levels, grids, drawings, pins, import · inline · 63ac994, dee66d6, fdb0122
 - [ ] T8 (S12) rules · inline
 - [ ] T9 (S16) export, backups, campaigns, roles, languages, modules · inline
 - [ ] T10 full suite, browser check, docs · inline
@@ -54,3 +54,6 @@ Assumptions, for the whole feature:
 - Decision: voices go straight from page to page. Over the internet they need `GVVTT_STUN` and https; without them they work within the same network or computer. The GM reads every whisper, and the page says so.
 - T6 (2026-12-23): `rules/test/story.test.ts`, `server/test/story.test.ts` and `client/test/story.test.ts`. 2143 tests passed, typecheck clean. Browser with the GM and a player: an entry with links, a table, a roll and a secret that only arrives once revealed, "Mostrar ahora", taking from a chest, a shop that refuses who has no coins, drawing and playing cards, a table, an encounter on the map with its experience, the calendar. Not checked there: a PDF inside an entry (its upload is tested).
 - Decision: secrets are `:::secreto` ... `:::` inside the text, `:::revelado` once told. Players write entries of their own, which the GM reads. Shops pay half. Passing time ends the effects that last less. Players see the passives and languages of their companions, not the rest of the sheet.
+- T7 (2026-12-23): `rules/test/map.test.ts` and `route.test.ts`, `server/test/map.test.ts`, `client/test/places.test.ts` and `new-entries.test.ts`. 2194 tests passed, typecheck clean. Browser with the GM and a player: a video and a roof that opens over whoever is under it, a pin, a drawing and a text erased by its author, a region that stops somebody and asks for a saving throw, a stair to another floor with its transition, a door opened by the player next to it, a locked and a secret door, hexagons, magical darkness, the 3D view and a Universal VTT map with its door and its lamp.
+- Decision: players open the doors that they know and are next to, unless they are locked. Walls stop players only in scenes that work out what everybody sees. Regions roll damage and the GM applies it. Floors are scenes of the same building. A row of hexagons is one square high, so they are a little flatter than regular ones.
+- Found on the way: ways through hexagons went along squares, and the distance of a move did not count going around a wall. Both fixed in dee66d6.
