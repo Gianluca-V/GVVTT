@@ -12,6 +12,7 @@ export * from "./npc";
 export * from "./particles";
 export * from "./powers";
 export * from "./rolls";
+export * from "./route";
 export * from "./srd/es";
 export * from "./srd/pack";
 export * from "./table";

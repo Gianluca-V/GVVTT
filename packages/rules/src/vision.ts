@@ -203,7 +203,7 @@ function isOn(point: Corner, { from, to }: Wall): boolean {
 }
 
 /** Touching the end of a wall also blocks, so nothing leaks where two walls meet. */
-function blocks({ from, to }: Wall, eye: Corner, spot: Corner): boolean {
+export function blocks({ from, to }: Wall, eye: Corner, spot: Corner): boolean {
   const [a, b] = [side(eye, spot, from), side(eye, spot, to)];
   if ((a > TINY && b > TINY) || (a < -TINY && b < -TINY)) return false;
   const [c, d] = [side(from, to, eye), side(from, to, spot)];

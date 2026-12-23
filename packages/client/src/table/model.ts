@@ -73,16 +73,7 @@ export interface SeenToken {
 }
 
 /** What is only fire, rain or light has no shape of its own. */
-export { isParticles } from "@gvvtt/rules";
-
-/** Creatures and people stand on their token, instead of being the token like a table is. */
-export const isFigure = ({
-  model,
-  figure,
-}: {
-  model?: string | undefined;
-  figure?: Figure | undefined;
-}): boolean => figure !== undefined || /^(creature|npc)-/.test(model ?? "");
+export { isFigure, isParticles, walks } from "@gvvtt/rules";
 
 export interface SeenCombat {
   id: string;
