@@ -11,6 +11,7 @@ import {
 /** Uploaded files are named by the hash of their content; nothing else can be shown. */
 export const ImageFileSchema = z.string().regex(/^[0-9a-f]{64}\.(png|jpg|webp)$/);
 export const ModelFileSchema = z.string().regex(/^[0-9a-f]{64}\.glb$/);
+export const SoundFileSchema = z.string().regex(/^[0-9a-f]{64}\.(mp3|ogg|wav|m4a)$/);
 
 /** A model that somebody uploaded for a creature. The page fits it to the squares of its token. */
 export const FigureSchema = z.strictObject({

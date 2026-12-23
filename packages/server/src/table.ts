@@ -85,11 +85,13 @@ import {
 } from "./entities";
 import { invalid, TableError, toTableError } from "./errors";
 import { isSame, type Moment, passed, withoutThoseOf } from "./lasting";
-import type { Author, Store, StoredRoll, Transaction } from "./store";
+import { Player } from "./sound";
+import type { Author, Store, StoredEntry, StoredRoll, Transaction } from "./store";
 import { buildView, isTokenVisible } from "./view";
 import { numbered } from "./copies";
 import type { RollRequest } from "./requests";
-import { idOfActor, type Signal } from "./signals";
+import { CHAT_SIZE, type ChatRecord } from "./chat";
+import { GM_ID, idOfActor, type Signal } from "./signals";
 import { inOrder, withEntries, withPlace } from "./turns";
 import { seesAlone, Watch } from "./vision";
 import { Walks } from "./walks";
@@ -207,6 +209,9 @@ export class Table {
   /** The last spell that each character cast. */
   private readonly castings = new Map<string, { spellId: string; at: number }>();
   private rollLog: StoredRoll[];
+  private chatLog: StoredEntry[];
+  /** What sounds now for everybody. */
+  readonly player: Player;
   /** By id, from the oldest. */
   private readonly asked = new Map<string, RollRequest>();
   private lastRequest = 0;
@@ -224,6 +229,8 @@ export class Table {
     );
     this.rng = options.rng ?? secureRng;
     this.rollLog = store.rolls(ROLL_LOG_SIZE);
+    this.chatLog = store.messages(CHAT_SIZE);
+    this.player = new Player(store);
     if (!store.get("campaign", "main")) {
       // Not part of the history: undoing it would leave the table without a campaign.
       store.initialize("campaign", {});
@@ -264,6 +271,10 @@ export class Table {
     return [...this.asked.values()];
   }
 
+  messages(): readonly StoredEntry[] {
+    return this.chatLog;
+  }
+
   rolls(): readonly StoredRoll[] {
     return this.rollLog;
   }
@@ -300,6 +311,7 @@ export class Table {
       if (command.type === "signal.ping" || command.type === "signal.ruler") {
         return this.signal(actor, command);
       }
+      if (command.type === "sound.effect") return this.playOnce(command);
       this.staged = [];
       const result = this.run(actor, command);
       this.look();
@@ -329,6 +341,17 @@ export class Table {
       "points" in command
         ? { ...base, kind: "ruler", points: command.points }
         : { ...base, kind: "ping", at: command.at, ...(command.pull ? { pull: true } : {}) };
+    return this.emit(signal);
+  }
+
+  private playOnce({ playlistId, trackId }: CommandOf<"sound.effect">): object {
+    const { volume, tracks } = this.find("playlist", playlistId);
+    const track = tracks.find(({ id }) => id === trackId);
+    if (!track) throw notFound("track", trackId);
+    return this.emit({ kind: "sound", assetId: track.assetId, volume });
+  }
+
+  private emit(signal: Signal): object {
     for (const watcher of this.signalled) {
       try {
         watcher(signal);
@@ -337,6 +360,41 @@ export class Table {
       }
     }
     return {};
+  }
+
+  private canSpeak(playerId: string, as: CommandOf<"chat.say">["as"]): boolean {
+    if (!as) return true;
+    if ("characterId" in as) return this.isOwner(playerId, as.characterId);
+    if ("name" in as) return false;
+    this.findVisibleToken({ role: "player", playerId }, as.tokenId);
+    return this.ownsToken(playerId, as.tokenId);
+  }
+
+  private messageOf(id: number): ChatRecord {
+    const message = this.chatLog.find((one) => one.id === id);
+    if (!message) throw notFound("message", String(id));
+    return message.data as ChatRecord;
+  }
+
+  private say(actor: Actor, { text, emote, to, as }: CommandOf<"chat.say">): object {
+    for (const listener of to ?? []) if (listener !== GM_ID) this.find("player", listener);
+    const speaker = !as
+      ? { name: this.nameOf(actor) }
+      : "tokenId" in as
+        ? { name: this.find("token", as.tokenId).name, tokenId: as.tokenId }
+        : "characterId" in as
+          ? { name: this.find("character", as.characterId).name, characterId: as.characterId }
+          : as;
+    const record: ChatRecord = {
+      by: idOfActor(actor),
+      ...speaker,
+      kind: emote ? "emote" : "say",
+      ...(to ? { to } : {}),
+      text,
+    };
+    const stored = this.store.addMessage(record);
+    this.chatLog = [...this.chatLog, stored].slice(-CHAT_SIZE);
+    return { messageId: stored.id };
   }
 
   private readLog({ type: _, ...filter }: CommandOf<"log.query">) {
@@ -438,6 +496,10 @@ export class Table {
       case "profile.set":
       case "signal.ruler":
         return true;
+      case "chat.say":
+        return this.canSpeak(playerId, command.as);
+      case "chat.remove":
+        return this.messageOf(command.messageId).by === playerId;
       case "signal.ping":
         return !command.pull;
       case "token.move-many":
@@ -513,7 +575,10 @@ export class Table {
 
   private run(
     actor: Actor,
-    command: Exclude<ParsedCommand, { type: "log.query" | "signal.ping" | "signal.ruler" }>,
+    command: Exclude<
+      ParsedCommand,
+      { type: "log.query" | "signal.ping" | "signal.ruler" | "sound.effect" }
+    >,
   ): unknown {
     switch (command.type) {
       case "entity.create":
@@ -609,6 +674,25 @@ export class Table {
         return this.answerRequest(actor, command);
       case "request.close":
         if (!this.asked.delete(command.requestId)) throw notFound("request", command.requestId);
+        return {};
+      case "chat.say":
+        return this.say(actor, command);
+      case "chat.remove":
+        this.messageOf(command.messageId);
+        this.store.removeMessage(command.messageId);
+        this.chatLog = this.chatLog.filter(({ id }) => id !== command.messageId);
+        return {};
+      case "sound.start": {
+        const playlist = this.find("playlist", command.playlistId);
+        const { trackId } = command;
+        if (trackId !== undefined && !playlist.tracks.some(({ id }) => id === trackId)) {
+          throw notFound("track", trackId);
+        }
+        this.player.start(playlist, trackId);
+        return {};
+      }
+      case "sound.stop":
+        this.player.stop(command.playlistId);
         return {};
       case "template.put":
         return this.putTemplate(actor, command);

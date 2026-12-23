@@ -1,3 +1,4 @@
+export type { ChatRecord, SeenMessage } from "./chat";
 export * from "./commands";
 export * from "./cues";
 export * from "./entities";
@@ -6,9 +7,11 @@ export * from "./live";
 export * from "./log";
 export * from "./requests";
 export * from "./signals";
+export type { SeenMusic, SeenNoise } from "./sound";
 export * from "./store";
 export * from "./table";
 export * from "./view";
 export type { SceneVision } from "./vision";
+export type { VoiceMember, VoiceMessage } from "./voice";
 export { PACE } from "./walks";
 export * from "./web";

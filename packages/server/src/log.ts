@@ -67,7 +67,7 @@ const CATEGORIES: readonly (readonly [LogCategory, readonly Kind[]])[] = [
   ["character", ["character"]],
   ["creature", ["npc"]],
   ["map", ["scene", "token", "template"]],
-  ["campaign", ["campaign", "journal"]],
+  ["campaign", ["campaign", "journal", "playlist"]],
 ];
 
 type Data = Record<string, unknown>;

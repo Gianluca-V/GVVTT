@@ -13,6 +13,7 @@ import {
   ModelFileSchema,
   NpcSchema,
   SizeSchema,
+  SoundFileSchema,
   SpeciesSchema,
   SpellSchema,
   SubclassSchema,
@@ -58,6 +59,7 @@ export const MAX_WALLS = 2000;
 export const FolderSchema = z.string().trim().min(1).max(60).optional();
 
 const BarSchema = z.enum(["always", "hurt", "chosen", "never"]);
+const volume = (usual: number) => z.number().min(0).max(1).default(usual);
 const ColorSchema = z.string().regex(/^#[0-9a-f]{6}$/i, "Use a color such as #c9500f");
 
 export const MAX_STEPS = 5;
@@ -208,6 +210,14 @@ export const TokenSchema = z.strictObject({
   hidden: z.boolean().default(false),
   /** Light that it gives off. A hidden marker with light works as a brazier. */
   light: LightRadiusSchema.optional(),
+  sound: z
+    .strictObject({
+      assetId: SoundFileSchema,
+      radius: z.int().min(5).max(1000).default(60).describe("Feet from where nobody hears it"),
+      volume: volume(0.8),
+    })
+    .optional()
+    .describe("It sounds around it, also when it is hidden, louder the nearer a character is"),
   image: ImageFileSchema.optional(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i).default("#888888"),
 });
@@ -232,6 +242,32 @@ export const TemplateSchema = z
   })
   .describe("The area of a spell, drawn on the map");
 export type Template = z.infer<typeof TemplateSchema>;
+
+export const PlaylistSchema = z
+  .strictObject({
+    id: IdSchema,
+    name,
+    folder: FolderSchema,
+    use: z
+      .enum(["music", "ambience", "effects"])
+      .default("music")
+      .describe("Only one music sounds at a time; ambience goes on under it; effects sound once"),
+    volume: volume(0.6),
+    loop: z.boolean().default(true),
+    shuffle: z.boolean().optional(),
+    tracks: z
+      .array(
+        z.strictObject({
+          id: IdSchema,
+          name,
+          assetId: SoundFileSchema,
+          seconds: z.number().positive().max(36_000).describe("How long it is"),
+        }),
+      )
+      .max(200)
+      .default([]),
+  })
+  .describe("Sounds for the table. Players hear them, but never see their names");
 
 /** Initiative of a scene; it shares the id of the scene. */
 export const CombatSchema = z.strictObject({
@@ -266,6 +302,7 @@ export const EDITABLE_SCHEMAS = {
   token: TokenSchema,
   combat: CombatSchema,
   template: TemplateSchema,
+  playlist: PlaylistSchema,
   item: ItemSchema,
   spell: SpellSchema,
   species: SpeciesSchema,

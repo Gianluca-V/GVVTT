@@ -42,7 +42,7 @@ export function useSignals(sceneId: string) {
     const without = (id: string) =>
       setRulers((current) => new Map([...current].filter(([one]) => one !== id)));
     const stop = onSignal((signal) => {
-      if (signal.sceneId !== sceneId) return;
+      if (signal.kind === "sound" || signal.sceneId !== sceneId) return;
       if (signal.kind === "ping") {
         const ping = { ...signal, key: ++lastPing };
         setPings((current) => [...current, ping]);

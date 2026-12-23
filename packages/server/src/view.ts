@@ -11,9 +11,11 @@ import {
   type TokenFact,
   withoutHiddenSources,
 } from "@gvvtt/rules";
+import { type ChatRecord, publicMessage } from "./chat";
 import type { Cue, StagedCue } from "./cues";
 import { type ActorRef, type EntityOf, KINDS, type Token } from "./entities";
 import { publicRequest } from "./requests";
+import { noisesFor } from "./sound";
 import type { StoredRoll } from "./store";
 import type { Actor, RollRecord, RollResult, Table } from "./table";
 import { seesAlone } from "./vision";
@@ -81,6 +83,12 @@ function gmView(table: Table): View {
     if (kind !== "player") view.set(`trash:${kind}:${id}`, { kind, id, name, deletedAt });
   }
   for (const request of table.requests()) view.set(`request:${request.id}`, request);
+  for (const { id, at, data } of table.messages()) {
+    view.set(`chat:${id}`, { id, at, ...(data as ChatRecord) });
+  }
+  for (const { playlistId, music } of table.player.music()) {
+    view.set(`music:${music.id}`, { ...music, playlistId });
+  }
   return view;
 }
 
@@ -198,6 +206,13 @@ function playerView(table: Table, playerId: string): View {
     const shown = publicRequest(request, playerId, visibleTokens);
     if (shown) view.set(`request:${request.id}`, shown);
   }
+
+  for (const message of table.messages()) {
+    const shown = publicMessage(message, playerId, visibleTokens);
+    if (shown) view.set(`chat:${message.id}`, shown);
+  }
+  for (const { music } of table.player.music()) view.set(`music:${music.id}`, music);
+  for (const noise of noisesFor(table, playerId)) view.set(`noise:${noise.id}`, noise);
 
   for (const roll of table.rolls()) {
     const shown = publicRoll(table, roll, playerId, visibleTokens);

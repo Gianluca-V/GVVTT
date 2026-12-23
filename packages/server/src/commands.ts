@@ -10,6 +10,7 @@ import {
   SkillSchema,
 } from "@gvvtt/rules";
 import { z } from "zod";
+import { chatShape } from "./chat";
 import {
   ActorRefSchema,
   DiceLookSchema,
@@ -194,6 +195,21 @@ export const CommandSchema = z.discriminatedUnion("type", [
     /** None when the measuring is over. */
     points: z.array(PointSchema).max(50),
   }),
+  z.strictObject({ type: z.literal("chat.say"), ...chatShape }),
+  z.strictObject({ type: z.literal("chat.remove"), messageId: z.int().positive() }),
+  z.strictObject({
+    type: z.literal("sound.start"),
+    playlistId: IdSchema,
+    /** The first one that sounds. */
+    trackId: IdSchema.optional(),
+  }),
+  z.strictObject({
+    type: z.literal("sound.stop"),
+    /** Without it, everything. */
+    playlistId: IdSchema.optional(),
+  }),
+  /** Once, for whoever is there. */
+  z.strictObject({ type: z.literal("sound.effect"), playlistId: IdSchema, trackId: IdSchema }),
   z.strictObject({
     type: z.literal("fog.set"),
     sceneId: IdSchema,

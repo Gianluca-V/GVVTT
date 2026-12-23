@@ -30,6 +30,7 @@ const live = await startLiveServer(table, {
   host: process.env.GVVTT_HOST ?? "127.0.0.1",
   clientFolder: existsSync(join(page, "index.html")) ? page : undefined,
   assetsFolder: join(folder, "assets"),
+  stun: (process.env.GVVTT_STUN ?? "").split(",").flatMap((one) => one.trim() || []),
 });
 const mcp = await listenMcp(table, ports.mcp);
 
