@@ -194,6 +194,8 @@ function occupiesAny(
 function publicSheet(sheet: CharacterSheet) {
   return withoutHiddenSources({
     ...sheet,
+    // What a hidden effect applies to can tell which item it comes from.
+    effects: sheet.effects.filter(({ source }) => !("hidden" in source)),
     weapons: sheet.weapons.map((equipped) => {
       const item = publicItem(equipped.item);
       return { ...equipped, item, weapon: item.weapon ?? equipped.weapon };

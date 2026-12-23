@@ -61,6 +61,29 @@ describe("an item that nobody has identified", () => {
     gm(attack);
   });
 
+  it("does not tell the bonus of a shield, of an armor or of a filter", () => {
+    const { table, gm, ana } = armed(["effects"]);
+    const shield = { id: "shield-x", name: "SECRET-SHIELD", kind: "armor", hides: ["effects"] };
+    const armor = { category: "shield", ac: 2, magicBonus: 3 };
+    gm({ type: "entity.create", kind: "item", data: { ...shield, armor } });
+    const effects = [{ target: "damage", when: { weapons: ["blade"] }, bonus: "1" }];
+    gm({ type: "entity.update", kind: "item", id: "ring", patch: { effects } });
+    const inventory = ["mail", "shield-x", "ring"].map((id) => ({ id, itemId: id, equipped: true }));
+    gm({ type: "entity.update", ...aria, patch: { inventory } });
+    const sheet = table.view(ana).get("sheet:character:aria") as Record<string, unknown>;
+    const unknown = { kind: "situation", id: "unknown" };
+    expect(sheet.ac).toEqual({
+      total: 23,
+      parts: [
+        { source: { kind: "base" }, value: 16 },
+        { source: unknown, value: 2 },
+        { source: { kind: "custom", name: "SECRET-SHIELD" }, value: 2 },
+        { source: unknown, value: 3 },
+      ],
+    });
+    expect(JSON.stringify(sheet.effects)).not.toContain("blade");
+  });
+
   it("explains everything when it hides nothing", () => {
     const { table, ana } = armed(undefined);
     expect(JSON.stringify(table.execute(ana, attack))).toContain("magic-weapon");
@@ -138,7 +161,7 @@ describe("the log", () => {
 });
 
 describe("a campaign saved before the log", () => {
-  function openOld(description: string) {
+  function openOld(description: string, more: [string, object[]][] = []) {
     const folder = mkdtempSync(join(tmpdir(), "gvvtt-old-"));
     const path = join(folder, "campaign.sqlite");
     const db = new DatabaseSync(path);
@@ -161,6 +184,7 @@ describe("a campaign saved before the log", () => {
     log.run("2025-01-01", "Ana", "old", about);
     const renamed = [{ kind: "player", id: "p1", before, after: JSON.stringify(player) }];
     log.run("2025-01-02", "GM", "update player p1", JSON.stringify(renamed));
+    for (const [author, changes] of more) log.run("2025-01-03", author, "more", JSON.stringify(changes));
     db.close();
     return { path, clean: () => rmSync(folder, { recursive: true, force: true }) };
   }
@@ -175,12 +199,46 @@ describe("a campaign saved before the log", () => {
     clean();
   });
 
+  it("follows players who swap their names or come back", () => {
+    const player = (id: string, name: string) => JSON.stringify({ id, name, characterIds: [] });
+    const rename = (id: string, before: string | null, after: string | null) => ({
+      ...{ kind: "player", id },
+      before: before && player(id, before),
+      after: after && player(id, after),
+    });
+    const { path, clean } = openOld("", [
+      ["GM", [rename("p2", null, "Ana")]],
+      ["Ana", []],
+      ["GM", [rename("p2", "Ana", null)]],
+      ["GM", [rename("p3", null, "Ana")]],
+      ["Ana", []],
+      ["Ana María", []],
+    ]);
+    const store = new Store(path);
+    const authors = store.log({}).entries.filter(({ author }) => author !== "GM");
+    expect(authors.map(({ playerId }) => playerId)).toEqual(["p1", "p3", "p2", "p1"]);
+    store.close();
+    clean();
+  });
+
+  it("still undoes what changed in the campaign, without showing the descriptions", () => {
+    const [before, after] = ["Antes", "Vieja"].map((name) =>
+      JSON.stringify({ id: "main", name, synopsis: "", gmNotes: "" }),
+    );
+    const { path, clean } = openOld("SECRET-SPY", [["GM", [{ kind: "campaign", id: "main", before, after }]]]);
+    const store = new Store(path);
+    store.undo("GM", 3);
+    expect(store.get("campaign", "main")).toMatchObject({ name: "Antes", shows: ["health", "conditions"] });
+    store.close();
+    clean();
+  });
+
   it("does not start to show descriptions that were written for the GM", () => {
     const { path, clean } = openOld("SECRET-SPY");
     for (let opening = 0; opening < 2; opening++) {
       const store = new Store(path);
       expect(store.get("campaign", "main")?.shows).toEqual(["health", "conditions"]);
-      expect(store.history(10)).toHaveLength(3);
+      expect(store.history(10)).toHaveLength(2);
       store.close();
     }
     // The choice belongs to the GM from then on, even after going back to the usual.
@@ -211,6 +269,10 @@ describe("an entry of the manual that was changed, deleted and changed again", (
     expect(() => gm(create(spell({}), { replaceDeleted: true }))).toThrow(/already exists/);
     gm({ type: "history.undo" });
     expect(table.store.get("spell", "fireball")).toBeUndefined();
+    // The trash has again what it had.
+    expect(table.store.trash()).toMatchObject([{ id: "fireball", data: { gmNotes: "OLD" } }]);
+    gm({ type: "entity.restore", kind: "spell", id: "fireball" });
+    expect(table.store.get("spell", "fireball")).toHaveProperty("gmNotes", "OLD");
 
     gm({ type: "entity.delete", ...aria });
     const stolen = { type: "entity.create", kind: "character", data: { id: "aria", name: "X" }, replaceDeleted: true };
