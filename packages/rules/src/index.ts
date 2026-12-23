@@ -9,6 +9,8 @@ export * from "./errors";
 export * from "./fog";
 export * from "./level-up";
 export * from "./npc";
+export * from "./particles";
+export * from "./powers";
 export * from "./rolls";
 export * from "./srd/es";
 export * from "./srd/pack";

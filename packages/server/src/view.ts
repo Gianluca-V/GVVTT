@@ -1,5 +1,6 @@
 import {
   behind,
+  isWeather,
   type CharacterSheet,
   type FlatPart,
   type NpcSheet,
@@ -10,6 +11,7 @@ import {
   type TokenFact,
   withoutHiddenSources,
 } from "@gvvtt/rules";
+import type { Cue, StagedCue } from "./cues";
 import type { EntityOf, Token } from "./entities";
 import { KINDS } from "./entities";
 import type { StoredRoll } from "./store";
@@ -177,7 +179,8 @@ export function isTokenVisible(table: Table, playerId: string, token: Token): bo
   if (!scene?.visible) return false;
   if (table.ownsToken(playerId, token.id)) return true;
   if (token.hidden) return false;
-  if (!scene.fog) return true;
+  // It rains over the whole scene, also where nobody looks at the middle of the rain.
+  if (!scene.fog || isWeather(token.model)) return true;
   // The place itself does not go away when nobody looks at it.
   if (token.fixed && !token.actor && seesAlone(scene)) {
     const isKnown = (x: number, y: number) => table.watch.isKnown(scene, playerId, { x, y });
@@ -395,6 +398,32 @@ function publicRoll(
       (own || !targetIsUnseen));
   if (complete) return { ...base, result: withoutHiddenSources(record.result) };
   return { ...base, kind: record.result.kind, total: totalOf(record.result) };
+}
+
+/** What this person sees of something that happens, or nothing. */
+export function cueFor(table: Table, actor: Actor, staged: StagedCue): Cue | undefined {
+  const { happening, tokenId, targetTokenId, secret, playerId, needs } = staged;
+  const target = targetTokenId === undefined ? undefined : table.store.get("token", targetTokenId);
+  const token = table.store.get("token", tokenId);
+  if (!token) return undefined;
+  if (actor.role === "gm") return { happening, tokenId, ...(target ? { targetTokenId } : {}) };
+
+  const own = playerId === actor.playerId;
+  if (secret && !own) return undefined;
+  if (!isTokenVisible(table, actor.playerId, token)) return undefined;
+  const isKnown =
+    needs === undefined ||
+    table.ownsToken(actor.playerId, tokenId) ||
+    shownFacts(token, table.store.get("campaign", "main")).includes(needs);
+  if (!isKnown) return undefined;
+  const isSeen = target && isTokenVisible(table, actor.playerId, target);
+  return {
+    // As in the log: players know that a creature rolled, but not what for.
+    happening:
+      happening.kind === "test" && token.actor?.kind === "npc" ? { kind: "test" } : happening,
+    tokenId,
+    ...(isSeen ? { targetTokenId } : {}),
+  };
 }
 
 function totalOf(result: RollResult): number {

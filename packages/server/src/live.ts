@@ -4,8 +4,10 @@ import type { AddressInfo } from "node:net";
 import { type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import type { Command } from "./commands";
+import type { Cue, StagedCue } from "./cues";
 import { TableError } from "./errors";
 import type { Actor, Table } from "./table";
+import { cueFor } from "./view";
 import { createWebHandler, type WebOptions } from "./web";
 
 const ClientMessageSchema = z.discriminatedUnion("type", [
@@ -17,6 +19,8 @@ export type ServerMessage =
   | { type: "welcome"; role: Actor["role"] }
   /** Changes to the view of this person; the first one contains everything. */
   | { type: "patch"; set: Record<string, unknown>; remove: string[] }
+  /** Something to show once. Whoever is not there misses it. */
+  | { type: "cue"; cue: Cue }
   | { type: "result"; id: number; ok: true; result: unknown }
   | { type: "result"; id: number; ok: false; error: { code: string; message: string } };
 
@@ -67,6 +71,9 @@ export async function startLiveServer(
   const unsubscribe = table.subscribe(() => {
     for (const connection of connections) connection.refresh();
   });
+  const uncue = table.onCue((cue) => {
+    for (const connection of connections) connection.show(cue);
+  });
   const heartbeat = setInterval(() => {
     for (const connection of connections) connection.checkAlive();
   }, HEARTBEAT);
@@ -77,6 +84,7 @@ export async function startLiveServer(
     async close() {
       clearInterval(heartbeat);
       unsubscribe();
+      uncue();
       for (const socket of sockets.clients) socket.terminate();
       await new Promise((resolve) => sockets.close(resolve));
       const closed = new Promise((resolve) => http.close(resolve));
@@ -146,6 +154,12 @@ class Connection {
     if (Object.keys(set).length > 0 || remove.length > 0) {
       this.send({ type: "patch", set, remove });
     }
+  }
+
+  show(staged: StagedCue): void {
+    if (!this.session) return;
+    const cue = cueFor(this.table, this.session.actor, staged);
+    if (cue) this.send({ type: "cue", cue });
   }
 
   private receive(text: string): void {

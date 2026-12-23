@@ -125,6 +125,22 @@ describe("live server", () => {
     await ana.until(() => !ana.state.has("token:t-assassin"));
   });
 
+  it("tells what happens after the change that it comes from, without saving it", async () => {
+    const [gm, ana] = [connect(), connect()];
+    await Promise.all([gm.join("gm-key"), ana.join(context.invite.key)]);
+    const actor = { kind: "npc", id: "goblin" };
+    await gm.run({ type: "condition.set", actor, add: ["prone"] });
+    await ana.until(() => ana.received.some(({ type }) => type === "cue"));
+    expect(ana.received.slice(-2).map(({ type }) => type)).toEqual(["patch", "cue"]);
+    expect(ana.received.at(-1)).toEqual({
+      type: "cue",
+      cue: { happening: { kind: "condition", condition: "prone" }, tokenId: "t-goblin" },
+    });
+    await gm.run({ type: "hp.adjust", actor: { kind: "npc", id: "assassin" }, damage: 1 });
+    await ana.run({ type: "roll.formula", formula: "1d6" });
+    expect(ana.received.filter(({ type }) => type === "cue")).toHaveLength(1);
+  });
+
   it("never sends a secret to a player, not even in passing", async () => {
     const [gm, ana] = [connect(), connect()];
     await Promise.all([gm.join("gm-key"), ana.join(context.invite.key)]);

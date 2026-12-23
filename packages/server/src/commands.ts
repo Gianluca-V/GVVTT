@@ -182,6 +182,8 @@ export const CommandSchema = z.discriminatedUnion("type", [
     actionId: IdSchema.optional(),
     /** The fight it acts in, for a creature that fights in several scenes at once. */
     sceneId: IdSchema.optional(),
+    /** On whom it is shown on the map. */
+    targetTokenId: IdSchema.optional(),
   }),
   z.strictObject({ type: z.literal("legendary.resist"), npcId: IdSchema }),
   z.strictObject({
@@ -226,6 +228,16 @@ export const CommandSchema = z.discriminatedUnion("type", [
     secret: z.boolean().optional(),
   }),
   z.strictObject({
+    type: z.literal("ability.use"),
+    actor: ActorRefSchema,
+    /** A feature or feat of a character, or an action or trait of a creature. */
+    abilityId: IdSchema,
+    tokenId: IdSchema.optional(),
+    targetTokenId: IdSchema.optional(),
+    /** Only the GM and whoever uses it see it on the map. */
+    secret: z.boolean().optional(),
+  }),
+  z.strictObject({
     type: z.literal("spell.cast"),
     characterId: IdSchema,
     spellId: IdSchema,
@@ -234,6 +246,11 @@ export const CommandSchema = z.discriminatedUnion("type", [
     pact: z.boolean().default(false),
     /** Rituals and free castings spend nothing. */
     free: z.boolean().default(false),
+    /** Who casts it on the map, and on whom: only to show it. */
+    tokenId: IdSchema.optional(),
+    targetTokenId: IdSchema.optional(),
+    /** Only the GM and whoever casts it see it on the map. */
+    secret: z.boolean().optional(),
   }),
 ]);
 
