@@ -1,4 +1,4 @@
-import { matchesSearch } from "@gvvtt/rules";
+import { matchesSearch, type TokenFact } from "@gvvtt/rules";
 import { DatabaseSync } from "node:sqlite";
 import { CONTENT_KINDS, ENTITY_SCHEMAS, type EntityOf, KINDS, type Kind } from "./entities";
 import { TableError } from "./errors";
@@ -86,6 +86,9 @@ const LOG_INDEX = `
   PRAGMA user_version = 2;
 `;
 
+/** What tokens showed before their descriptions could be shown. */
+const OLD_FACTS: readonly TokenFact[] = ["health", "conditions"];
+
 /** Changes and rolls with the same columns. Keys sort by time, also within the same moment. */
 const LOG = `
   SELECT at || ' change ' || printf('%012d', id) AS key, 'change' AS source, id, at, author,
@@ -93,9 +96,15 @@ const LOG = `
   FROM history
   UNION ALL
   SELECT at || ' roll ' || printf('%012d', id), 'roll', id, at,
-         json_extract(data, '$.actorName'), json_extract(data, '$.playerId'), 'roll',
+         CASE WHEN json_extract(data, '$.playerId') IS NULL THEN 'GM' ELSE coalesce(
+           (SELECT json_extract(player.data, '$.name') FROM entities AS player
+            WHERE player.kind = 'player' AND player.deleted_at IS NULL
+              AND player.id = json_extract(rolls.data, '$.playerId')),
+           json_extract(data, '$.actorName')) END,
+         json_extract(data, '$.playerId'), 'roll',
          ' ' || coalesce(json_extract(data, '$.actor.kind') || ':' ||
                          json_extract(data, '$.actor.id'), '') || ' ',
+         json_extract(data, '$.actorName') || ' ' ||
          coalesce(json_extract(data, '$.result.name'), '')
   FROM rolls
 `;
@@ -149,6 +158,7 @@ export class Store {
   private readonly live = new Map<Kind, Map<string, { entity: EntityOf<Kind>; data: string }>>(
     KINDS.map((kind) => [kind, new Map()]),
   );
+  private latest = 0;
   private readonly memories = new Map<string, readonly string[]>();
 
   constructor(path: string) {
@@ -186,6 +196,7 @@ export class Store {
       }
       this.db.exec(LOG_INDEX);
       this.indexHistory();
+      this.keepDescriptionsHidden();
       this.db.exec("COMMIT");
     } catch (error) {
       this.rollback();
@@ -196,10 +207,24 @@ export class Store {
   /** Older changes only have the name of their author, which is enough when nobody shares it. */
   private indexHistory(): void {
     const players = new Map<string, string | null>();
-    const saved = this.db.prepare("SELECT id, data FROM entities WHERE kind = 'player'").all();
-    for (const { id, data } of saved as { id: string; data: string }[]) {
+    const know = (id: string, data: string | null) => {
+      if (data === null) return;
       const { name } = JSON.parse(data) as { name: string };
-      players.set(name, players.has(name) ? null : id);
+      const known = players.get(name);
+      players.set(name, known === undefined || known === id ? id : null);
+    };
+    const saved = this.db.prepare("SELECT id, data FROM entities WHERE kind = 'player'").all();
+    for (const { id, data } of saved as { id: string; data: string }[]) know(id, data);
+    // Players can have had other names.
+    const renames = this.db
+      .prepare(`SELECT changes FROM history WHERE instr(changes, '"kind":"player"') > 0`)
+      .all() as { changes: string }[];
+    for (const { changes } of renames) {
+      for (const { kind, id, before, after } of JSON.parse(changes) as Change[]) {
+        if (kind !== "player") continue;
+        know(id, before);
+        know(id, after);
+      }
     }
     const save = this.db.prepare(
       "UPDATE history SET player_id = ?, category = ?, subjects = ?, names = ? WHERE id = ?",
@@ -211,6 +236,42 @@ export class Store {
       const { category, subjects, names } = indexOf(JSON.parse(changes));
       save.run(players.get(author) ?? null, category, subjects, names, id);
     }
+  }
+
+  /**
+   * The descriptions of older creatures were only for the GM, so the campaign goes on without
+   * showing them until the GM decides. It is one more change of the history, so that undoing the
+   * older ones still works.
+   */
+  private keepDescriptionsHidden(): void {
+    const described = this.db
+      .prepare(
+        `SELECT 1 FROM entities
+         WHERE kind = 'npc' AND coalesce(json_extract(data, '$.description'), '') != '' LIMIT 1`,
+      )
+      .get();
+    const campaign = this.db
+      .prepare("SELECT id, data FROM entities WHERE kind = 'campaign' AND deleted_at IS NULL")
+      .get() as { id: string; data: string } | undefined;
+    if (!described || !campaign) return;
+    const { id, data: before } = campaign;
+    const after = JSON.stringify({ ...JSON.parse(before), shows: OLD_FACTS });
+    this.db.prepare("UPDATE entities SET data = ? WHERE kind = 'campaign' AND id = ?").run(after, id);
+    const changes: Change[] = [{ kind: "campaign", id, before, after }];
+    const { category, subjects, names } = indexOf(changes);
+    const { lastInsertRowid } = this.db
+      .prepare(
+        `INSERT INTO history (at, author, label, category, subjects, names, changes)
+         VALUES (?, 'GM', ?, ?, ?, ?, ?)`,
+      )
+      .run(this.now(), `update campaign ${id}`, category, subjects, names, JSON.stringify(changes));
+    this.db.prepare("UPDATE history SET effective = id WHERE id = ?").run(lastInsertRowid);
+  }
+
+  /** Always later than the previous one, so that the log keeps the order of what happened. */
+  private now(): string {
+    this.latest = Math.max(Date.now(), this.latest + 1);
+    return new Date(this.latest).toISOString();
   }
 
   /** Changes and rolls, newest first. */
@@ -308,7 +369,7 @@ export class Store {
         `INSERT INTO history (at, author, player_id, label, category, subjects, names, changes)
          VALUES (?, ?, ?, ?, ?, ?, ?, '[]')`,
       )
-      .run(new Date().toISOString(), author.name, author.playerId ?? null, label, category, subjects, names);
+      .run(this.now(), author.name, author.playerId ?? null, label, category, subjects, names);
   }
 
   /** SQLite may have rolled back already, for example when the disk is full. */
@@ -459,7 +520,7 @@ export class Store {
   }
 
   addRoll(data: unknown): StoredRoll {
-    const at = new Date().toISOString();
+    const at = this.now();
     const { lastInsertRowid } = this.db
       .prepare("INSERT INTO rolls (at, data) VALUES (?, ?)")
       .run(at, JSON.stringify(data));
@@ -527,7 +588,7 @@ export class Store {
     changes: Change[],
     undoes: number | null,
   ): number {
-    const at = new Date().toISOString();
+    const at = this.now();
     const { name, playerId }: Author = typeof author === "string" ? { name: author } : author;
     const { category, subjects, names } = indexOf(changes);
     const save = this.db.prepare(

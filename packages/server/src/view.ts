@@ -1,10 +1,13 @@
 import {
   type CharacterSheet,
+  type FlatPart,
   type NpcSheet,
   publicItem,
+  type Sheet,
   shownFacts,
   squaresOf,
   type TokenFact,
+  withoutHiddenSources,
 } from "@gvvtt/rules";
 import type { EntityOf, Token } from "./entities";
 import { KINDS } from "./entities";
@@ -189,7 +192,7 @@ function occupiesAny(
 
 /** The weapons and the spells of a sheet carry their whole definitions. */
 function publicSheet(sheet: CharacterSheet) {
-  return {
+  return withoutHiddenSources({
     ...sheet,
     weapons: sheet.weapons.map((equipped) => {
       const item = publicItem(equipped.item);
@@ -199,7 +202,7 @@ function publicSheet(sheet: CharacterSheet) {
       ...known,
       spell,
     })),
-  };
+  });
 }
 
 /** What players find out about a token by looking at it, as far as the GM shows it. */
@@ -221,11 +224,23 @@ export interface TokenDetails {
 const texts = (list: readonly { name: string; description: string }[]) =>
   list.map(({ name, description }) => ({ name, description }));
 
+/** Without what its states take away, which would tell that it has them. */
+function usualSpeed({ speedParts }: Sheet): number {
+  const isState = ({ source }: FlatPart) =>
+    source.kind === "condition" ||
+    source.kind === "exhaustion" ||
+    (source.kind === "situation" && source.id === "minimum");
+  const parts = speedParts.filter((part) => !isState(part));
+  return Math.max(0, parts.reduce((sum, { value }) => sum + value, 0));
+}
+
 function detailsOf(table: Table, token: Token, shows: ReadonlySet<TokenFact>): TokenDetails {
   const { actor } = token;
   const npc = actor?.kind === "npc" ? table.store.get("npc", actor.id) : undefined;
   const details: TokenDetails = {};
-  const description = token.description || npc?.description;
+  // A token under another name is in disguise, and the text of its creature would give it away.
+  const isNamed = npc && token.name.toLowerCase().includes(npc.name.toLowerCase());
+  const description = token.description || (isNamed ? npc.description : "");
   if (shows.has("description") && description) details.description = description;
   const sheet = table.trySheet(token);
   if (!sheet) return details;
@@ -236,7 +251,8 @@ function detailsOf(table: Table, token: Token, shows: ReadonlySet<TokenFact>): T
   }
   if (shows.has("armor-class")) details.armorClass = sheet.ac.total;
   if (shows.has("speed")) {
-    details.speed = [`${sheet.speed}`, npc?.movement].filter(Boolean).join(", ");
+    const speed = shows.has("conditions") ? sheet.speed : usualSpeed(sheet);
+    details.speed = [`${speed}`, npc?.movement].filter(Boolean).join(", ");
   }
   if (shows.has("abilities")) {
     details.abilities = Object.fromEntries(
@@ -334,7 +350,7 @@ function publicRoll(
     (record.playerId !== undefined &&
       record.actor.kind === "character" &&
       (own || !targetIsUnseen));
-  if (complete) return { ...base, result: record.result };
+  if (complete) return { ...base, result: withoutHiddenSources(record.result) };
   return { ...base, kind: record.result.kind, total: totalOf(record.result) };
 }
 

@@ -137,3 +137,10 @@ describe("original content", () => {
     }
   });
 });
+
+it("keeps the name of an item with every variant within its limit", () => {
+  const sword = createSrdPack(SPANISH_SRD).items?.find(({ id }) => id === "longsword");
+  const item = ItemSchema.parse({ ...sword, name: "Espada".repeat(18) });
+  const made = variantOfItem(item, variantsFor(item).map(({ id }) => id));
+  expect(ItemSchema.safeParse({ ...made, id: "x" }).success).toBe(true);
+});

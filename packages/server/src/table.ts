@@ -35,6 +35,7 @@ import {
   shownFacts,
   sortInitiative,
   SPANISH_SRD,
+  withoutHiddenSources,
   tidyWalls,
   type TokenFact,
   type TestRoll,
@@ -166,7 +167,7 @@ export class Table {
       const result = this.run(actor, command);
       this.tryToRemember(() => this.watch.remember());
       this.notify();
-      return result;
+      return actor.role === "gm" ? result : withoutHiddenSources(result);
     } catch (error) {
       throw toTableError(error);
     }
@@ -211,7 +212,7 @@ export class Table {
     const owns = (characterId: string) => this.isOwner(playerId, characterId);
     switch (command.type) {
       case "entity.create":
-        return command.kind === "character" && !("gmNotes" in command.data);
+        return command.kind === "character" && !command.replaceDeleted && !("gmNotes" in command.data);
       case "entity.update":
         return (
           command.kind === "character" &&
@@ -375,7 +376,11 @@ export class Table {
 
   private createEntities(
     actor: Actor,
-    entities: { kind: EditableKind; data: Record<string, unknown> }[],
+    entities: {
+      kind: EditableKind;
+      data: Record<string, unknown>;
+      replaceDeleted?: boolean | undefined;
+    }[],
   ): { kind: EditableKind; id: string; changeId?: number; warnings: string[] }[] {
     const [first] = entities;
     const label =
@@ -383,9 +388,11 @@ export class Table {
         ? `create ${first.kind} ${first.data.name ?? first.data.title ?? first.data.id ?? ""}`.trim()
         : `create ${entities.length} entities`;
     const { result, changeId, warnings } = this.transact(actor, label, (tx) =>
-      entities.map(({ kind, data }) => {
+      entities.map(({ kind, data, replaceDeleted }) => {
         const id = data.id ?? this.freeId(tx, kind, String(data.name ?? data.title ?? kind));
-        if (typeof id === "string" && this.idExists(tx, kind, id)) {
+        const isTaken = (one: string) =>
+          replaceDeleted ? tx.get(kind, one) !== undefined : this.idExists(tx, kind, one);
+        if (typeof id === "string" && isTaken(id)) {
           throw new TableError("already-exists", `${kind} "${id}" already exists or is in the trash`);
         }
         const entity = this.putTidy(tx, kind, { ...data, id });
@@ -705,10 +712,11 @@ export class Table {
         add: readonly T[],
         remove: readonly string[],
       ) => [...new Set([...before.filter((one) => !remove.includes(one)), ...add])];
-      const { conditions, statuses, exhaustion } = tx.put(kind, {
+      const own = change(entity.statuses ?? [], command.addStatuses, command.removeStatuses);
+      const { conditions, statuses = [], exhaustion } = tx.put(kind, {
         ...entity,
         conditions: change(entity.conditions, command.add, command.remove),
-        statuses: change(entity.statuses ?? [], command.addStatuses, command.removeStatuses),
+        ...(entity.statuses || own.length > 0 ? { statuses: own } : {}),
         exhaustion: command.exhaustion ?? entity.exhaustion,
       }) as Pick<EntityOf<"character">, "conditions" | "statuses" | "exhaustion">;
       return { conditions, statuses, exhaustion };
@@ -716,7 +724,8 @@ export class Table {
   }
 
   /** One at a time, at the end of the turn of another creature. */
-  private spendLegendary(actor: Actor, { npcId, actionId }: CommandOf<"legendary.spend">) {
+  private spendLegendary(actor: Actor, command: CommandOf<"legendary.spend">) {
+    const { npcId, actionId, sceneId } = command;
     const npc = this.find("npc", npcId);
     const action = npc.actions.find(({ id }) => id === actionId);
     if (actionId !== undefined && action?.kind !== "legendary") {
@@ -731,15 +740,20 @@ export class Table {
       const ref = tokenId === undefined ? undefined : this.store.get("token", tokenId)?.actor;
       return ref?.kind === "npc" && ref.id === npcId;
     };
-    const combats = this.store.list("combat").filter(({ entries }) =>
-      entries.some(({ tokenId }) => isIts(tokenId)),
-    );
-    for (const { turn, entries, acted } of combats) {
+    const combats = this.store
+      .list("combat")
+      .filter(({ id }) => sceneId === undefined || id === sceneId)
+      .filter(({ entries }) => entries.some(({ tokenId }) => isIts(tokenId)));
+    if (sceneId !== undefined && combats.length === 0) {
+      throw new TableError("invalid", `"${npcId}" is not fighting in scene "${sceneId}"`);
+    }
+    for (const { id, turn, entries, acted } of combats) {
+      const where = `in the fight of "${this.store.get("scene", id)?.name ?? id}"`;
       if (isIts(entries[turn]?.tokenId)) {
-        throw new TableError("invalid", "Legendary actions are not for its own turn");
+        throw new TableError("invalid", `Legendary actions are not for its own turn ${where}`);
       }
       if (acted?.some(isIts)) {
-        throw new TableError("invalid", "It already used a legendary action in this turn");
+        throw new TableError("invalid", `It already used a legendary action in this turn ${where}`);
       }
     }
     const label = `legendary action of ${npcId}${action ? `: ${action.name}` : ""}`;

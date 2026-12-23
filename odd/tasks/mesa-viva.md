@@ -29,6 +29,7 @@ Assumptions: only the SRD 5.2.1 is free to include, so the catalog and the creat
 - [x] T6 (S6, S9) Variants, original creatures and props. Inline. beccbbf.
 - [x] T7 (S2-S10) Client: detail card, states, legendary actions, log, catalog and editors. Inline. b9db3b8.
 - [x] T8 (S1-S10) Documents, check in a browser, independent verification. Verifier: items 1 and 2. 42e2288.
+- [ ] T9 (S2, S4, S5, S6, S8) Everything left open in L6 and in the verification. Inline. Risk: items 1 and 2.
 
 ## Log
 
@@ -64,3 +65,6 @@ Assumptions: only the SRD 5.2.1 is free to include, so the catalog and the creat
 - L4 (2026-12-22), evidence. T6 and T7: 342 tests, typecheck and build passed. Checked in a browser as GM and as player: details, secrets, states, legendary actions, log, catalog, variants, props and the narrow layout. The MCP offers originals and variants (cf55836).
 - L5 (2026-12-22), independent verification of cf55836. The migration has no defects. Four blockers, all fixed with 7 tests RED, then 349 passed: the notes of a spell reached who knew it (S2), hidden effects left the magic bonus and extra damage visible (S2, S6), new spells, feats, items and NPCs were rejected with the values the form starts with (S5), and copies of a creature inherited states and legendary uses (S7-S9).
 - L6 (2026-12-22), known limits. An equipped item with hidden effects still adds them to the rolls, whose breakdown names them; the form says so. Changes made before the migration by a player who was later renamed count as those of the GM in the log. Editing again an entry of the manual whose copy is in the trash keeps the old secret notes and colors.
+- L7 (2026-12-22), user: "corregi todo, aun no probe el sistema." T9 added for it.
+- L8 (2026-12-22), decisions for T9. A number that comes from an item with hidden effects carries a mark, which the server turns into "unknown" for players in sheets, rolls and results; the GM still reads its name. Campaigns from before the log whose creatures have descriptions keep them hidden: the migration sets what the campaign shows, as one more change of the history. A token whose name does not include the one of its creature does not show the text of the creature. A legendary action can name the scene it happens in. Creating an entry can replace the deleted one with the same id, in a single change, only for the GM. The times of the log always grow.
+- L9 (2026-12-22), evidence for T9. 11 tests RED, then 362 passed and the types are clean. It closes the limits of L6. What remains: armor with hidden effects still shows its whole armor class as one number, so comparing it with the ordinary armor tells its bonus.

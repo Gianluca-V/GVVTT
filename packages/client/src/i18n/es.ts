@@ -104,6 +104,7 @@ const situations: Record<Situation, string> = {
   "untrained-armor": "armadura sin entrenamiento",
   "noisy-armor": "armadura ruidosa",
   "magic-weapon": "arma mágica",
+  unknown: "origen desconocido",
   minimum: "mínimo de 0",
   statblock: "perfil de la criatura",
 };
@@ -600,7 +601,7 @@ export const es = {
     nameColor: "Color del nombre",
     rarityColor: "Usar el de la rareza",
     hides: "Oculto para los jugadores",
-    hidesHint: "Al usarlo, las tiradas igual suman sus efectos y se ve de dónde sale cada número.",
+    hidesHint: "Al usarlo, las tiradas igual suman sus efectos, pero los jugadores leen “origen desconocido”.",
     hidden: { description: "Descripción", price: "Precio", effects: "Efectos" },
   },
   rarities: {
@@ -653,7 +654,7 @@ export const es = {
     publicText: "Descripción para los jugadores",
     secret: "Notas secretas del GM",
     secretHint: "Los jugadores nunca las reciben.",
-    npcTextHint: "Vacía: se usa la descripción del NPC.",
+    npcTextHint: "Vacía: se usa la descripción del NPC, salvo que el token tenga otro nombre.",
     editTexts: "Editar descripciones",
     shows: "Qué ven los jugadores",
     showsOwn: "Elegido para este token.",

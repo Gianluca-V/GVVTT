@@ -73,9 +73,11 @@ export function variantOfItem(item: Item, variantIds: readonly string[]): NewIte
       };
     }
   }
+  made.name = made.name.slice(0, LONGEST_NAME);
   return made;
 }
 
+const LONGEST_NAME = 120;
 const CHALLENGES = [0, 0.125, 0.25, 0.5, ...Array.from({ length: 30 }, (_, index) => index + 1)];
 function harder(challenge: number, steps: number): number {
   const place = CHALLENGES.findLastIndex((step) => step <= challenge);
@@ -158,7 +160,7 @@ export function variantOfCreature(
       npc.legendary = variant.legendary;
     }
   }
-  npc.name = `${npc.name} (${variants.map(({ name }) => name.toLowerCase()).join(", ")})`.slice(0, 120);
+  npc.name = `${npc.name} (${variants.map(({ name }) => name.toLowerCase()).join(", ")})`.slice(0, LONGEST_NAME);
   npc.gmNotes = joined(
     `Variante: ${variants.map(({ name, summary }) => `${name}. ${summary}`).join(" ")}`,
     npc.gmNotes && `Del perfil original: ${npc.gmNotes}`,

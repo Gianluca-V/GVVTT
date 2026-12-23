@@ -54,13 +54,19 @@ export function LegendaryBar() {
 
 /** Its uses, what each action spends, and its resistances. */
 export function LegendaryActions({ npcId, ready = true }: { npcId: string; ready?: boolean }) {
-  const { entries, run, failure } = useTable();
+  const { scene, entries, tokens, run, failure } = useTable();
   const npc = entries.get(`npc:${npcId}`) as Npc | undefined;
   const sheet = sheetOf(entries, { kind: "npc", id: npcId });
   if (!npc || !isUsable(sheet)) return null;
   const { legendary, actions, traits } = sheet as NpcSheet;
   if (!legendary) return null;
   const { uses, spent, resistances, resistancesSpent } = legendary;
+  // It can also be fighting in another scene, whose turns do not matter in this one.
+  const its = new Set(
+    tokens.filter(({ actor }) => actor?.kind === "npc" && actor.id === npcId).map(({ id }) => id),
+  );
+  const fight = scene && combatOf(entries, scene.id);
+  const here = fight?.entries.some(({ tokenId }) => its.has(tokenId)) ? { sceneId: scene?.id } : {};
   const left = Math.max(0, uses - spent);
   const own = actions.filter(({ kind }) => kind === "legendary");
   // The manual writes them all in one trait instead of one by one.
@@ -83,7 +89,7 @@ export function LegendaryActions({ npcId, ready = true }: { npcId: string; ready
           <Button
             kind="gm"
             disabled={!ready || cost > left}
-            onClick={() => run({ type: "legendary.spend", npcId, actionId: id })}
+            onClick={() => run({ type: "legendary.spend", npcId, actionId: id, ...here })}
           >
             {t.legendary.use(cost)}
           </Button>
@@ -95,7 +101,7 @@ export function LegendaryActions({ npcId, ready = true }: { npcId: string; ready
           <Button
             kind="gm"
             disabled={!ready || !left}
-            onClick={() => run({ type: "legendary.spend", npcId })}
+            onClick={() => run({ type: "legendary.spend", npcId, ...here })}
           >
             {t.legendary.use(1)}
           </Button>

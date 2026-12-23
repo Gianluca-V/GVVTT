@@ -69,12 +69,29 @@ export function withoutRarity(text: string): string {
   return [heading.replace(IN_HEADING, ""), ...lines].join("\n");
 }
 
-export type PublicItem = Omit<Item, "rarity" | "gmNotes">;
+/** Marks what an item adds to the numbers when players do not know its effects. */
+export const hiddenMark = ({ hides }: Pick<Item, "hides">): { hidden?: true } =>
+  hides?.includes("effects") ? { hidden: true } : {};
+
+/** A copy where nothing tells which hidden source each number comes from. */
+export function withoutHiddenSources<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutHiddenSources) as T;
+  if (typeof value !== "object" || value === null) return value;
+  const { kind, hidden } = value as { kind?: unknown; hidden?: unknown };
+  if (hidden === true && (kind === "custom" || kind === "situation")) {
+    return { kind: "situation", id: "unknown" } as T;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, inner]) => [key, withoutHiddenSources(inner)]),
+  ) as T;
+}
+
+export type PublicItem = Omit<Item, "rarity" | "gmNotes" | "hides">;
 
 /** What players may know of an item: a color instead of its rarity, and nothing that is hidden. */
-export function publicItem({ rarity, gmNotes: _, ...item }: Item): PublicItem {
+export function publicItem({ rarity, gmNotes: _, hides: hidden, ...item }: Item): PublicItem {
   const nameColor = nameColorOf({ rarity, nameColor: item.nameColor });
-  const hides = new Set(item.hides);
+  const hides = new Set(hidden);
   const { weapon, armor } = item;
   return {
     ...item,

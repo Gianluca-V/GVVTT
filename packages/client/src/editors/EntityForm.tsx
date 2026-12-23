@@ -29,7 +29,7 @@ export function EntityForm({
   narrow?: boolean;
   onCreated?(id: string): void;
 }) {
-  const { run, edit, isGm, failure, editing, entries } = useTable();
+  const { run, edit, isGm, failure, editing } = useTable();
   const template = id ? undefined : (editing?.template as Record<string, unknown> | undefined);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -42,24 +42,24 @@ export function EntityForm({
     if (id && !touched(change)) return close();
     setSaving(true);
     const { patch = {}, unset = [] } = change ?? {};
-    const update = (entityId: string, data: Record<string, unknown>) =>
-      run({
-        type: "entity.update",
-        kind,
-        id: entityId,
-        patch: data,
-        ...(unset.length ? { unset } : {}),
-      });
     const data: Record<string, unknown> = { ...template, ...patch };
     for (const field of unset) delete data[field];
     // An entry of the manual keeps its id, which the trash may still hold from another time.
-    const deleted = template?.id && entries.has(`trash:${kind}:${template.id}`) ? template.id : undefined;
-    let result: unknown;
-    if (id) result = await update(id, patch);
-    else if (typeof deleted === "string") {
-      const restored = await run({ type: "entity.restore", kind, id: deleted });
-      result = restored && (await update(deleted, data)) && { id: deleted };
-    } else result = await run<{ id: string }>({ type: "entity.create", kind, data });
+    const replaceDeleted = isGm && template?.id !== undefined;
+    const result = id
+      ? await run({
+          type: "entity.update",
+          kind,
+          id,
+          patch,
+          ...(unset.length ? { unset } : {}),
+        })
+      : await run<{ id: string }>({
+          type: "entity.create",
+          kind,
+          data,
+          ...(replaceDeleted ? { replaceDeleted } : {}),
+        });
     setSaving(false);
     if (!result) return;
     close();

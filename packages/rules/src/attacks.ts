@@ -8,6 +8,7 @@ import {
 } from "./derive";
 import { type DiceTerm, parseFormula } from "./dice";
 import { type FilterFacts, filterMatches } from "./effects";
+import { hiddenMark } from "./details";
 import { RuleError } from "./errors";
 import type { NpcSheet } from "./npc";
 import type { Ability, FlatPart, RolledDamageType, Source } from "./types";
@@ -71,7 +72,7 @@ export function weaponAttack(
 
   const magic: FlatPart[] =
     weapon.magicBonus > 0
-      ? [{ source: { kind: "situation", id: "magic-weapon" }, value: weapon.magicBonus }]
+      ? [{ source: { kind: "situation", id: "magic-weapon", ...hiddenMark(item) }, value: weapon.magicBonus }]
       : [];
   const toHit = d20Stat(
     [
@@ -138,7 +139,7 @@ function damageAbilityPart(sheet: Sheet, ability: Ability, offHand: boolean): Fl
 
 function extraDamage(item: Item, weapon: Weapon): DamageComponent[] {
   return weapon.extraDamage.map(({ formula, type }) => ({
-    source: { kind: "custom", name: item.name },
+    source: { kind: "custom", name: item.name, ...hiddenMark(item) },
     formula,
     type,
     parts: [],

@@ -77,7 +77,11 @@ const BonusOnlySchema = z.strictObject({ bonus: FormulaSchema.optional() });
 const NewEntitySchema = z.strictObject({ kind: EditableKindSchema, data: DataSchema });
 
 export const CommandSchema = z.discriminatedUnion("type", [
-  NewEntitySchema.extend({ type: z.literal("entity.create") }),
+  NewEntitySchema.extend({
+    type: z.literal("entity.create"),
+    /** Takes the place of the one in the trash with the same id. Only for the GM. */
+    replaceDeleted: z.boolean().optional(),
+  }),
   z.strictObject({
     type: z.literal("entity.create-many"),
     entities: z.array(NewEntitySchema).min(1).max(200),
@@ -163,6 +167,8 @@ export const CommandSchema = z.discriminatedUnion("type", [
     type: z.literal("legendary.spend"),
     npcId: IdSchema,
     actionId: IdSchema.optional(),
+    /** The fight it acts in, for a creature that fights in several scenes at once. */
+    sceneId: IdSchema.optional(),
   }),
   z.strictObject({ type: z.literal("legendary.resist"), npcId: IdSchema }),
   z.strictObject({

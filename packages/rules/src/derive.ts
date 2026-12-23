@@ -9,6 +9,7 @@ import type {
   Spell,
   Weapon,
 } from "./content";
+import { hiddenMark } from "./details";
 import { sumOf } from "./dice";
 import {
   type BonusContext,
@@ -182,11 +183,19 @@ export function deriveCharacter(
       ),
     ...[
       ...feats,
-      ...inventory.filter(({ entry, item }) => isItemActive(entry, item)).map(({ item }) => item),
       ...character.activeEffects,
     ].flatMap(({ name, effects }) =>
       effects.map((effect) => ({ effect, source: named(name), classLevel: level })),
     ),
+    ...inventory
+      .filter(({ entry, item }) => isItemActive(entry, item))
+      .flatMap(({ item }) =>
+        item.effects.map((effect) => ({
+          effect,
+          source: { ...named(item.name), ...hiddenMark(item) },
+          classLevel: level,
+        })),
+      ),
   ];
 
   const abilities = resolveAbilities(
