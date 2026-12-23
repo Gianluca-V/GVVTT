@@ -32,7 +32,7 @@ Assumptions, for the whole feature:
 - [x] T2 (S6) groups of tokens · inline · 6dbff9b, 7e14d87
 - [x] T3 (S7) quick bar, bars, view as player, folders, pause, windows, dice · inline · d815601
 - [x] T4 (S8, S9, S10, S11) templates, requests, damage and effects · inline · b128a81, 5e9ee6d
-- [ ] T5 (S14) chat, sound, voice · inline
+- [x] T5 (S14) chat, sound, voice · inline · 550caf6, a8b94e5
 - [ ] T6 (S15) journal, show, tables, decks, party, loot, encounters, calendar · inline
 - [ ] T7 (S13) walls, sight, lights, regions, levels, grids, drawings, pins, import · inline
 - [ ] T8 (S12) rules · inline
@@ -50,3 +50,5 @@ Assumptions, for the whole feature:
 - T3 (2026-12-23): `server/test/profile.test.ts` and `client/test/comfort.test.ts`. 2035 tests passed. Browser: quick bar and its keys, bars, folders and separate windows.
 - T4 (2026-12-23): rules in `areas.ts`, `damage.ts` and `buffs.ts` (`rules/test/combat.test.ts`); server in `server/test/fight.test.ts`; client in `client/test/fight.test.ts`. 2073 tests passed, typecheck clean. Browser, as the GM: the area of a fireball aims at who is inside, asks both for the saving throw, rolls the damage and proposes half of it, and half again for the one that resists fire.
 - Decision: asked rolls live only in memory, since they are worth nothing after the session. Players give others only what the manual says of a spell that they know; everything on an NPC is applied by the GM.
+- T5 (2026-12-23): `server/test/talk.test.ts`, `live.test.ts` (voice) and `web.test.ts` (sounds and parts of files), `client/test/talk.test.ts`. 2096 tests passed. Browser with the GM and a player: the same second of a song in both, a voice and a camera (made by the page, not a real microphone) from one to the other, whispers, bubbles and an unknown command.
+- Decision: voices go straight from page to page. Over the internet they need `GVVTT_STUN` and https; without them they work within the same network or computer. The GM reads every whisper, and the page says so.
