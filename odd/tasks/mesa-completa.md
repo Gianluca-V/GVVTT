@@ -35,7 +35,7 @@ Assumptions, for the whole feature:
 - [x] T5 (S14) chat, sound, voice · inline · 550caf6, a8b94e5
 - [x] T6 (S15) journal, show, tables, decks, party, loot, encounters, calendar · inline · b0d4c1d, f3ef3f0
 - [x] T7 (S13) walls, sight, lights, regions, levels, grids, drawings, pins, import · inline · 63ac994, dee66d6, fdb0122
-- [ ] T8 (S12) rules · inline
+- [x] T8 (S12) rules · inline · 2e78d55, c4f8aef, e8d89db
 - [ ] T9 (S16) export, backups, campaigns, roles, languages, modules · inline
 - [ ] T10 full suite, browser check, docs · inline
 
@@ -57,3 +57,6 @@ Assumptions, for the whole feature:
 - T7 (2026-12-23): `rules/test/map.test.ts` and `route.test.ts`, `server/test/map.test.ts`, `client/test/places.test.ts` and `new-entries.test.ts`. 2194 tests passed, typecheck clean. Browser with the GM and a player: a video and a roof that opens over whoever is under it, a pin, a drawing and a text erased by its author, a region that stops somebody and asks for a saving throw, a stair to another floor with its transition, a door opened by the player next to it, a locked and a secret door, hexagons, magical darkness, the 3D view and a Universal VTT map with its door and its lamp.
 - Decision: players open the doors that they know and are next to, unless they are locked. Walls stop players only in scenes that work out what everybody sees. Regions roll damage and the GM applies it. Floors are scenes of the same building. A row of hexagons is one square high, so they are a little flatter than regular ones.
 - Found on the way: ways through hexagons went along squares, and the distance of a move did not count going around a wall. Both fixed in dee66d6.
+- T8 (2026-12-23): `rules/test/advanced.test.ts`, `server/test/advanced.test.ts` and `client/test/bodies.test.ts`. 2254 tests passed, typecheck clean. Browser with the GM and a player: the distance of a move with difficult ground, a character as a wolf, an arrow spent, a blind roll that its player does not read, a mage that spends what it casts, and creatures that somebody summons.
+- Decision: only characters take a form. The uses of wild shape and the limits of its beasts are not enforced: the page shows them and the table decides.
+- Decision for T9: every campaign is a file of the folder and all share the images; a `.gvvtt` file is a zip with `manifest.json` and `assets/`; an assistant is a player whose key opens the page of the GM without who plays, the campaigns or their copies. Modules are folders of `data/modules`, which only whoever keeps the server can add. Other games use free sheets ("record").
