@@ -40,7 +40,7 @@ const RULES: readonly (readonly [RegExp, CreatureShelf])[] = [
   [/^(autómata|constructo)/i, "constructs"],
 ];
 
-export const shelfOf = ({ creatureType = "" }: Pick<Monster, "creatureType">): CreatureShelf =>
+export const shelfOf = ({ creatureType = "" }: { creatureType?: string | undefined }): CreatureShelf =>
   RULES.find(([rule]) => rule.test(creatureType))?.[1] ?? "humanoids";
 
 /** The challenge ratings between two of them, whichever comes first. */

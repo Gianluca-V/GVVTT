@@ -9,7 +9,7 @@ import { ApplyButton } from "./ApplyDialog";
 import { DiceThrow, type Throw } from "./DiceThrow";
 import { diceOf, MOST_DICE } from "./dice";
 import { shortSum } from "./explain";
-import { summarize } from "./RollEntry";
+import { markOf, summarize, totalText } from "./RollEntry";
 
 const SHOWN_FOR = 12_000;
 
@@ -54,7 +54,7 @@ export function LatestRoll() {
 function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
   const { title, total, mark, warning, lines, notes, text } = summarize(roll);
   return (
-    <div className={`slip plate ${mark ? `slip-${mark}` : ""} ${roll.secret ? "slip-secret" : ""}`}>
+    <div className={`slip plate ${mark ? `slip-${mark}` : ""} ${markOf(roll) ? "slip-secret" : ""}`}>
       {mark === "critical" ? <Embers count={14} /> : null}
       <p className="slip-who">
         <strong>{roll.actorName}</strong>
@@ -62,9 +62,9 @@ function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
       </p>
       <p className="slip-title">
         {title}
-        {roll.secret ? <em> · {t.rolls.secret}</em> : null}
+        {markOf(roll) ? <em> · {markOf(roll)}</em> : null}
       </p>
-      <p className="slip-total">{total}</p>
+      <p className="slip-total">{totalText(roll, total)}</p>
       {text ? <p className="slip-means">{text}</p> : null}
       {mark ? <p className="slip-mark">{t.rolls[mark]}</p> : null}
       {warning ? <p className="slip-warning">{warning}</p> : null}

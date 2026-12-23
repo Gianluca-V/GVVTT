@@ -26,6 +26,7 @@ export function RollPanel() {
       type: "roll.formula",
       formula: text,
       ...(rollOptions.secret ? { secret: true } : {}),
+      ...(rollOptions.blind ? { blind: true } : {}),
     });
 
   return (
@@ -53,6 +54,7 @@ export function RollPanel() {
             value={formula}
             onChange={(value) => setFormula(value ?? "")}
             placeholder={t.rolls.formulaHint}
+            hint={t.rolls.formulaHelp}
             maxLength={100}
           />
           <Button type="submit" kind="primary" disabled={!isFormula(formula.trim())}>

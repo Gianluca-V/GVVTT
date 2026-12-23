@@ -4,7 +4,7 @@ import { t } from "../i18n";
 import type { SeenRoll } from "../table/model";
 import { Breakdown } from "../ui/Box";
 import { ApplyButton } from "./ApplyDialog";
-import { type ExplainedRoll, explainRoll } from "./explain";
+import { type ExplainedRoll, explainRoll, testName } from "./explain";
 
 /** Players only receive the total of what the GM rolls for creatures, so it has no lines. */
 export function summarize(roll: SeenRoll): ExplainedRoll {
@@ -17,8 +17,15 @@ export function summarize(roll: SeenRoll): ExplainedRoll {
     formula: t.rolls.free,
     table: t.rolls.free,
   };
-  return { title: titles[roll.kind ?? "formula"], total: roll.total ?? 0, lines: [], notes: [] };
+  const title = roll.test ? testName(roll.test) : titles[roll.kind ?? "formula"];
+  return { title, total: roll.total ?? 0, lines: [], notes: [] };
 }
+
+/** Whoever rolled blind sees that they did, and nothing else. */
+export const totalText = (roll: SeenRoll, total: number): string =>
+  roll.blind && !roll.result ? "?" : String(total);
+export const markOf = ({ blind, secret }: SeenRoll): string | undefined =>
+  blind ? t.rolls.blind : secret ? t.rolls.secret : undefined;
 
 export function RollEntry({ roll }: { roll: SeenRoll }) {
   const [open, setOpen] = useState(false);
@@ -35,15 +42,15 @@ export function RollEntry({ roll }: { roll: SeenRoll }) {
           {title}
           {mark ? <b> · {t.rolls[mark]}</b> : null}
           {warning ? <b> · {warning}</b> : null}
-          {roll.secret ? <em> · {t.rolls.secret}</em> : null}
+          {markOf(roll) ? <em> · {markOf(roll)}</em> : null}
         </span>
       </span>
       {explained ? <ChevronDown className="box-arrow" aria-hidden /> : null}
-      <span className="roll-total">{total}</span>
+      <span className="roll-total">{totalText(roll, total)}</span>
     </>
   );
   return (
-    <li className={`roll ${mark ? `roll-${mark}` : ""} ${roll.secret ? "roll-secret" : ""}`}>
+    <li className={`roll ${mark ? `roll-${mark}` : ""} ${markOf(roll) ? "roll-secret" : ""}`}>
       {explained ? (
         <button
           type="button"

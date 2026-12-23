@@ -4,6 +4,8 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCampaignMcpHandler } from "../src/index";
 
+const SCORES = { str: 10, dex: 12, con: 12, int: 10, wis: 16, cha: 10 };
+
 describe("campaign MCP server", () => {
   let store: Store;
   let table: Table;
@@ -54,6 +56,8 @@ describe("campaign MCP server", () => {
       "restore_entity",
       "search_monsters",
       "search_props",
+      "summon_creatures",
+      "take_form",
       "undo_change",
       "update_entity",
     ]);
@@ -157,6 +161,28 @@ describe("campaign MCP server", () => {
     const missing = await call("add_monsters", { monsters: [{ monsterId: "tarrasca" }] });
     expect(missing).toMatchObject({ isError: true });
     expect(missing.text).toContain("tarrasca");
+  });
+
+  it("calls creatures, and turns a character into one and back", async () => {
+    await json("create_entities", {
+      entities: [
+        { kind: "scene", data: { id: "grove", name: "Claro", columns: 12, rows: 12 } },
+        {
+          kind: "character",
+          data: { id: "ivy", name: "Ivy", classes: [{ classId: "druid", level: 5 }], abilities: SCORES },
+        },
+      ],
+    });
+    const { npcIds, tokenIds } = await json("summon_creatures", {
+      ...{ sceneId: "grove", creatureId: "wolf", x: 4, y: 4, count: 2 },
+      by: { kind: "character", id: "ivy" },
+    });
+    expect([npcIds.length, tokenIds.length]).toEqual([2, 2]);
+    expect(store.get("npc", npcIds[0])).toMatchObject({ master: "ivy" });
+    await json("take_form", { characterId: "ivy", creatureId: "brown-bear", kind: "wild-shape" });
+    expect(store.get("character", "ivy")?.form).toMatchObject({ kind: "wild-shape" });
+    await json("take_form", { characterId: "ivy" });
+    expect(store.get("character", "ivy")?.form).toBeUndefined();
   });
 
   it("furnishes a scene with props and whole places", async () => {

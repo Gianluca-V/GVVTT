@@ -72,6 +72,8 @@ export function placeCommand(
           statuses: [],
           legendarySpent: 0,
           resistancesSpent: 0,
+          spellUses: {},
+          spellSlotsSpent: [],
         },
       },
       { kind: "token", data: { ...token, name, actor: { kind: "npc", id } } },

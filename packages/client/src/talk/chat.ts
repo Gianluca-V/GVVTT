@@ -17,7 +17,7 @@ export type Problem = "empty" | "nobody" | "formula" | "command";
 const plain = (text: string) =>
   text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
-const ROLLS = new Set(["r", "roll", "tirar", "rs", "secreta"]);
+const ROLLS = new Set(["r", "roll", "tirar", "rs", "secreta", "rc", "ciega"]);
 const EMOTES = new Set(["me", "em", "yo"]);
 const WHISPERS = new Set(["w", "susurrar", "whisper"]);
 
@@ -34,7 +34,12 @@ export function parseMessage(
   if (ROLLS.has(order)) {
     if (!isFormula(rest)) return { problem: "formula" };
     const secret = order === "rs" || order === "secreta";
-    return { type: "roll.formula", formula: rest, ...(secret ? { secret } : {}) };
+    const blind = order === "rc" || order === "ciega";
+    return {
+      ...{ type: "roll.formula", formula: rest },
+      ...(secret ? { secret } : {}),
+      ...(blind ? { blind } : {}),
+    };
   }
   if (EMOTES.has(order)) {
     return rest ? { type: "chat.say", text: rest, emote: true } : { problem: "empty" };

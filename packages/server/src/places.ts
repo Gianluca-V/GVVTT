@@ -3,6 +3,7 @@ import {
   DamageTypeSchema,
   FormulaSchema,
   IdSchema,
+  isOver,
   PictureFileSchema,
   type Position,
   sidesOf,
@@ -149,14 +150,8 @@ export const RegionSchema = z
 export type Region = z.infer<typeof RegionSchema>;
 export type Deed = z.infer<typeof DeedSchema>;
 
-const covers = ({ areas }: Region, token: Token, at: Corner): boolean => {
-  const { columns, rows } = sidesOf(token);
-  const [x, y] = [Math.round(at.x), Math.round(at.y)];
-  return areas.some(
-    (area) =>
-      x < area.x + area.columns && x + columns > area.x && y < area.y + area.rows && y + rows > area.y,
-  );
-};
+const covers = ({ areas }: Region, token: Token, at: Corner): boolean =>
+  isOver(areas, sidesOf(token), at);
 
 /** Where each foot costs another one for that token. Whoever flies passes over it. */
 export function roughFor(regions: readonly Region[], token: Token): (at: Position) => boolean {

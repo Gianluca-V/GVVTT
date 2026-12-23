@@ -146,6 +146,7 @@ describe("blind rolls", () => {
     }
     expect(seenBy(GM, `request:${id}`)).toMatchObject({ entries: [{ total: 10, success: true }] });
     expect(JSON.stringify(seenBy(ana, "roll:1"))).not.toContain("result");
+    expect(seenBy(ana, "roll:1")).toMatchObject({ test: { skill: "insight" } });
   });
 });
 

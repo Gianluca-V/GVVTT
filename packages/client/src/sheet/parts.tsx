@@ -77,7 +77,8 @@ export function SheetHead({
   name: string;
   lines: string[];
   portrait: string | undefined;
-  onEdit(): void;
+  /** Missing for whoever only plays with it. */
+  onEdit?: (() => void) | undefined;
 }) {
   return (
     <header className="sheet-head">
@@ -88,9 +89,11 @@ export function SheetHead({
           <p key={line}>{line}</p>
         ))}
       </div>
-      <IconButton label={t.edit} onClick={onEdit}>
-        <Pencil aria-hidden />
-      </IconButton>
+      {onEdit ? (
+        <IconButton label={t.edit} onClick={onEdit}>
+          <Pencil aria-hidden />
+        </IconButton>
+      ) : null}
     </header>
   );
 }

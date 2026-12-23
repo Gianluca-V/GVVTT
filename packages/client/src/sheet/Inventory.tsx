@@ -1,11 +1,17 @@
-import type { Character, CharacterSheet, InventoryEntry } from "@gvvtt/rules";
-import { Trash2 } from "lucide-react";
+import {
+  type Character,
+  type CharacterSheet,
+  type InventoryEntry,
+  isAmmunition,
+  piecesOf,
+} from "@gvvtt/rules";
+import { BowArrow, Trash2 } from "lucide-react";
 import { useRef } from "react";
 import { t } from "../i18n";
 import { byName } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
-import { Adder, CheckField, IconButton } from "../ui/controls";
+import { Adder, Button, CheckField, IconButton } from "../ui/controls";
 import { newId } from "../ui/ids";
 import { ItemName } from "../ui/ItemName";
 import { Section, useActorPatch } from "./parts";
@@ -19,7 +25,7 @@ export function Inventory({
   character: Character;
   sheet: CharacterSheet;
 }) {
-  const { content, inspect } = useTable();
+  const { content, inspect, run } = useTable();
   const { confirm } = useRemoval();
   const patch = useActorPatch({ kind: "character", id: character.id });
   const { inventory, currency } = character;
@@ -32,6 +38,7 @@ export function Inventory({
   latest.current = inventory;
   const remove = (id: string) =>
     patch({ inventory: latest.current.filter((entry) => entry.id !== id) });
+  const lying = inventory.reduce((sum, { fired = 0 }) => sum + Math.floor(fired / 2), 0);
   const items = [...content.items.values()].sort(byName);
 
   return (
@@ -41,7 +48,8 @@ export function Inventory({
     >
       {inventory.length ? (
         <ul className="inventory">
-          {inventory.map(({ id, itemId, quantity, equipped, attuned }) => {
+          {inventory.map((entry) => {
+            const { id, itemId, quantity, equipped, attuned } = entry;
             const item = content.items.get(itemId);
             const name = item?.name ?? itemId;
             return (
@@ -70,6 +78,9 @@ export function Inventory({
                 >
                   <Trash2 aria-hidden />
                 </IconButton>
+                {item && isAmmunition(item) ? (
+                  <small className="inventory-note">{t.ammunition.pieces(piecesOf(entry, item))}</small>
+                ) : null}
                 {item?.weapon || item?.armor || item?.effects.length || item?.attunement || item?.light ? (
                   <div className="check-row">
                     <CheckField
@@ -93,6 +104,12 @@ export function Inventory({
       ) : (
         <p className="empty">{t.sheet.inventoryEmpty}</p>
       )}
+      {lying > 0 ? (
+        <Button onClick={() => run({ type: "ammunition.recover", characterId: character.id })}>
+          <BowArrow aria-hidden />
+          {t.ammunition.gather(lying)}
+        </Button>
+      ) : null}
       {sheet.attunedItems ? <p className="facts">{t.sheet.attunement(sheet.attunedItems)}</p> : null}
       <Adder
         label={t.sheet.addItem}

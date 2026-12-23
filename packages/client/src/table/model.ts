@@ -9,6 +9,7 @@ import type {
   NpcSheet,
   Sides,
   Size,
+  Test,
   Wall,
 } from "@gvvtt/rules";
 import { brighterOf, createContent, createSrdPack, publicItem, sidesOf, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
@@ -98,6 +99,8 @@ export interface SeenCombat {
   currentTokenId: string | null;
   /** Only for the GM: those that used a legendary action in this turn. */
   acted?: string[];
+  /** Feet that each one spent in this turn. Players only know their own. */
+  walked?: Record<string, number>;
 }
 
 export interface SeenRoll {
@@ -113,6 +116,10 @@ export interface SeenRoll {
   result?: RollResult;
   kind?: RollResult["kind"];
   total?: number;
+  /** Only the GM knows what came out. */
+  blind?: true;
+  /** What a blind roll was for. */
+  test?: Test;
   /** The colors that whoever rolled chose for their dice. */
   dice?: { body: string; ink: string };
 }
@@ -155,14 +162,20 @@ export function isUsable<T extends object>(sheet: T | Unavailable | undefined): 
 }
 
 type RawToken = Omit<SeenToken, "conditions" | "hidden"> &
-  Partial<Pick<SeenToken, "conditions" | "hidden">> & { characterId?: string };
+  Partial<Pick<SeenToken, "conditions" | "hidden">> & {
+    characterId?: string;
+    /** Of a creature that obeys this person. */
+    npcId?: string;
+  };
 
 export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
   return listOf<RawToken>(entries, "token")
     .filter((token) => token.sceneId === sceneId)
-    .map(({ characterId, ...token }) => {
+    .map(({ characterId, npcId, ...token }) => {
       const actor =
-        token.actor ?? (characterId ? { kind: "character" as const, id: characterId } : undefined);
+        token.actor ??
+        (characterId ? { kind: "character" as const, id: characterId } : undefined) ??
+        (npcId ? { kind: "npc" as const, id: npcId } : undefined);
       const glow = token.glow ?? token.light;
       const base = {
         ...token,
@@ -187,6 +200,22 @@ export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
 /** What this person sees now and has seen before, in a scene with automatic vision. */
 export function visionOf(entries: Entries, sceneId: string): SceneVision | undefined {
   return entries.get(`vision:${sceneId}`) as SceneVision | undefined;
+}
+
+/** Feet that somebody moves in a turn, as far as this person knows. */
+export function speedOf(
+  entries: Entries,
+  { actor, position }: Pick<SeenToken, "actor" | "position">,
+): number | undefined {
+  if (!actor) return undefined;
+  const sheet = entries.get(`sheet:${actor.kind}:${actor.id}`) as
+    | { speed: number; movement?: string; form?: { movement: string } }
+    | Unavailable
+    | undefined;
+  if (!isUsable(sheet)) return undefined;
+  // In the air counts how fast it flies, which only its text says.
+  const flying = /(?:volar|fly)\D*(\d+)/i.exec(sheet.form?.movement ?? sheet.movement ?? "")?.[1];
+  return position.elevation > 0 && flying ? Number(flying) : sheet.speed;
 }
 
 export function combatOf(entries: Entries, sceneId: string): SeenCombat | undefined {

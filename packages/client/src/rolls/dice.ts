@@ -1,4 +1,4 @@
-import { type DiceTerm, parseFormula, type RollPart } from "@gvvtt/rules";
+import { parseFormula, plainDice, type RolledDie, type RollPart } from "@gvvtt/rules";
 import type { SeenRoll } from "../table/model";
 
 /** A die to throw on the screen. */
@@ -24,8 +24,8 @@ export const shapeOf = (sides: number): Shape => SHAPES.find((faces) => faces >=
 
 /** The dice of a roll, with the faces that the server rolled. */
 export function diceOf(roll: SeenRoll): Die[] {
-  const { result, dice: look } = roll;
-  const dice = result ? everyDie(result).slice(0, MOST_DICE) : [{ sides: 20, dropped: false }];
+  const { result, blind, dice: look } = roll;
+  const dice = result ? everyDie(result).slice(0, MOST_DICE) : blind ? [] : [{ sides: 20, dropped: false }];
   return look ? dice.map((die) => ({ ...die, look })) : dice;
 }
 
@@ -41,9 +41,7 @@ function everyDie(result: NonNullable<SeenRoll["result"]>): Die[] {
       return result.healing.parts.flatMap(partDice);
     case "formula":
     case "table":
-      return result.roll.terms.flatMap(({ term, rolls }) =>
-        term.kind === "dice" ? termDice(term, rolls) : [],
-      );
+      return result.roll.terms.flatMap((term) => (term.dice ?? plainDice(term)).flatMap(thrown));
   }
 }
 
@@ -55,7 +53,8 @@ function d20Dice({ dice, natural, parts }: { dice: number[]; natural: number; pa
   ];
 }
 
-function partDice({ formula, rolls }: RollPart): Die[] {
+function partDice({ formula, rolls, dice }: RollPart): Die[] {
+  if (dice) return dice.flatMap(thrown);
   if (!formula || !rolls?.length) return [];
   const terms = parseFormula(formula).flatMap((term) => (term.kind === "dice" ? [term] : []));
   // A critical hit rolls every term twice, one time after the other.
@@ -64,22 +63,11 @@ function partDice({ formula, rolls }: RollPart): Die[] {
   return terms.flatMap((term) => {
     const own = rolls.slice(at, at + term.count * times);
     at += term.count * times;
-    return termDice(term, own);
+    return plainDice({ term, rolls: own }).flatMap(thrown);
   });
 }
 
-function termDice({ sides, count, keep }: DiceTerm, rolls: readonly number[]): Die[] {
-  return rolls.flatMap((face, index) => {
-    if (!keep) return dieOf(sides, face);
-    const start = index - (index % count);
-    // How many of its group count before this one; between two equal faces, the first.
-    const before = rolls.slice(start, start + count).filter((other, place) => {
-      if (other === face) return start + place < index;
-      return keep.which === "highest" ? other > face : other < face;
-    });
-    return dieOf(sides, face, before.length >= keep.count);
-  });
-}
+const thrown = ({ sides, face, counts }: RolledDie): Die[] => dieOf(sides, face, !counts);
 
 function dieOf(sides: number, face: number, dropped = false): Die[] {
   if (sides !== 100) return [{ sides, face, label: String(face), dropped }];

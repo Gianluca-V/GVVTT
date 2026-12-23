@@ -21,6 +21,7 @@ describe("what somebody writes in the chat", () => {
     expect(parse("/r 2d6 + 3")).toEqual({ type: "roll.formula", formula: "2d6 + 3" });
     expect(parse("/tirar 1d20")).toEqual({ type: "roll.formula", formula: "1d20" });
     expect(parse("/rs 1d20")).toEqual({ type: "roll.formula", formula: "1d20", secret: true });
+    expect(parse("/ciega 1d20")).toEqual({ type: "roll.formula", formula: "1d20", blind: true });
     expect(parse("/me suspira")).toEqual({ type: "chat.say", text: "suspira", emote: true });
     expect(parse("/w ana cuidado")).toEqual({ type: "chat.say", text: "cuidado", to: ["ana"] });
     expect(parse("/gm miento")).toEqual({ type: "chat.say", text: "miento", to: [":gm"] });

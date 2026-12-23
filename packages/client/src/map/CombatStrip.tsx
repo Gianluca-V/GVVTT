@@ -1,7 +1,7 @@
 import { FlagOff, ListOrdered, Pause, Play, StepBack, VenetianMask } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
-import { combatOf } from "../table/model";
+import { combatOf, speedOf } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, CheckField, IconButton } from "../ui/controls";
 import { SoundButton } from "../sound/SoundButton";
@@ -34,7 +34,10 @@ export function CombatStrip() {
   }, [current]);
   if (!scene) return null;
   const byId = new Map(tokens.map((token) => [token.id, token]));
-  const acting = byId.get(combat?.currentTokenId ?? "")?.actor;
+  const mover = byId.get(combat?.currentTokenId ?? "");
+  const acting = mover?.actor;
+  const speed = mover && speedOf(entries, mover);
+  const walked = (mover && combat?.walked?.[mover.id]) ?? 0;
   const isOwnTurn = !isWatching && acting !== undefined && controls(acting);
 
   return (
@@ -60,7 +63,14 @@ export function CombatStrip() {
       </div>
       {combat ? (
         <>
-          <span className="strip-round">{t.combat.round(combat.round)}</span>
+          <span className="strip-round">
+            {t.combat.round(combat.round)}
+            {speed === undefined ? null : (
+              <small className={walked > speed ? "strip-ran" : ""} title={t.combat.walkedLong(walked, speed)}>
+                {t.combat.walked(walked, speed)}
+              </small>
+            )}
+          </span>
           <ol ref={turns} className="turns" aria-label={t.combat.label}>
             {combat.currentTokenId === null ? (
               <li>

@@ -3,6 +3,7 @@ import {
   backOf,
   centerOf,
   distanceBetween,
+  isOver,
   fogStyleOf,
   type Grid,
   isFloor,
@@ -13,6 +14,8 @@ import {
   sidesOf,
   squareAt,
   squaresOf,
+  wayCost,
+  wayThrough,
   type Wall,
   WALL_KINDS,
 } from "@gvvtt/rules";
@@ -78,7 +81,7 @@ import {
   stretchCommand,
   turnCommand,
 } from "../prep/place";
-import { combatOf, type Entries, isFigure, isParticles, listOf, type Position, type SeenScene, type SeenToken, visionOf, walks } from "../table/model";
+import { combatOf, type Entries, isFigure, isParticles, listOf, type Position, type SeenScene, type SeenToken, speedOf, visionOf, walks } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { isWriting } from "../table/shortcuts";
@@ -1281,6 +1284,20 @@ function SceneMap({
       }));
   }
 
+  /** What a drag costs, with what they already walked in their turn. */
+  function effortOf(token: SeenToken, to: Position): Pick<Line, "feet" | "effort"> {
+    const isRough = (at: Position) =>
+      at.elevation <= 0 &&
+      regions.some(({ difficult, off, areas }) => difficult && !off && isOver(areas, sidesOf(token), at));
+    const way = walks(token) ? wayThrough({ ...scene, walls: vision ? (scene.walls ?? []) : [] }, sidesOf(token), [token.position, to]) : [];
+    const feet = wayCost([token.position, ...(way.length ? way : [to])], isRough, grid);
+    const combat = combatOf(entries, scene.id);
+    const speed = speedOf(entries, token);
+    if (!speed || !combat || combat.currentTokenId !== token.id) return { feet };
+    const spent = (combat.walked?.[token.id] ?? 0) + feet;
+    return { feet, effort: spent <= speed ? "walk" : spent <= speed * 2 ? "dash" : "beyond" };
+  }
+
   /** At most one of these distances shows at a time: a drag, then the target. */
   function lineFor(): Line | undefined {
     const end = (token: Placed) => {
@@ -1293,7 +1310,7 @@ function SceneMap({
         from: end(drawnOn(grid, token)),
         to: end(drawnOn(grid, { ...token, position: to })),
         gap: { from: 0, to: squaresOf(token.size) / 2 },
-        feet: pathLength([token.position, to], grid),
+        ...effortOf(token, to),
       };
     }
     if (!own && selected && target && selected !== target) {
@@ -1930,6 +1947,8 @@ interface Line {
   feet: number;
   /** Squares left free at each end, so the line touches the tokens without crossing them. */
   gap?: { from: number; to: number };
+  /** Whether it fits in the turn of whoever moves: walking, with a dash, or not at all. */
+  effort?: "walk" | "dash" | "beyond";
 }
 
 type Placing = (place: Place) => Seen;
@@ -1938,6 +1957,7 @@ function DistanceLine({
   from,
   to,
   gap,
+  effort,
   place,
   width,
   height,
@@ -1952,18 +1972,21 @@ function DistanceLine({
   });
   const ends = { x1: at(start).x, y1: at(start).y, x2: at(end).x, y2: at(end).y };
   return (
-    <svg className="distance-line" width={width} height={height} aria-hidden>
+    <svg className={`distance-line distance-${effort ?? "free"}`} width={width} height={height} aria-hidden>
       <line {...ends} />
       <line {...ends} />
     </svg>
   );
 }
 
-function DistanceLabel({ from, to, feet, place }: Line & { place: Placing }) {
+function DistanceLabel({ from, to, feet, effort, place }: Line & { place: Placing }) {
   const [a, b] = [place(from), place(to)];
   return (
-    <output className="distance-label" style={{ left: (a.x + b.x) / 2, top: (a.y + b.y) / 2 }}>
-      {t.feet(feet)}
+    <output
+      className={`distance-label distance-${effort ?? "free"}`}
+      style={{ left: (a.x + b.x) / 2, top: (a.y + b.y) / 2 }}
+    >
+      {effort && effort !== "walk" ? `${t.feet(feet)} · ${t.map.efforts[effort]}` : t.feet(feet)}
     </output>
   );
 }

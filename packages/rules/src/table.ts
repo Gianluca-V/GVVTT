@@ -119,6 +119,19 @@ export function pathLength(path: readonly Position[], grid?: Grid): number {
   return Math.round(steps * feet);
 }
 
+/** Whether something that stands there is over some of those boxes of squares. */
+export function isOver(
+  areas: readonly { x: number; y: number; columns: number; rows: number }[],
+  { columns, rows }: Sides,
+  at: { x: number; y: number },
+): boolean {
+  const [x, y] = [Math.round(at.x), Math.round(at.y)];
+  return areas.some(
+    (area) =>
+      x < area.x + area.columns && x + columns > area.x && y < area.y + area.rows && y + rows > area.y,
+  );
+}
+
 /** What a way costs of the speed: every foot of difficult terrain counts twice. */
 export function wayCost(
   path: readonly Position[],

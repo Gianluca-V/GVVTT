@@ -58,7 +58,6 @@ import {
   rollHealing,
   rollTest,
   publicText,
-  routeBetween,
   type Sheet,
   type Sides,
   type Source,
@@ -78,6 +77,7 @@ import {
   unarmedAttack,
   walks,
   wayCost,
+  wayThrough,
   weaponAttack,
 } from "@gvvtt/rules";
 import {
@@ -195,32 +195,6 @@ const LOOKS = [
   ["figure", "figure"],
 ] as const;
 const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
-
-/**
- * Every square that somebody walks through between some places. Nothing when a wall cuts the way:
- * then nobody sees what there is between them.
- */
-function wayThrough(scene: Scene, sides: Sides, places: readonly Position[]): Position[] {
-  const walls = wallsOf(scene);
-  const feet = feetPerSquare(scene.grid);
-  const way: Position[] = [];
-  for (const [index, to] of places.entries()) {
-    const from = places[index - 1];
-    if (!from) continue;
-    const [start, end] = [onSquares({ position: from }).position, onSquares({ position: to }).position];
-    const route = routeBetween({ ...scene, walls }, sides, start, end);
-    if (!route) return [];
-    const climb = (to.elevation - from.elevation) / feet;
-    for (const [step, { x, y }] of route.entries()) {
-      const isLast = step === route.length - 1;
-      const height = Math.round((climb * (step + 1)) / route.length) * feet;
-      way.push(isLast ? to : { x, y, elevation: from.elevation + height });
-    }
-    // Straight up, or nowhere.
-    if (route.length === 0) way.push(to);
-  }
-  return way;
-}
 
 /** Somebody on their way. */
 interface Going {
@@ -1553,7 +1527,7 @@ export class Table {
   private wayOf(actor: Actor, scene: Scene, token: Token, path: readonly Position[]): Going {
     for (const position of path) this.assertInside(scene, position);
     const from = this.walks.placed(token).position;
-    const all = walks(token) ? wayThrough(scene, sidesOf(token), [from, ...path]) : [];
+    const all = walks(token) ? wayThrough({ ...scene, walls: wallsOf(scene) }, sidesOf(token), [from, ...path]) : [];
     if (actor.role === "player" && walks(token) && all.length === 0 && !scene.passWalls) {
       throw new TableError("blocked", "There is a wall in the way");
     }

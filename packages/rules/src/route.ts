@@ -1,5 +1,5 @@
-import { centerOf, type Grid, hexagonsBetween, squareAt } from "./grid";
-import type { Sides } from "./table";
+import { centerOf, feetPerSquare, type Grid, hexagonsBetween, squareAt } from "./grid";
+import type { Position, Sides } from "./table";
 import { blocks, type Corner, type Grounds, stopsSteps, type Wall } from "./vision";
 
 /** What a step costs. Going straight wins over a zigzag, although both count the same in feet. */
@@ -151,3 +151,29 @@ function wallsBySquare(walls: readonly Wall[]): Map<number, Wall[]> {
   known.set(walls, near);
   return near;
 }
+
+/**
+ * Every square that somebody walks through between some places. Nothing when a wall cuts the way:
+ * then nobody sees what there is between them.
+ */
+export function wayThrough(grounds: Grounds, sides: Sides, places: readonly Position[]): Position[] {
+  const feet = feetPerSquare(grounds.grid);
+  const way: Position[] = [];
+  for (const [index, to] of places.entries()) {
+    const from = places[index - 1];
+    if (!from) continue;
+    const route = routeBetween(grounds, sides, onCorner(from), onCorner(to));
+    if (!route) return [];
+    const climb = (to.elevation - from.elevation) / feet;
+    for (const [step, { x, y }] of route.entries()) {
+      const isLast = step === route.length - 1;
+      const height = Math.round((climb * (step + 1)) / route.length) * feet;
+      way.push(isLast ? to : { x, y, elevation: from.elevation + height });
+    }
+    // Straight up, or nowhere.
+    if (route.length === 0) way.push(to);
+  }
+  return way;
+}
+
+const onCorner = ({ x, y }: Corner): Corner => ({ x: Math.round(x), y: Math.round(y) });

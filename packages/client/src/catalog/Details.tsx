@@ -8,7 +8,7 @@ import { t } from "../i18n";
 import { TokenFace } from "../map/TokenFace";
 import { Turntable } from "../prep/Picture";
 import { newCreatureCommand } from "../prep/place";
-import { challengeText } from "../sheet/NpcView";
+import { challengeText } from "../sheet/challenge";
 import { ContainerView, type SeenContainer } from "../story/ContainerView";
 import { byName, type Campaign, isFigure, listOf } from "../table/model";
 import { useTable } from "../table/session";

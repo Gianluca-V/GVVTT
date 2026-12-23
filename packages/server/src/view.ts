@@ -612,7 +612,11 @@ function publicRoll(
     ...(own && record.requestId ? { requestId: record.requestId } : {}),
     ...diceOf(table, record),
   };
-  if (record.blind) return { ...base, kind: record.result.kind, blind: true };
+  if (record.blind) {
+    // Whoever made it knows what for.
+    const asked = own && record.result.kind === "test" ? { test: record.result.test } : {};
+    return { ...base, kind: record.result.kind, ...asked, blind: true };
+  }
   // The GM rolls with what only the GM knows, such as hidden enemies nearby or a hidden target.
   const complete =
     record.actor === undefined ||

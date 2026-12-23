@@ -289,7 +289,10 @@ export function TableProvider({
   );
 
   const controls = (ref: ActorRef | undefined) =>
-    isGm || (ref?.kind === "character" && ownCharacters.includes(ref.id));
+    isGm ||
+    (ref?.kind === "character" && ownCharacters.includes(ref.id)) ||
+    // Players only receive the creatures that obey them.
+    (ref?.kind === "npc" && entries.has(`npc:${ref.id}`));
   const wanted = openActor && entries.has(`${openActor.kind}:${openActor.id}`) ? openActor : undefined;
   const firstOwn = ownCharacters.find((id) => entries.has(`character:${id}`));
   const actor = wanted ?? (firstOwn ? { kind: "character" as const, id: firstOwn } : undefined);
@@ -381,9 +384,10 @@ export function TableProvider({
     }
     // Features such as Sneak Attack stay chosen from the attack until its damage.
     const keepFeatures = isAttack;
-    setOptions(({ secret, activate }) => ({
+    setOptions(({ secret, blind, activate }) => ({
       ...PLAIN_OPTIONS,
       secret,
+      blind,
       activate: keepFeatures ? activate : [],
     }));
     return true;

@@ -14,6 +14,7 @@ import {
 import { useDraft } from "../ui/draft";
 import { FolderField } from "../ui/folders";
 import { newId } from "../ui/ids";
+import { CastingFields } from "./CastingFields";
 import { Group, RemoveRow, ScoreFields } from "./CharacterEditor";
 import { type EditorProps, EntityForm } from "./EntityForm";
 import { LookField } from "./LookField";
@@ -256,6 +257,13 @@ export function NpcEditor({ id, saved }: EditorProps<Npc>) {
         >
           {t.npc.addAction}
         </Button>
+      </Group>
+
+      <Group title={t.casting.title} hint={t.casting.hint}>
+        <CastingFields
+          value={draft.spellcasting}
+          onChange={(spellcasting) => set({ spellcasting })}
+        />
       </Group>
 
       <Group title={t.npc.traits}>

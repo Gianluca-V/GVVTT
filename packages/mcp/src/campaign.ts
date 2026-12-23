@@ -1,4 +1,4 @@
-import { isFloor, matchesSearch, squaresOf, tokenOfProp } from "@gvvtt/rules";
+import { FORM_KINDS, isFloor, matchesSearch, squaresOf, tokenOfProp } from "@gvvtt/rules";
 import { npcFromMonster, SPANISH_BESTIARY } from "@gvvtt/rules/bestiary";
 import {
   CREATURE_VARIANTS,
@@ -49,6 +49,8 @@ Over the map of a scene, a "layer" is an image or a video, such as a roof with "
 a journal entry; a "drawing" is a line, a shape or a text. A "region" is only seen by the GM and makes
 things happen to whoever enters, leaves or begins their turn there: traps, stairs with "teleport" to
 another scene, difficult ground. Scenes with the same "building" in their "floor" are its floors.
+"take_form" turns a character into a beast or another creature, and "summon_creatures" brings the ones
+that somebody calls. An NPC casts what its text says, or what its "spellcasting" lists.
 Text for players should be in the language of the campaign.`;
 
 const Kind = z
@@ -417,6 +419,68 @@ export function createCampaignMcpServer(table: Table): McpServer {
           entities: tokens.map((data) => ({ kind: "token" as const, data })),
           ...(walls.length ? { walls: { sceneId, walls } } : {}),
         });
+      }),
+  );
+
+  const ActorId = z.object({ kind: z.enum(["character", "npc"]), id: Id });
+  const Creature = {
+    creatureId: Id.optional().describe("From search_monsters. Give this or npcId"),
+    npcId: Id.optional().describe("An NPC of the campaign, which is copied"),
+  };
+
+  server.registerTool(
+    "take_form",
+    {
+      description:
+        "Turns a character into a creature with a wild shape or a polymorph, or back into their " +
+        "own shape when neither creatureId nor npcId is given.",
+      inputSchema: z.object({
+        characterId: Id,
+        ...Creature,
+        kind: z.enum(FORM_KINDS).default("polymorph"),
+        keptBy: ActorId.optional().describe("Whose concentration keeps it going"),
+      }),
+      annotations: reversible,
+    },
+    async ({ characterId, creatureId, npcId, kind, keptBy }) =>
+      execute(
+        creatureId || npcId
+          ? {
+              ...{ type: "form.take", characterId, kind },
+              ...(creatureId ? { creatureId } : {}),
+              ...(npcId ? { npcId } : {}),
+              ...(keptBy ? { keptBy } : {}),
+            }
+          : { type: "form.leave", characterId },
+      ),
+  );
+
+  server.registerTool(
+    "summon_creatures",
+    {
+      description:
+        "Puts creatures on a scene that obey whoever calls them: the player of a character also " +
+        "moves and rolls for them. During a fight they act right after who called them.",
+      inputSchema: z.object({
+        sceneId: Id,
+        ...Creature,
+        by: ActorId.optional().describe("Who calls them"),
+        count: z.int().min(1).max(20).default(1),
+        name: z.string().min(1).max(120).optional(),
+        x: Square,
+        y: Square,
+        concentration: z.boolean().default(false).describe("They leave when who called them loses it"),
+      }),
+      annotations: reversible,
+    },
+    async ({ sceneId, creatureId, npcId, by, count, name, x, y, concentration }) =>
+      execute({
+        ...{ type: "creature.summon", sceneId, count, at: { x, y } },
+        ...(creatureId ? { creatureId } : {}),
+        ...(npcId ? { npcId } : {}),
+        ...(by ? { by } : {}),
+        ...(name ? { name } : {}),
+        ...(concentration ? { concentration } : {}),
       }),
   );
 

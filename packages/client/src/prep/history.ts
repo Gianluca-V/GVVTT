@@ -82,6 +82,18 @@ export function describeChange(
       return t.history.share(nameOf("container", words.at(-1) ?? ""));
     case "advance":
       return Number(words[1]) < 0 ? t.history.timeBack : t.history.time;
+    case "take":
+      return t.history.takeForm(actorName(words.at(-1) ?? ""), rest.replace(/^form of (.*) \S+$/, "$1"));
+    case "leave":
+      return t.history.leaveForm(actorName(words.at(-1) ?? ""));
+    case "summon":
+      return t.history.summon(words[0] ?? "", words.slice(1).join(" "));
+    case "dismiss":
+      return t.history.dismiss(rest.split(", ").map(actorName).join(", "));
+    case "shoot":
+      return t.history.shoot(actorName(rest));
+    case "gather":
+      return t.history.gather(actorName(words.at(-1) ?? ""));
     case "erase":
       return /^\d+ drawings$/.test(rest) ? t.history.eraseDrawings(words[0] ?? "") : label;
     case "region":

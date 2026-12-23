@@ -27,18 +27,19 @@ export function Requests() {
 function Card({ request }: { request: SeenRequest }) {
   const { tokens, controls, isGm, run, roll, rollOptions, setRollOptions } = useTable();
   const give = useBuff();
-  const { id, label, test, dc, attack, effect, own, concentration, entries } = request;
+  const { id, label, test, dc, attack, effect, own, concentration, blind, entries } = request;
   const rows = entries.flatMap((entry) => {
     const token = tokens.find((one) => one.id === entry.tokenId);
     return token ? [{ ...entry, token }] : [];
   });
-  const isWaiting = rows.some(({ total }) => total === undefined);
+  const isWaiting = rows.some(({ total, rolled }) => total === undefined && !rolled);
   const failed = rows.filter(({ success }) => success === false).map(({ tokenId }) => tokenId);
   const answer = async (tokenId?: string) => {
     const { mode, bonus } = rollOptions;
     const options = {
       ...(mode === "normal" ? {} : { [mode]: true }),
       ...(bonus.trim() ? { bonus: bonus.trim() } : {}),
+      ...(rollOptions.cover ? { cover: rollOptions.cover } : {}),
     };
     const done = await run({
       type: "request.roll",
@@ -46,7 +47,7 @@ function Card({ request }: { request: SeenRequest }) {
       ...(tokenId ? { tokenId } : {}),
       ...(Object.keys(options).length ? { options } : {}),
     });
-    if (done) setRollOptions({ mode: "normal", bonus: "" });
+    if (done) setRollOptions({ mode: "normal", bonus: "", cover: undefined });
   };
   const isOwner = isGm || own === true;
 
@@ -58,6 +59,7 @@ function Card({ request }: { request: SeenRequest }) {
           <span>
             {testName(test)}
             {dc === undefined ? null : ` · ${t.requests.dc(dc)}`}
+            {blind ? ` · ${t.rolls.blind}` : null}
           </span>
         </div>
         {isOwner ? (
@@ -70,7 +72,7 @@ function Card({ request }: { request: SeenRequest }) {
         ) : null}
       </header>
       <ul>
-        {rows.map(({ tokenId, token, total, success }) => (
+        {rows.map(({ tokenId, token, total, rolled, success }) => (
           <li key={tokenId}>
             <span>{token.name}</span>
             {total !== undefined ? (
@@ -82,6 +84,8 @@ function Card({ request }: { request: SeenRequest }) {
                   <X aria-label={t.requests.failure} />
                 )}
               </b>
+            ) : rolled ? (
+              <b>{t.requests.rolled}</b>
             ) : token.actor && controls(token.actor) ? (
               <Button aria-label={t.requests.rollFor(token.name)} onClick={() => answer(tokenId)}>
                 <Dices aria-hidden />
@@ -140,6 +144,7 @@ export function AskDialog({ tokenIds, onClose }: { tokenIds: readonly string[]; 
   const [dc, setDc] = useState<number>();
   const [label, setLabel] = useState<string>();
   const [showsDc, setShowsDc] = useState(false);
+  const [isBlind, setBlind] = useState(false);
   const test = TESTS.find(([id]) => id === chosen)?.[1];
   const names = tokens.filter(({ id }) => tokenIds.includes(id)).map(({ name }) => name);
   return (
@@ -156,6 +161,7 @@ export function AskDialog({ tokenIds, onClose }: { tokenIds: readonly string[]; 
           test,
           label: label?.trim() ?? "",
           showsDc,
+          ...(isBlind ? { blind: true } : {}),
           ...(dc ? { dc } : {}),
         })
       }
@@ -172,6 +178,7 @@ export function AskDialog({ tokenIds, onClose }: { tokenIds: readonly string[]; 
       <NumberField label={t.requests.dcLabel} value={dc} min={1} max={40} onChange={setDc} />
       <TextField label={t.requests.why} value={label} onChange={setLabel} maxLength={120} />
       <CheckField label={t.requests.showDc} checked={showsDc} onChange={setShowsDc} />
+      <CheckField label={t.requests.blind} checked={isBlind} onChange={setBlind} />
     </FormDialog>
   );
 }

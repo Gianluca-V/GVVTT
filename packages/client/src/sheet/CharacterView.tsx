@@ -1,9 +1,11 @@
 import {
+  ammunitionFor,
   type Character,
   type CharacterSheet,
   HIGHEST_LEVEL,
   isFormula,
   LEVEL_EXPERIENCE,
+  piecesOf,
   unarmedAttack,
   weaponAttack,
 } from "@gvvtt/rules";
@@ -15,6 +17,7 @@ import { t } from "../i18n";
 import { explainStat, signed } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { assetUrl, Button, CheckField } from "../ui/controls";
+import { Body } from "./Bodies";
 import { Effects } from "./Effects";
 import { Inventory, NumberCell } from "./Inventory";
 import { LevelUp } from "./LevelUp";
@@ -34,6 +37,7 @@ import {
   UseButton,
   Vitals,
 } from "./parts";
+import { CreatureActions, CreatureTraits } from "./Powers";
 import { restPatch } from "./rest";
 import { Spells } from "./Spells";
 
@@ -106,6 +110,13 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
           darkvision: species?.name ?? t.sources.base,
         }}
       />
+      <Body actor={actor} sheet={sheet} />
+      {sheet.form ? (
+        <>
+          <CreatureActions actor={actor} sheet={{ ...sheet, actions: sheet.form.actions }} />
+          <CreatureTraits actor={actor} traits={sheet.form.traits} />
+        </>
+      ) : null}
       <Attacks actor={actor} sheet={sheet} />
       {sheet.spells.length || sheet.spellcasting.length ? <Spells actor={actor} sheet={sheet} character={character} /> : null}
       <Conditions
@@ -167,7 +178,7 @@ function WeaponCard({
   sheet: CharacterSheet;
   entryId?: string;
 }) {
-  const { roll } = useTable();
+  const { roll, entries, content } = useTable();
   const [ways, setWays] = useState({ twoHanded: false, offHand: false, thrown: false });
   const equipped = sheet.weapons.find((candidate) => candidate.entryId === entryId);
   const attack = equipped ? weaponAttack(sheet, equipped.entryId, ways) : unarmedAttack(sheet);
@@ -181,6 +192,9 @@ function WeaponCard({
       equipped?.weapon.type === "melee" && (equipped.weapon.properties.includes("thrown") ?? false),
   };
   const choices = (["twoHanded", "offHand", "thrown"] as const).filter((way) => available[way]);
+  const { inventory } = entries.get(`character:${actor.id}`) as Character;
+  const shot = equipped && ammunitionFor(equipped.item, inventory, content.items);
+  const ammunition = shot && content.items.get(shot.itemId);
 
   return (
     <AttackCard
@@ -192,6 +206,7 @@ function WeaponCard({
         ...damageFacts(attack.damage),
         ...(attack.mastery ? [t.masteries[attack.mastery]] : []),
         ...(equipped && !equipped.trained ? [t.sheet.untrained] : []),
+        ...(shot && ammunition ? [t.ammunition.left(ammunition.name, piecesOf(shot, ammunition))] : []),
       ]}
       toHit={explainStat(attack.toHit)}
       damage={attack.damage}

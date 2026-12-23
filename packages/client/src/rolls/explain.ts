@@ -1,4 +1,16 @@
-import type { D20Roll, D20Stat, DamageComponent, FlatPart, RollPart, Source, Test } from "@gvvtt/rules";
+import {
+  COVER_BONUS,
+  type D20Roll,
+  type D20Stat,
+  type DamageComponent,
+  diceText,
+  type FlatPart,
+  plainDice,
+  type RolledDie,
+  type RollPart,
+  type Source,
+  type Test,
+} from "@gvvtt/rules";
 import type { RollResult } from "@gvvtt/server";
 import { t } from "../i18n";
 
@@ -60,12 +72,16 @@ export function testName(test: Test): string {
 const names = (sources: readonly Source[]) =>
   [...new Set(sources.map((source) => sourceName(source).toLowerCase()))].join(", ");
 
-function partLine({ source, value, formula, rolls }: RollPart): RollLine {
+/** Between brackets, those that do not count. */
+const facesText = (dice: readonly RolledDie[]) =>
+  dice.map(({ face, counts }) => (counts ? String(face) : `(${face})`)).join(" · ");
+
+function partLine({ source, value, formula, rolls, dice }: RollPart): RollLine {
   const label = capitalize(sourceName(source));
   return {
     label,
     value: source.kind === "base" && value >= 0 ? String(value) : signed(value),
-    ...(rolls?.length ? { detail: `${formula ?? ""}: ${rolls.join(" · ")}` } : {}),
+    ...(rolls?.length ? { detail: `${formula ?? ""}: ${dice ? facesText(dice) : rolls.join(" · ")}` } : {}),
   };
 }
 
@@ -123,9 +139,12 @@ export function explainRoll(result: RollResult): ExplainedRoll {
         notes: [
           ...(attack.criticalOnHit && !attack.critical ? [t.rolls.criticalOnHit] : []),
           ...(distance === undefined ? [] : [t.rolls.distance(distance)]),
+          ...(attack.cover ? [t.covers.note(t.covers.names[attack.cover], COVER_BONUS[attack.cover])] : []),
           ...base.notes,
         ],
-        ...(attack.warnings.length ? { warning: t.rolls.outOfRange } : {}),
+        ...(attack.warnings.length
+          ? { warning: attack.warnings.map((one) => t.rolls.warnings[one]).join(" · ") }
+          : {}),
         ...(attack.critical ? { mark: "critical" as const } : {}),
         ...(attack.automaticMiss ? { mark: "miss" as const } : {}),
       };
@@ -165,10 +184,10 @@ export function explainRoll(result: RollResult): ExplainedRoll {
       return {
         title: result.name || t.rolls.free,
         total: result.roll.total,
-        lines: result.roll.terms.map(({ term, rolls, value }) => ({
-          label: term.kind === "dice" ? `${term.count}d${term.sides}` : t.sources.base,
-          value: signed(value),
-          ...(rolls.length > 1 ? { detail: rolls.join(" · ") } : {}),
+        lines: result.roll.terms.map((rolled) => ({
+          label: rolled.term.kind === "dice" ? diceText(rolled.term) : t.sources.base,
+          value: signed(rolled.value),
+          ...(rolled.rolls.length > 1 ? { detail: facesText(rolled.dice ?? plainDice(rolled)) } : {}),
         })),
         notes: [],
         ...(result.kind === "table" ? { text: result.text || t.story.noResult } : {}),
