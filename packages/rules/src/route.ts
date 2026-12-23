@@ -1,5 +1,6 @@
+import { centerOf } from "./grid";
 import type { Sides } from "./table";
-import { blocks, type Corner, type Grounds, type Wall } from "./vision";
+import { blocks, type Corner, type Grounds, stopsSteps, type Wall } from "./vision";
 
 /** What a step costs. Going straight wins over a zigzag, although both count the same in feet. */
 const [STRAIGHT, DIAGONAL] = [10, 14];
@@ -13,7 +14,7 @@ const AROUND = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => ({ x, y }))).filt
  * Nothing when there is no way, or only a very long one.
  */
 export function routeBetween(
-  { columns, rows, walls }: Grounds,
+  { columns, rows, walls, grid }: Grounds,
   sides: Sides,
   from: Corner,
   to: Corner,
@@ -25,7 +26,7 @@ export function routeBetween(
   }));
   const isClear = (x: number, y: number, right: number, down: number) =>
     !near.get(squareKey(x, y))?.some((wall) =>
-      blocks(wall, { x: x + 0.5, y: y + 0.5 }, { x: x + right + 0.5, y: y + down + 0.5 }),
+      blocks(wall, centerOf(grid, x, y), centerOf(grid, x + right, y + down)),
     );
   /** Whether no wall goes through the space of a big creature. */
   const isWhole = (at: Corner) =>
@@ -102,7 +103,7 @@ function wallsBySquare(walls: readonly Wall[]): Map<number, Wall[]> {
   if (before) return before;
   const near = new Map<number, Wall[]>();
   for (const wall of walls) {
-    if (wall.door === "open") continue;
+    if (!stopsSteps(wall)) continue;
     const { from, to } = wall;
     const [across, down] = [to.x - from.x, to.y - from.y];
     const length = Math.hypot(across, down);

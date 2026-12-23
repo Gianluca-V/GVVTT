@@ -13,18 +13,19 @@ import {
   sidesOf,
   type TokenFact,
   withoutHiddenSources,
+  squareAt,
 } from "@gvvtt/rules";
 import { type ChatRecord, publicMessage } from "./chat";
 import type { Cue, StagedCue } from "./cues";
 import { publicDeck } from "./decks";
-import { type ActorRef, type EntityOf, KINDS, type Token } from "./entities";
+import { type ActorRef, type EntityOf, KINDS, type Scene, type Token } from "./entities";
 import { publicRequest } from "./requests";
 import { noisesFor } from "./sound";
 import type { StoredRoll } from "./store";
 import { priceOf } from "./stash";
 import { accessTo } from "./story";
 import type { Actor, RollRecord, RollResult, Table } from "./table";
-import { seesAlone } from "./vision";
+import { onSquares, seesAlone, wallsOf } from "./vision";
 
 export type View = Map<string, unknown>;
 
@@ -187,7 +188,8 @@ function playerView(table: Table, playerId: string): View {
   for (const scene of store.list("scene")) {
     if (!scene.visible) continue;
     const { id, name, description, columns, rows, map2d, map3d } = scene;
-    const { fog, fogStyle, autoVision, revealed } = scene;
+    const { fog, fogStyle, autoVision, revealed, grid, floor, transition } = scene;
+    const doors = doorsOf(table, playerId, scene);
     view.set(`scene:${id}`, {
       id,
       name,
@@ -200,6 +202,10 @@ function playerView(table: Table, playerId: string): View {
       fogStyle,
       autoVision,
       revealed,
+      ...(grid ? { grid } : {}),
+      ...(floor ? { floor } : {}),
+      ...(transition ? { transition } : {}),
+      ...(doors.length > 0 ? { doors } : {}),
     });
     if (seesAlone(scene)) view.set(`vision:${id}`, table.watch.vision(scene, playerId));
   }
@@ -232,6 +238,22 @@ function playerView(table: Table, playerId: string): View {
     view.set(`template:${template.id}`, { ...template, ...(by === playerId ? { own: true } : {}) });
   }
 
+  const isOpen = (sceneId: string) => store.get("scene", sceneId)?.visible === true;
+  for (const { name: _, hidden, ...layer } of store.list("layer")) {
+    if (!hidden && isOpen(layer.sceneId)) view.set(`layer:${layer.id}`, layer);
+  }
+  for (const { hidden, playerId: by, ...drawing } of store.list("drawing")) {
+    if (hidden || !isOpen(drawing.sceneId)) continue;
+    view.set(`drawing:${drawing.id}`, { ...drawing, ...(by === playerId ? { own: true } : {}) });
+  }
+  for (const { hidden, ...pin } of store.list("pin")) {
+    if (!hidden && isPinSeen(table, playerId, pin)) view.set(`pin:${pin.id}`, pin);
+  }
+  for (const { id, sceneId, areas, color, difficult, shown } of store.list("region")) {
+    if (!shown || !isOpen(sceneId)) continue;
+    view.set(`region:${id}`, { id, sceneId, areas, color, ...(difficult ? { difficult } : {}) });
+  }
+
   for (const request of table.requests()) {
     const shown = publicRequest(request, playerId, visibleTokens);
     if (shown) view.set(`request:${request.id}`, shown);
@@ -251,6 +273,45 @@ function playerView(table: Table, playerId: string): View {
   return view;
 }
 
+/** The doors that a player knows. Whether one is locked is only known by trying it. */
+export function doorsOf(table: Table, playerId: string, scene: Scene): Scene["walls"] {
+  return wallsOf(scene).flatMap(({ secret, locked: _, ...wall }) => {
+    if (!wall.door || secret) return [];
+    const { from, to } = wall;
+    const [x, y] = [(from.x + to.x) / 2, (from.y + to.y) / 2];
+    // A little to each side of its middle.
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    const [across, down] = [((to.y - from.y) / length) * 0.3, ((from.x - to.x) / length) * 0.3];
+    const isKnown = [1, -1].some((side) => {
+      const square = squareAt(scene.grid, { x: x + across * side, y: y + down * side });
+      return table.watch.isKnown(scene, playerId, square);
+    });
+    return isKnown ? [wall] : [];
+  });
+}
+
+function isPinSeen(
+  { store, watch }: Table,
+  playerId: string,
+  { sceneId, journalId, x, y }: Omit<EntityOf<"pin">, "hidden">,
+): boolean {
+  const scene = store.get("scene", sceneId);
+  if (!scene?.visible) return false;
+  if (journalId !== undefined) {
+    const entry = store.get("journal", journalId);
+    if (!entry || !accessTo(entry, playerId).reads) return false;
+  }
+  if (!scene.fog) return true;
+  const square = squareAt(scene.grid, { x, y });
+  return seesAlone(scene)
+    ? watch.isKnown(scene, playerId, square)
+    : scene.revealed[square.y]?.[square.x] === "1";
+}
+
+/** Players know who among them is invisible. */
+const isInvisible = (table: Table, token: Token): boolean =>
+  token.actor?.kind === "npc" && (table.trySheet(token)?.conditions.includes("invisible") ?? false);
+
 /**
  * Own tokens on a visible scene always show. Others need to be unhidden, and out of the fog or in
  * sight of an own token when the scene has automatic vision.
@@ -260,6 +321,9 @@ export function isTokenVisible(table: Table, playerId: string, token: Token): bo
   if (!scene?.visible) return false;
   if (table.ownsToken(playerId, token.id)) return true;
   if (token.hidden) return false;
+  const here = table.walks.placed(token);
+  if (seesAlone(scene) && table.watch.feels(scene, playerId, here)) return true;
+  if (isInvisible(table, token) && !table.watch.spots(scene, playerId, here)) return false;
   // It rains over the whole scene, also where nobody looks at the middle of the rain.
   if (!scene.fog || isWeather(token.model)) return true;
   // The place itself does not go away when nobody looks at it.
@@ -286,7 +350,7 @@ function occupiesAny(
   token: Token,
   matches: (x: number, y: number) => boolean,
 ): boolean {
-  const { position } = token;
+  const { position } = onSquares(token);
   const { columns, rows } = sidesOf(token);
   for (let y = position.y; y < position.y + rows; y++) {
     for (let x = position.x; x < position.x + columns; x++) {

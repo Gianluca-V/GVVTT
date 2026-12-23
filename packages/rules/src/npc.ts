@@ -10,6 +10,7 @@ import {
   passiveScore,
   proficiencyBonusAt,
   resolveAbilities,
+  sensesOf,
   type Sheet,
   speedOf,
 } from "./derive";
@@ -251,7 +252,7 @@ export function deriveNpc(npc: Npc): NpcSheet {
     speedParts: speed.parts,
     passivePerception: passive.total,
     passiveParts: passive.parts,
-    darkvision: npc.darkvision,
+    ...sensesOf(npc, npc.darkvision),
     conditions: expandConditions(conditions),
     defenses: defensesOf(effects, npc),
     effects,

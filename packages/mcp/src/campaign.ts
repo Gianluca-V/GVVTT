@@ -45,6 +45,10 @@ that name, [[/r 1d20+3]] is a roll, and what goes between a line ":::secreto" an
 only for the GM until they reveal it. A "container" holds loot, or sells it with "use" "shop"; an
 "encounter" is a group of NPCs ready for the map. Players see containers, decks and random tables
 only when "open". The "time" of the campaign and of an entry is in minutes since the first day.
+Over the map of a scene, a "layer" is an image or a video, such as a roof with "above"; a "pin" opens
+a journal entry; a "drawing" is a line, a shape or a text. A "region" is only seen by the GM and makes
+things happen to whoever enters, leaves or begins their turn there: traps, stairs with "teleport" to
+another scene, difficult ground. Scenes with the same "building" in their "floor" are its floors.
 Text for players should be in the language of the campaign.`;
 
 const Kind = z

@@ -76,6 +76,21 @@ describe("web server", () => {
     expect((await fetch(url("/"))).headers.get("cache-control")).toBe("no-cache");
   });
 
+  it("keeps the videos of the GM", async () => {
+    const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom0123")]);
+    const webm = Buffer.from("1a45dfa30123", "hex");
+    for (const [video, extension, type] of [
+      [mp4, "mp4", "video/mp4"],
+      [webm, "webm", "video/webm"],
+    ] as const) {
+      expect((await upload(video, playerKey)).status).toBe(403);
+      const { assetId } = (await (await upload(video)).json()) as { assetId: string };
+      expect(assetId.endsWith(`.${extension}`)).toBe(true);
+      const answer = await fetch(url(`/assets/${assetId}`));
+      expect(answer.headers.get("content-type")).toBe(type);
+    }
+  });
+
   it("keeps the sounds of the GM and serves any part of them", async () => {
     const sound = Buffer.concat([Buffer.from("ID3"), Buffer.from("0123456789")]);
     expect((await upload(sound, playerKey)).status).toBe(403);

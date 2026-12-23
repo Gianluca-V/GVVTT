@@ -67,6 +67,15 @@ const SOUNDS = [
     matches: (b: Buffer) => b.toString("latin1", 4, 11) === "ftypM4A",
   },
 ];
+/** Only the GM uploads them. An m4a is recognized before, since it begins like an mp4. */
+const VIDEOS = [
+  {
+    extension: "mp4",
+    type: "video/mp4",
+    matches: (b: Buffer) => b.toString("latin1", 4, 8) === "ftyp",
+  },
+  { extension: "webm", type: "video/webm", matches: (b: Buffer) => hex(b, 0, 4) === "1a45dfa3" },
+];
 const hex = (buffer: Buffer, start: number, end: number) => buffer.toString("hex", start, end);
 const MODEL = { extension: "glb", type: "model/gltf-binary" };
 const PDF = {
@@ -74,7 +83,7 @@ const PDF = {
   type: "application/pdf",
   matches: (b: Buffer) => b.toString("latin1", 0, 5) === "%PDF-",
 };
-const ASSET_PATH = /^\/assets\/([0-9a-f]{64}\.(png|jpg|webp|pdf|glb|mp3|ogg|wav|m4a))$/;
+const ASSET_PATH = /^\/assets\/([0-9a-f]{64}\.(png|jpg|webp|pdf|glb|mp3|ogg|wav|m4a|mp4|webm))$/;
 
 const FOREVER = "private, max-age=31536000, immutable";
 
@@ -136,7 +145,9 @@ export function createWebHandler(
     }
     const asset = ASSET_PATH.exec(path);
     if (reading && asset?.[1] && assetsFolder) {
-      const type = [...IMAGES, ...SOUNDS, PDF, MODEL].find(({ extension }) => extension === asset[2])?.type;
+      const type = [...IMAGES, ...SOUNDS, ...VIDEOS, PDF, MODEL].find(
+        ({ extension }) => extension === asset[2],
+      )?.type;
       response.setHeader("content-security-policy", "default-src 'none'");
       // The name is the hash of the content, so it can never change.
       response.setHeader("cache-control", FOREVER);
@@ -185,11 +196,13 @@ async function upload(
   }
 
   const content = Buffer.concat(chunks);
-  const sound = SOUNDS.find(({ matches }) => matches(content));
-  if (sound && actor.role === "player") return finish(response, 403, "only the GM adds sounds");
+  const film = [...SOUNDS, ...VIDEOS].find(({ matches }) => matches(content));
+  if (film && actor.role === "player") {
+    return finish(response, 403, "only the GM adds sounds and videos");
+  }
   const format = isGlb(content)
     ? MODEL
-    : ([...IMAGES, PDF].find(({ matches }) => matches(content)) ?? sound);
+    : ([...IMAGES, PDF].find(({ matches }) => matches(content)) ?? film);
   if (!format) return finish(response, 415, "not a file that the table can use");
   if (format === MODEL) {
     const verdict = checkModel(content);

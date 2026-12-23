@@ -16,14 +16,14 @@ import {
   ActorRefSchema,
   DiceLookSchema,
   EDITABLE_KINDS,
-  MAX_SQUARES,
   PositionSchema,
   profileShape,
-  StretchSchema,
   TemplateSchema,
   WallSchema,
 } from "./entities";
 import { LOG_CATEGORIES } from "./log";
+import { DrawingSchema, MAX_SQUARES, StretchSchema } from "./places";
+import { TestSchema } from "./trials";
 
 const EditableKindSchema = z.enum(EDITABLE_KINDS);
 const DataSchema = z.record(z.string(), z.unknown());
@@ -44,14 +44,6 @@ const RollOptionsSchema = z.strictObject({
   bonus: FormulaSchema.optional(),
   ignoreConditions: z.array(ConditionSchema).optional(),
 });
-
-const TestSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("ability"), ability: AbilitySchema }),
-  z.strictObject({ kind: z.literal("save"), ability: AbilitySchema }),
-  z.strictObject({ kind: z.literal("skill"), skill: SkillSchema }),
-  z.strictObject({ kind: z.literal("initiative") }),
-  z.strictObject({ kind: z.literal("death-save") }),
-]);
 
 export const AttackSpecSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -368,6 +360,14 @@ export const CommandSchema = z.discriminatedUnion("type", [
     template: TemplateSchema.omit({ id: true, playerId: true }).extend({ id: IdSchema.optional() }),
   }),
   z.strictObject({ type: z.literal("template.remove"), templateId: IdSchema }),
+  z.strictObject({
+    type: z.literal("drawing.put"),
+    drawing: DrawingSchema.omit({ id: true, playerId: true }).extend({ id: IdSchema.optional() }),
+  }),
+  z.strictObject({
+    type: z.literal("drawing.remove"),
+    drawingIds: z.array(IdSchema).min(1).max(1000),
+  }),
   z.strictObject({
     type: z.literal("condition.set"),
     actor: ActorRefSchema,

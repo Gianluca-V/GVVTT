@@ -428,7 +428,6 @@ describe("walls", () => {
   it("belongs to the GM", () => {
     const { table, ana } = createDungeon();
     const commands: Command[] = [
-      door(true),
       { type: "wall.place", sceneId: "cave", walls: [line(1, 0, 1)] },
       { type: "wall.erase", sceneId: "cave", ...line(3, 0, 10) },
     ];

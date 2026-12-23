@@ -9,17 +9,28 @@ import {
   ImageFileSchema,
   ItemSchema,
   LightRadiusSchema,
+  GridSchema,
   lookShape,
   ModelFileSchema,
   NpcSchema,
+  PictureFileSchema,
   SizeSchema,
   SoundFileSchema,
   SpeciesSchema,
   SpellSchema,
   SubclassSchema,
   TOKEN_FACTS,
+  WALL_KINDS,
 } from "@gvvtt/rules";
 import { z } from "zod";
+import {
+  DrawingSchema,
+  LayerSchema,
+  MAX_SQUARES,
+  PinSchema,
+  RegionSchema,
+  StretchSchema,
+} from "./places";
 import {
   CalendarSchema,
   ContainerSchema,
@@ -33,12 +44,12 @@ const name = z.string().min(1).max(120);
 const ShowsSchema = z.array(z.enum(TOKEN_FACTS));
 const longText = z.string().max(100_000).default("");
 
-export const MAX_SQUARES = 200;
 const distance = z.number().min(-10_000).max(10_000);
 
 export const PositionSchema = z.strictObject({
-  x: z.int().min(0).max(MAX_SQUARES - 1),
-  y: z.int().min(0).max(MAX_SQUARES - 1),
+  /** Whole numbers, except in scenes without squares. */
+  x: z.number().min(0).max(MAX_SQUARES - 1),
+  y: z.number().min(0).max(MAX_SQUARES - 1),
   /** Height of the base in feet. */
   elevation: z.int().min(-1000).max(1000).default(0),
 });
@@ -49,16 +60,17 @@ export const ActorRefSchema = z.strictObject({
 });
 export type ActorRef = z.infer<typeof ActorRefSchema>;
 
-/** A corner of the grid: 0,0 is the top left corner of the first square. */
-const CornerSchema = z.strictObject({
-  x: z.int().min(0).max(MAX_SQUARES),
-  y: z.int().min(0).max(MAX_SQUARES),
-});
-
-export const StretchSchema = z.strictObject({ from: CornerSchema, to: CornerSchema });
-
 export const WallSchema = StretchSchema.extend({
   door: z.enum(["open", "closed"]).optional().describe("Only for doors; an open one blocks nothing"),
+  kind: z
+    .enum(WALL_KINDS)
+    .optional()
+    .describe(
+      "Without it, it stops sight, steps and sound. Sight goes through a window; steps and sound " +
+        "through a curtain; a barrier only stops steps",
+    ),
+  secret: z.literal(true).optional().describe("A door that players do not know about"),
+  locked: z.literal(true).optional().describe("Only the GM opens it"),
 }).refine(({ from, to }) => from.x !== to.x || from.y !== to.y, "A wall needs two different ends");
 
 export const MAX_WALLS = 2000;
@@ -120,8 +132,24 @@ export const SceneSchema = z
     visible: z.boolean().default(false),
     columns: z.int().min(1).max(MAX_SQUARES).default(30),
     rows: z.int().min(1).max(MAX_SQUARES).default(20),
-    /** Image that covers the whole grid. */
-    map2d: z.strictObject({ assetId: ImageFileSchema }).optional(),
+    grid: GridSchema.optional(),
+    floor: z
+      .strictObject({
+        building: z.string().trim().min(1).max(60),
+        level: z.int().min(-50).max(200),
+      })
+      .optional()
+      .describe("Scenes of the same building are its floors, from the lowest level to the highest"),
+    transition: z
+      .enum(["fade", "iris", "slide", "none"])
+      .optional()
+      .describe("How the scene appears when somebody goes to it; without it, it fades in"),
+    passWalls: z
+      .boolean()
+      .optional()
+      .describe("Players can walk through walls, which otherwise stop them"),
+    /** Image or video that covers the whole grid. */
+    map2d: z.strictObject({ assetId: PictureFileSchema }).optional(),
     /**
      * GLB model. The scale is the squares that one unit of the model measures, and the rotation is
      * in degrees. The offset is where the origin of the model stands, in squares: x is the column,
@@ -307,6 +335,10 @@ export const EDITABLE_SCHEMAS = {
   token: TokenSchema,
   combat: CombatSchema,
   template: TemplateSchema,
+  region: RegionSchema,
+  layer: LayerSchema,
+  drawing: DrawingSchema,
+  pin: PinSchema,
   playlist: PlaylistSchema,
   "random-table": RandomTableSchema,
   deck: DeckSchema,

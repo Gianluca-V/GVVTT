@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { distanceBetween, FEET_PER_SQUARE, type Placement, type Sides, sidesOf } from "./table";
+import { centerOf, feetPerSquare, type Grid } from "./grid";
+import { distanceBetween, type Placement, type Sides, sidesOf } from "./table";
 
 export const AREA_SHAPES = ["sphere", "cone", "cube", "line", "emanation"] as const;
 export const AreaShapeSchema = z.enum(AREA_SHAPES);
@@ -27,9 +28,14 @@ export const middleOf = (holder: Holder): { x: number; y: number } => {
 };
 
 /** Whether an area covers a point of the map. An emanation without a holder is a sphere. */
-export function coversPoint(area: Area, point: { x: number; y: number }): boolean {
-  const { shape, origin, size, width = FEET_PER_SQUARE, angle = 0 } = area;
-  const [x, y] = [(point.x - origin.x) * FEET_PER_SQUARE, (point.y - origin.y) * FEET_PER_SQUARE];
+export function coversPoint(
+  area: Area,
+  point: { x: number; y: number },
+  grid?: Grid,
+): boolean {
+  const { shape, origin, size, width = 5, angle = 0 } = area;
+  const feet = feetPerSquare(grid);
+  const [x, y] = [(point.x - origin.x) * feet, (point.y - origin.y) * feet];
   // A thousandth of a foot, for what lies right at the edge.
   const reach = size + 0.001;
   if (shape === "sphere" || shape === "emanation") return Math.hypot(x, y) <= reach;
@@ -43,26 +49,30 @@ export function coversPoint(area: Area, point: { x: number; y: number }): boolea
 }
 
 /** Whether an area reaches a creature: it is enough to cover the middle of one of its squares. */
-export function reaches(area: Area, creature: Holder, holder?: Holder): boolean {
-  if (area.shape === "emanation" && holder) return distanceBetween(holder, creature) <= area.size;
+export function reaches(area: Area, creature: Holder, holder?: Holder, grid?: Grid): boolean {
+  if (area.shape === "emanation" && holder) {
+    return distanceBetween(holder, creature, grid) <= area.size;
+  }
   const held = holder ? { ...area, origin: middleOf(holder) } : area;
   const { columns, rows } = sidesOf(creature);
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++) {
-      const middle = {
-        x: creature.position.x + column + 0.5,
-        y: creature.position.y + row + 0.5,
-      };
-      if (coversPoint(held, middle)) return true;
+      const middle = centerOf(grid, creature.position.x + column, creature.position.y + row);
+      if (coversPoint(held, middle, grid)) return true;
     }
   }
   return false;
 }
 
 /** The outline of an area in squares, for drawing it. */
-export function outlineOf(area: Area, holder?: { side: number }): { x: number; y: number }[] {
-  const { shape, origin, width = FEET_PER_SQUARE, angle = 0 } = area;
-  const size = area.size / FEET_PER_SQUARE;
+export function outlineOf(
+  area: Area,
+  holder?: { side: number },
+  grid?: Grid,
+): { x: number; y: number }[] {
+  const { shape, origin, width = 5, angle = 0 } = area;
+  const feet = feetPerSquare(grid);
+  const size = area.size / feet;
   if (shape === "sphere" || (shape === "emanation" && !holder)) {
     return Array.from({ length: 48 }, (_, index) => {
       const turn = (index / 48) * Math.PI * 2;
@@ -84,7 +94,7 @@ export function outlineOf(area: Area, holder?: { side: number }): { x: number; y
     y: origin.y + along * Math.sin(turn) + across * Math.cos(turn),
   });
   if (shape === "cone") return [at(0, 0), at(size, -size / 2), at(size, size / 2)];
-  const half = (shape === "cube" ? area.size : width) / FEET_PER_SQUARE / 2;
+  const half = (shape === "cube" ? area.size : width) / feet / 2;
   return [at(0, -half), at(size, -half), at(size, half), at(0, half)];
 }
 

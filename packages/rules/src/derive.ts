@@ -11,6 +11,7 @@ import type {
   Weapon,
 } from "./content";
 import { hiddenMark } from "./details";
+import { bestSenses, type Senses, sensesIn } from "./senses";
 import { brighterOf } from "./vision";
 import { sumOf } from "./dice";
 import {
@@ -95,6 +96,8 @@ export interface Sheet {
   passivePerception: number;
   passiveParts: FlatPart[];
   darkvision: number;
+  /** The other ones, in feet. */
+  senses: Omit<Senses, "darkvision">;
   /** The brightest light among what it has equipped. */
   light?: LightRadius;
   conditions: Condition[];
@@ -117,6 +120,18 @@ export interface CharacterSheet extends Sheet {
   attunedItems: number;
   /** References to content that no longer exists, as `kind:id`. */
   missingContent: string[];
+}
+
+/** Those of its body, and those that something gives it for a while. */
+export function sensesOf(
+  { senses, activeEffects }: { senses?: string | undefined; activeEffects: Character["activeEffects"] },
+  darkvision = 0,
+): Pick<Sheet, "darkvision" | "senses"> {
+  const { darkvision: best = 0, ...others } = bestSenses(
+    { darkvision },
+    ...[senses, ...activeEffects.map((effect) => effect.senses)].map((text = "") => sensesIn(text)),
+  );
+  return { darkvision: best, senses: others };
 }
 
 export function abilityModifier(score: number): number {
@@ -321,7 +336,7 @@ export function deriveCharacter(
     temporaryHp: character.temporaryHp,
     speed: speed.total,
     speedParts: speed.parts,
-    darkvision: species?.darkvision ?? 0,
+    ...sensesOf(character, species?.darkvision),
     ...(light ? { light } : {}),
     conditions: expandConditions(conditions),
     defenses: defensesOf(effects),

@@ -1,8 +1,9 @@
-import { distanceBetween } from "@gvvtt/rules";
+import { centerOf, distanceBetween, muffled, squaresOf } from "@gvvtt/rules";
 import { createHash, randomBytes } from "node:crypto";
-import type { EntityOf } from "./entities";
+import type { EntityOf, Scene, Token } from "./entities";
 import type { Store } from "./store";
 import type { Table } from "./table";
+import { wallsOf } from "./vision";
 
 type Playlist = EntityOf<"playlist">;
 
@@ -79,6 +80,18 @@ const SECRET = randomBytes(16);
 const aliasOf = (tokenId: string) =>
   createHash("sha256").update(SECRET).update(tokenId).digest("hex").slice(0, 16);
 
+const middleOf = ({ grid }: Scene, { position: { x, y }, size }: Token) => {
+  const half = (squaresOf(size) - 1) / 2;
+  return centerOf(grid, x + half, y + half);
+};
+
+/** How loud something is at an ear, from 0 to 1. */
+function loudness(scene: Scene, ear: Token, source: Token, radius: number): number {
+  const near = 1 - distanceBetween(ear, source, scene.grid) / radius;
+  if (near <= 0) return 0;
+  return near * muffled(wallsOf(scene), middleOf(scene, ear), middleOf(scene, source));
+}
+
 /** What the characters of a player hear around them, louder the nearer they are. */
 export function noisesFor(table: Table, playerId: string): SeenNoise[] {
   const tokens = table.store.list("token");
@@ -89,11 +102,12 @@ export function noisesFor(table: Table, playerId: string): SeenNoise[] {
     .map((token) => table.walks.placed(token));
   return sources.flatMap((source) => {
     const { id, sceneId, sound } = source;
-    if (!sound || !table.store.get("scene", sceneId)?.visible) return [];
+    const scene = table.store.get("scene", sceneId);
+    if (!sound || !scene?.visible) return [];
     const place = table.walks.placed(source);
     const near = ears.filter((ear) => ear.sceneId === sceneId);
-    const distance = Math.min(...near.map((ear) => distanceBetween(ear, place)));
-    const volume = Math.round(sound.volume * (1 - distance / sound.radius) * 100) / 100;
+    const heard = near.map((ear) => loudness(scene, ear, place, sound.radius));
+    const volume = Math.round(sound.volume * Math.max(0, ...heard) * 100) / 100;
     if (!(volume > 0)) return [];
     return [{ id: aliasOf(id), sceneId, assetId: sound.assetId, volume }];
   });

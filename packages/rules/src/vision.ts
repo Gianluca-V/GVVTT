@@ -1,4 +1,6 @@
 import type { LightRadius } from "./content";
+import { centerOf, feetPerSquare, type Grid, shiftOf } from "./grid";
+import type { Senses } from "./senses";
 import { distanceBetween, type Placement, squaresOf } from "./table";
 import type { Size } from "./types";
 
@@ -8,12 +10,28 @@ export interface Corner {
   y: number;
 }
 
-/** Blocks sight and light, whatever the height. An open door blocks nothing. */
+export const WALL_KINDS = ["window", "curtain", "barrier"] as const;
+
+/** Blocks sight, steps and sound, whatever the height. An open door blocks nothing. */
 export interface Wall {
   from: Corner;
   to: Corner;
   door?: "open" | "closed" | undefined;
+  /**
+   * What it lets through: sight goes through a window, steps and sound through a curtain, and a
+   * barrier only stops steps.
+   */
+  kind?: (typeof WALL_KINDS)[number] | undefined;
+  /** A door that players do not know about. */
+  secret?: true | undefined;
+  locked?: true | undefined;
 }
+
+export const stopsSight = ({ door, kind }: Wall): boolean =>
+  door !== "open" && kind !== "window" && kind !== "barrier";
+export const stopsSteps = ({ door, kind }: Wall): boolean => door !== "open" && kind !== "curtain";
+export const stopsSound = ({ door, kind }: Wall): boolean =>
+  door !== "open" && kind !== "curtain" && kind !== "barrier";
 
 export type LightLevel = "bright" | "dim" | "dark";
 
@@ -22,7 +40,11 @@ interface Standing {
   size: Size;
 }
 
-export type Lamp = Standing & Pick<LightRadius, "bright" | "dim">;
+export type Lamp = Standing &
+  Pick<LightRadius, "bright" | "dim" | "angle" | "darkness"> & {
+    /** Degrees clockwise that it is turned. At 0 it looks south, like the tokens. */
+    facing?: number | undefined;
+  };
 
 /** The light that reaches farther, when something has more than one. */
 export function brighterOf(
@@ -35,7 +57,7 @@ export function brighterOf(
   }, undefined);
 }
 
-export interface Viewer extends Standing {
+export interface Viewer extends Standing, Omit<Senses, "darkvision"> {
   /** Feet. */
   darkvision: number;
   blind: boolean;
@@ -45,6 +67,7 @@ export interface Grounds {
   columns: number;
   rows: number;
   walls: readonly Wall[];
+  grid?: Grid | undefined;
 }
 
 export interface Scenery extends Grounds {
@@ -81,8 +104,8 @@ const SPOTS = [
 ] as const;
 
 /** Remembers what each square sees, so moving one creature does not compute everything again. */
-export function createLineOfSight({ columns, rows, walls }: Grounds): LineOfSight {
-  const solid = walls.filter(({ door }) => door !== "open");
+export function createLineOfSight({ columns, rows, walls, grid }: Grounds): LineOfSight {
+  const solid = walls.filter(stopsSight);
   const known = new Map<string, Uint16Array>();
   const everywhere = Math.max(columns, rows);
 
@@ -97,14 +120,14 @@ export function createLineOfSight({ columns, rows, walls }: Grounds): LineOfSigh
       right: Math.min(columns, x + squares + 1),
       bottom: Math.min(rows, y + squares + 1),
     };
-    const seen = lookAround({ x: x + 0.5, y: y + 0.5 }, solid, area, columns, rows);
+    const seen = lookAround(centerOf(grid, x, y), solid, area, { columns, rows, grid });
     known.set(key, seen);
     return seen;
   };
 
   return (standing, reach = Number.POSITIVE_INFINITY) => {
     // From the far side of a large space, what is within reach is farther away.
-    const squares = Math.min(everywhere, Math.ceil(reach / 5) + squaresOf(standing.size));
+    const squares = Math.min(everywhere, Math.ceil(reach / feetPerSquare(grid)) + squaresOf(standing.size));
     const eyes = squaresUnder(standing, columns, rows).map(({ x, y }) => from(x, y, squares));
     const [first, ...others] = eyes;
     if (!first || others.length === 0) return first ?? new Uint16Array(columns * rows);
@@ -125,8 +148,7 @@ function lookAround(
   eye: Corner,
   walls: readonly Wall[],
   { left, top, right, bottom }: Area,
-  columns: number,
-  rows: number,
+  { columns, rows, grid }: Omit<Grounds, "walls">,
 ): Uint16Array {
   const around = walls.filter(
     (wall) =>
@@ -142,8 +164,10 @@ function lookAround(
     !sectors[sectorOf(eye, spot)]?.some((wall) => blocks(wall, eye, spot));
   const seen = new Uint16Array(columns * rows);
   for (let y = top; y < bottom; y++) {
+    const shift = shiftOf(grid, y);
     for (let x = left; x < right; x++) {
-      const clear = SPOTS.filter(([dx, dy]) => isClear({ x: x + dx, y: y + dy }));
+      const start = x + shift;
+      const clear = SPOTS.filter(([dx, dy]) => isClear({ x: start + dx, y: y + dy }));
       if (clear.length === 0) continue;
       const square = y * columns + x;
       if (clear.length === SPOTS.length) {
@@ -155,7 +179,7 @@ function lookAround(
       for (let row = 0.5; row < PARTS; row++) {
         for (let column = 0.5; column < PARTS; column++) {
           const [dx, dy] = [column / PARTS, row / PARTS];
-          if (isClear({ x: x + dx, y: y + dy })) parts |= partAt(dx, dy);
+          if (isClear({ x: start + dx, y: y + dy })) parts |= partAt(dx, dy);
         }
       }
       seen[square] = parts;
@@ -215,6 +239,13 @@ export function blocks({ from, to }: Wall, eye: Corner, spot: Corner): boolean {
   return true;
 }
 
+/** How much of a sound is left after each wall in the way. */
+const MUFFLED = 0.3;
+
+/** How much of a sound goes in a straight line from one place to another, from 0 to 1. */
+export const muffled = (walls: readonly Wall[], from: Corner, to: Corner): number =>
+  MUFFLED ** walls.filter((wall) => stopsSound(wall) && blocks(wall, from, to)).length;
+
 const LEVELS: Record<LightLevel, number> = { dark: 0, dim: 1, bright: 2 };
 
 export interface Sight {
@@ -252,13 +283,23 @@ export function createWatch(
 ): (viewers: readonly Viewer[]) => Watched {
   const { columns, rows, light, lamps } = scenery;
   const lit = new Uint8Array(columns * rows).fill(LEVELS[light]);
+  /** Where magical darkness puts out every light. */
+  const black = new Uint8Array(columns * rows);
   for (const lamp of lamps) {
     const reached = lineOfSight(lamp, lamp.bright + lamp.dim);
-    forEachWithin(lamp, lamp.bright + lamp.dim, columns, rows, (square, distance) => {
+    const isAhead = lamp.angle === undefined || lamp.angle >= 360 ? () => true : beamOf(lamp, scenery);
+    forEachWithin(lamp, lamp.bright + lamp.dim, scenery, (square, distance) => {
+      if (!isAhead(square)) return;
+      if (lamp.darkness) {
+        if (reached[square]) black[square] = 1;
+        return;
+      }
       const level = distance <= lamp.bright ? LEVELS.bright : LEVELS.dim;
       if (reached[square] && level > (lit[square] ?? 0)) lit[square] = level;
     });
   }
+
+  for (const [square, isBlack] of black.entries()) if (isBlack) lit[square] = 0;
 
   const ambient = LEVELS[light];
   const raised = lit.map((level) => (level > ambient ? level : 0));
@@ -278,15 +319,23 @@ export function createWatch(
       for (const { x, y } of squaresUnder(viewer, columns, rows)) {
         see(y * columns + x, LEVELS.dim, WHOLE);
       }
-      if (viewer.blind) continue;
       const inSight = lineOfSight(viewer);
+      // Neither needs any light, and one of them does not even need eyes.
+      const clear = Math.max(viewer.blindsight ?? 0, viewer.blind ? 0 : (viewer.truesight ?? 0));
+      if (clear > 0) {
+        forEachWithin(viewer, clear, scenery, (square) => {
+          const which = inSight[square];
+          if (which) see(square, LEVELS.bright, which);
+        });
+      }
+      if (viewer.blind) continue;
       for (const [square, which] of inSight.entries()) {
         if (which) see(square, lit[square] ?? 0, which);
       }
       // Darkvision treats darkness as dim light, and dim light as bright.
       if (viewer.darkvision > 0) {
-        forEachWithin(viewer, viewer.darkvision, columns, rows, (square) => {
-          const which = inSight[square];
+        forEachWithin(viewer, viewer.darkvision, scenery, (square) => {
+          const which = black[square] && !viewer.devilsight ? 0 : inSight[square];
           if (which) see(square, Math.min(LEVELS.bright, (lit[square] ?? 0) + 1), which);
         });
       }
@@ -300,6 +349,24 @@ export function createWatch(
       edges,
       ...lamplight,
     };
+  };
+}
+
+/** Which squares are in front of a lamp that only shines to one side. */
+function beamOf(
+  { position, size, angle = 360, facing = 0 }: Lamp,
+  { columns, grid }: Omit<Grounds, "walls">,
+): (square: number) => boolean {
+  const half = squaresOf(size) / 2;
+  const middle = centerOf(grid, position.x + half - 0.5, position.y + half - 0.5);
+  const turn = (facing * Math.PI) / 180;
+  const [ahead, down] = [-Math.sin(turn), Math.cos(turn)];
+  const least = Math.cos((angle * Math.PI) / 360) - 0.001;
+  return (square) => {
+    const spot = centerOf(grid, square % columns, Math.floor(square / columns));
+    const [x, y] = [spot.x - middle.x, spot.y - middle.y];
+    const far = Math.hypot(x, y);
+    return far < half + 0.01 || (x * ahead + y * down) / far >= least;
   };
 }
 
@@ -317,12 +384,12 @@ function squaresUnder({ position, size }: Standing, columns: number, rows: numbe
 function forEachWithin(
   { position, size }: Standing,
   feet: number,
-  columns: number,
-  rows: number,
+  { columns, rows, grid }: Omit<Grounds, "walls">,
   visit: (square: number, distance: number) => void,
 ): void {
   const origin: Placement = { position: { ...position, elevation: 0 }, size };
-  const reach = Math.floor(feet / 5) + squaresOf(size);
+  // In a grid of hexagons, a row can be half a square farther.
+  const reach = Math.floor(feet / feetPerSquare(grid)) + squaresOf(size) + 1;
   const [top, bottom] = [Math.max(0, position.y - reach), Math.min(rows, position.y + reach + 1)];
   const [left, right] = [Math.max(0, position.x - reach), Math.min(columns, position.x + reach + 1)];
   for (let y = top; y < bottom; y++) {
@@ -330,7 +397,7 @@ function forEachWithin(
       const distance = distanceBetween(origin, {
         position: { x, y, elevation: 0 },
         size: "medium",
-      });
+      }, grid);
       if (distance <= feet) visit(y * columns + x, distance);
     }
   }

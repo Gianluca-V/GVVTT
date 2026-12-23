@@ -96,8 +96,8 @@ describe("walking", () => {
 
   it("does not look into what is between two places without a way", () => {
     // A closed room from 5 to 8 that nobody has been to.
-    const { table, ana, at, vision } = createWalk({ walls: [wall(5, 0, 10), wall(8, 0, 10)] });
-    table.execute(ana, move("t-aria", 12));
+    const { gm, ana, at, vision } = createWalk({ walls: [wall(5, 0, 10), wall(8, 0, 10)] });
+    gm(move("t-aria", 12));
     expect(at(ana)).toEqual([12, 0]);
     vi.advanceTimersByTime(PACE * 30);
     expect(vision(ana).explored[0]?.slice(5, 8)).toBe("000");

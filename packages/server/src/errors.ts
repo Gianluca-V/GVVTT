@@ -3,9 +3,14 @@ import { z } from "zod";
 
 export type TableErrorCode =
   | "already-exists"
+  /** A wall is in the way. */
+  | "blocked"
   | "conflict"
+  /** Nobody is close enough to touch it. */
+  | "far"
   | "forbidden"
   | "invalid"
+  | "locked"
   | "no-spell-slots"
   | "not-found"
   /** There is less of something than what somebody asks for, such as coins or cards. */

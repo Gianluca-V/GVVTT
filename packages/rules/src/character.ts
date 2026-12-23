@@ -30,12 +30,18 @@ export const CreatureRefSchema = z.strictObject({
   id: IdSchema,
 });
 
+export const SensesTextSchema = z
+  .string()
+  .max(300)
+  .describe('Senses that it has, such as "truesight 120 feet, see invisible"');
+
 /** Something that lasts for a while, such as Bless or being on fire. */
 export const ActiveEffectSchema = z.strictObject({
   id: IdSchema,
   name: z.string().min(1).max(120),
   effects: z.array(EffectSchema).max(20).default([]),
   conditions: z.array(ConditionSchema).optional().describe("Conditions that it gives meanwhile"),
+  senses: SensesTextSchema.optional(),
   rounds: z
     .int()
     .min(1)
@@ -131,6 +137,8 @@ export const CharacterSchema = z
     weaponMasteries: z.array(IdSchema).default([]),
     tools: z.array(z.string().max(120)).default([]),
     languages: z.array(z.string().max(120)).default([]),
+    /** Beyond the darkvision of its species. */
+    senses: SensesTextSchema.optional(),
 
     feats: z.array(IdSchema).default([]),
     features: z.array(FeatureSchema).default([]),

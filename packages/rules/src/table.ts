@@ -1,3 +1,4 @@
+import { feetPerSquare, type Grid, hexagonsBetween } from "./grid";
 import type { Size } from "./types";
 
 export const FEET_PER_SQUARE = 5;
@@ -55,20 +56,48 @@ export function squaresOf(size: Size): number {
 
 /**
  * Feet between the nearest squares of two creatures. Diagonals count the same as straight lines
- * on the three axes, as in the 2024 grid rules.
+ * on the three axes, as in the 2024 grid rules. Without squares, it is a straight line.
  */
-export function distanceBetween(a: Placement, b: Placement): number {
+export function distanceBetween(a: Placement, b: Placement, grid?: Grid): number {
   const [sizeA, sizeB] = [squaresOf(a.size), squaresOf(b.size)];
+  const feet = feetPerSquare(grid);
+  const up = gap(level(a.position, feet), sizeA, level(b.position, feet), sizeB);
+  if (grid?.shape === "hex") {
+    const others = hexagonsOf(b);
+    const nearest = Math.min(
+      ...hexagonsOf(a).flatMap((one) => others.map((other) => hexagonsBetween(one, other))),
+    );
+    return Math.max(nearest, up) * feet;
+  }
+  if (grid?.shape === "none") {
+    const middle = (at: number, size: number) => at + size / 2;
+    const apart = Math.hypot(
+      middle(a.position.x, sizeA) - middle(b.position.x, sizeB),
+      middle(a.position.y, sizeA) - middle(b.position.y, sizeB),
+      up,
+    );
+    // Two that touch are as far as two that stand side by side on squares.
+    const steps = apart - (sizeA + sizeB) / 2 + 1;
+    return apart < (sizeA + sizeB) / 4 ? 0 : Math.round(Math.max(0, steps) * feet);
+  }
   const steps = Math.max(
     gap(a.position.x, sizeA, b.position.x, sizeB),
     gap(a.position.y, sizeA, b.position.y, sizeB),
-    gap(level(a.position), sizeA, level(b.position), sizeB),
+    up,
   );
-  return steps * FEET_PER_SQUARE;
+  return steps * feet;
 }
 
-function level(position: Position): number {
-  return Math.floor(position.elevation / FEET_PER_SQUARE);
+const hexagonsOf = ({ position: { x, y }, size }: Placement) => {
+  const side = squaresOf(size);
+  return Array.from({ length: side * side }, (_, index) => ({
+    x: x + (index % side),
+    y: y + Math.floor(index / side),
+  }));
+};
+
+function level(position: Position, feet: number): number {
+  return Math.floor(position.elevation / feet);
 }
 
 function gap(startA: number, sizeA: number, startB: number, sizeB: number): number {
@@ -76,18 +105,18 @@ function gap(startA: number, sizeA: number, startB: number, sizeB: number): numb
 }
 
 /** Feet travelled when moving through each position in order. */
-export function pathLength(path: readonly Position[]): number {
+export function pathLength(path: readonly Position[], grid?: Grid): number {
+  const feet = feetPerSquare(grid);
   let steps = 0;
   for (const [index, to] of path.entries()) {
     const from = path[index - 1];
     if (!from) continue;
-    steps += Math.max(
-      Math.abs(to.x - from.x),
-      Math.abs(to.y - from.y),
-      Math.abs(level(to) - level(from)),
-    );
+    const up = Math.abs(level(to, feet) - level(from, feet));
+    if (grid?.shape === "none") steps += Math.hypot(to.x - from.x, to.y - from.y, up);
+    else if (grid?.shape === "hex") steps += Math.max(hexagonsBetween(from, to), up);
+    else steps += Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y), up);
   }
-  return steps * FEET_PER_SQUARE;
+  return Math.round(steps * feet);
 }
 
 export interface HitPoints {

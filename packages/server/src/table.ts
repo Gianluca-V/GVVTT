@@ -22,7 +22,7 @@ import {
   deriveNpc,
   distanceBetween,
   eraseWall,
-  FEET_PER_SQUARE,
+  feetPerSquare,
   hasSecrets,
   rollInText,
   ROUNDS_PER_MINUTE,
@@ -49,11 +49,13 @@ import {
   rollFormula,
   rollHealing,
   rollTest,
+  publicText,
   routeBetween,
   type Sheet,
   type Sides,
   type Source,
   SPELL_BUFFS,
+  shiftOf,
   sidesOf,
   shownFacts,
   strikeOf,
@@ -93,13 +95,14 @@ import { accessTo } from "./story";
 import { isSame, later, type Moment, passed, withoutThoseOf } from "./lasting";
 import { Player } from "./sound";
 import type { Author, Store, StoredEntry, StoredRoll, Transaction } from "./store";
-import { buildView, isTokenVisible } from "./view";
+import { buildView, doorsOf, isTokenVisible } from "./view";
 import { numbered } from "./copies";
 import type { RollRequest } from "./requests";
 import { CHAT_SIZE, type ChatRecord } from "./chat";
 import { GM_ID, idOfActor, type Signal } from "./signals";
+import { crossingOf, type Deed, type Region, wakingOf } from "./places";
 import { inOrder, withEntries, withPlace } from "./turns";
-import { seesAlone, Watch } from "./vision";
+import { onSquares, Watch, wallsOf } from "./vision";
 import { Walks } from "./walks";
 
 export type Actor = { role: "gm"; name: string } | { role: "player"; playerId: string };
@@ -146,6 +149,7 @@ const STOPPED_BY_PAUSE: ReadonlySet<ParsedCommand["type"]> = new Set([
   "token.move",
   "token.move-many",
   "token.light",
+  "door.set",
   "spell.cast",
   "ability.use",
   "roll.attack",
@@ -177,21 +181,22 @@ const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
 
 /**
  * Every square that somebody walks through between some places. Nothing when a wall cuts the way:
- * then nobody sees what there is between them. Walls only matter while the scene works out what
- * everybody sees.
+ * then nobody sees what there is between them.
  */
 function wayThrough(scene: Scene, sides: Sides, places: readonly Position[]): Position[] {
-  const walls = seesAlone(scene) ? (scene.walls ?? NO_WALLS) : NO_WALLS;
+  const walls = wallsOf(scene);
+  const feet = feetPerSquare(scene.grid);
   const way: Position[] = [];
   for (const [index, to] of places.entries()) {
     const from = places[index - 1];
     if (!from) continue;
-    const route = routeBetween({ ...scene, walls }, sides, from, to);
+    const [start, end] = [onSquares({ position: from }).position, onSquares({ position: to }).position];
+    const route = routeBetween({ ...scene, walls }, sides, start, end);
     if (!route) return [];
-    const climb = (to.elevation - from.elevation) / FEET_PER_SQUARE;
+    const climb = (to.elevation - from.elevation) / feet;
     for (const [step, { x, y }] of route.entries()) {
       const isLast = step === route.length - 1;
-      const height = Math.round((climb * (step + 1)) / route.length) * FEET_PER_SQUARE;
+      const height = Math.round((climb * (step + 1)) / route.length) * feet;
       way.push(isLast ? to : { x, y, elevation: from.elevation + height });
     }
     // Straight up, or nowhere.
@@ -199,7 +204,17 @@ function wayThrough(scene: Scene, sides: Sides, places: readonly Position[]): Po
   }
   return way;
 }
-const NO_WALLS: Scene["walls"] = [];
+
+/** Somebody on their way. */
+interface Going {
+  token: Token;
+  goal: Position;
+  /** Every square until there. Nothing when nobody sees how they get there. */
+  way: Position[];
+  /** Something on the way does not let them go on. */
+  isStopped: boolean;
+  triggered: Region[];
+}
 
 /** Every change to a campaign goes through `execute`, whoever asks for it. */
 export class Table {
@@ -670,6 +685,18 @@ export class Table {
         const before = id === undefined ? undefined : this.store.get("template", id);
         return !hidden && (id === undefined || before?.playerId === playerId);
       }
+      case "door.set":
+        return this.canSwing(playerId, command);
+      case "drawing.put": {
+        const { id, sceneId, hidden } = command.drawing;
+        if (!this.store.get("scene", sceneId)?.visible) throw notFound("scene", sceneId);
+        const before = id === undefined ? undefined : this.store.get("drawing", id);
+        return !hidden && (id === undefined || before?.playerId === playerId);
+      }
+      case "drawing.remove":
+        return command.drawingIds.every(
+          (id) => this.store.get("drawing", id)?.playerId === playerId,
+        );
       case "template.remove":
         return this.store.get("template", command.templateId)?.playerId === playerId;
       case "combat.next": {
@@ -680,6 +707,29 @@ export class Table {
       default:
         return false;
     }
+  }
+
+  /** Players open the doors that they know, when some character of theirs is next to one. */
+  private canSwing(playerId: string, { sceneId, from, to }: CommandOf<"door.set">): boolean {
+    const scene = this.store.get("scene", sceneId);
+    if (!scene?.visible) throw notFound("scene", sceneId);
+    const door = wallsOf(scene).find((wall) => joins(wall, from, to));
+    if (!doorsOf(this, playerId, scene).some((wall) => joins(wall, from, to))) {
+      throw notFound("door", `${from.x},${from.y}`);
+    }
+    const [x, y] = [(from.x + to.x) / 2, (from.y + to.y) / 2];
+    const isNear = this.store.list("token").some((token) => {
+      if (token.sceneId !== sceneId || !this.ownsToken(playerId, token.id)) return false;
+      const { position } = this.walks.placed(token);
+      const { columns, rows } = sidesOf(token);
+      const apart = (start: number, side: number, at: number) =>
+        Math.max(0, start - at, at - (start + side));
+      const shift = shiftOf(scene.grid, position.y);
+      return Math.hypot(apart(position.x + shift, columns, x), apart(position.y, rows, y)) <= 1.01;
+    });
+    if (!isNear) throw new TableError("far", "Nobody is close enough to that door");
+    if (door?.locked && door.door === "closed") throw new TableError("locked", "The door is locked");
+    return true;
   }
 
   /** Players change their own characters. On others they only cast what they know. */
@@ -879,6 +929,16 @@ export class Table {
       case "sound.stop":
         this.player.stop(command.playlistId);
         return {};
+      case "drawing.put":
+        return this.putDrawing(actor, command);
+      case "drawing.remove":
+        return this.change(actor, `erase ${command.drawingIds.length} drawings`, (tx) => {
+          for (const id of command.drawingIds) {
+            this.find("drawing", id);
+            if (tx.get("drawing", id)) tx.delete("drawing", id);
+          }
+          return {};
+        });
       case "template.put":
         return this.putTemplate(actor, command);
       case "template.remove":
@@ -1112,6 +1172,16 @@ export class Table {
           .list("token")
           .filter(({ sceneId, actor }) => sceneId === id && actor?.kind !== "character");
         for (const token of there) this.copyToken(tx, token, { sceneId: copy.id });
+        for (const other of ["layer", "drawing", "pin", "region"] as const) {
+          for (const thing of this.store.list(other)) {
+            if (thing.sceneId !== id) continue;
+            const name = "name" in thing ? thing.name : thing.shape;
+            tx.put(other, {
+              ...JSON.parse(JSON.stringify(thing).replaceAll(`"sceneId":"${id}"`, `"sceneId":"${copy.id}"`)),
+              id: this.freeId(tx, other, name),
+            });
+          }
+        }
       }
       return { kind, id: copy.id };
     });
@@ -1410,35 +1480,158 @@ export class Table {
   private moveToken(actor: Actor, { tokenId, path }: CommandOf<"token.move">) {
     const token = this.find("token", tokenId);
     const scene = this.find("scene", token.sceneId);
-    for (const position of path) this.assertInside(scene, position);
-    const from = this.walks.placed(token).position;
+    const going = this.wayOf(actor, scene, token, path);
     const result = this.change(actor, `move ${token.name}`, (tx) => {
-      tx.put("token", { ...token, position: path[path.length - 1] });
-      return { distance: pathLength([token.position, ...path]) };
+      this.arrive(tx, going);
+      const { goal, isStopped } = going;
+      const steps = isStopped ? [token.position, goal] : [token.position, ...path];
+      return { distance: pathLength(steps, scene.grid) };
     });
-    this.walk(scene, token, [from, ...path]);
+    this.walks.begin(this.find("token", token.id), going.way);
+    this.unleash(going);
     return result;
   }
 
-  private walk(scene: Scene, token: Token, places: readonly Position[]): void {
-    const way = walks(token) ? wayThrough(scene, sidesOf(token), places) : [];
-    this.walks.begin(this.find("token", token.id), way);
+  /** How somebody gets to some places, and what they set off on the way. */
+  private wayOf(actor: Actor, scene: Scene, token: Token, path: readonly Position[]): Going {
+    for (const position of path) this.assertInside(scene, position);
+    const from = this.walks.placed(token).position;
+    const all = walks(token) ? wayThrough(scene, sidesOf(token), [from, ...path]) : [];
+    if (actor.role === "player" && walks(token) && all.length === 0 && !scene.passWalls) {
+      throw new TableError("blocked", "There is a wall in the way");
+    }
+    const last = path.at(-1) ?? from;
+    const steps = all.length > 0 ? all : [last];
+    const { end, triggered } = crossingOf(this.store.list("region"), token, [from, ...steps]);
+    const isStopped = end !== undefined && end < steps.length;
+    const goal = (isStopped && steps[end - 1]) || last;
+    return { token, goal, way: isStopped ? all.slice(0, end) : all, isStopped, triggered };
+  }
+
+  private arrive(tx: Transaction, { token, goal, triggered }: Going): void {
+    tx.put("token", { ...token, position: goal });
+    for (const region of triggered) this.applyDeeds(tx, region, token.id);
+  }
+
+  /** What a region changes, which is undone together with the step that set it off. */
+  private applyDeeds(tx: Transaction, region: Region, tokenId: string): void {
+    for (const deed of region.does) {
+      const scene = tx.get("scene", region.sceneId);
+      if (!scene) return;
+      switch (deed.type) {
+        case "teleport": {
+          const token = tx.get("token", tokenId);
+          const there = tx.get("scene", deed.sceneId);
+          if (!token || !there) break;
+          const { columns, rows } = sidesOf(token);
+          const position = {
+            ...token.position,
+            x: Math.max(0, Math.min(deed.x, there.columns - columns)),
+            y: Math.max(0, Math.min(deed.y, there.rows - rows)),
+          };
+          tx.put("token", { ...token, sceneId: there.id, position });
+          break;
+        }
+        case "light":
+          tx.put("scene", { ...scene, light: deed.light });
+          break;
+        case "door":
+          if (scene.walls?.some((wall) => wall.door && joins(wall, deed.from, deed.to))) {
+            this.swing(tx, scene, deed);
+          }
+          break;
+        case "reveal": {
+          const token = tx.get("token", deed.tokenId);
+          if (token?.hidden) tx.put("token", { ...token, hidden: false });
+          break;
+        }
+        case "pause":
+          tx.put("campaign", { ...this.find("campaign", "main"), paused: true });
+      }
+    }
+    if (region.once) tx.put("region", { ...region, off: true });
+  }
+
+  private unleash({ token, triggered }: Pick<Going, "token" | "triggered">): void {
+    for (const region of triggered) for (const deed of region.does) this.doDeed(region, deed, token);
+  }
+
+  /** What a region does and is not saved as a change: it asks, it tells and it rolls. */
+  private doDeed({ sceneId, does }: Region, deed: Deed, token: Token): void {
+    const { actor } = token;
+    if (!actor) return;
+    switch (deed.type) {
+      case "message": {
+        const { name = "" } = this.store.get("campaign", "main") ?? {};
+        const owners = this.store.list("player").filter(({ id }) => this.ownsToken(id, token.id));
+        const to =
+          deed.to === "table" ? undefined : deed.to === "gm" ? [GM_ID] : owners.map(({ id }) => id);
+        const heard = to && (to.length > 0 ? to : [GM_ID]);
+        this.post({ by: GM_ID, name, kind: "say", text: deed.text, ...(heard ? { to: heard } : {}) });
+        return;
+      }
+      case "ask": {
+        const { test, dc, label } = deed;
+        if (!this.trySheet(token)) return;
+        // Whoever went somewhere else rolls there, where people see them.
+        const isAway = does.some(({ type }) => type === "teleport");
+        const where = (isAway && this.store.get("token", token.id)?.sceneId) || sceneId;
+        const entries = [{ tokenId: token.id }];
+        this.ask({ sceneId: where, test, label, entries, ...(dc === undefined ? {} : { dc }) });
+        return;
+      }
+      case "damage": {
+        const { formula, damageType: type, label } = deed;
+        const source: Source = { kind: "custom", name: label };
+        const damage = rollDamage([{ source, type, formula, parts: [] }], {}, this.rng);
+        this.log({
+          ...{ actor, actorName: token.name, tokenId: token.id },
+          ...this.targetOf(token.id),
+          secret: token.hidden,
+          result: { kind: "damage", name: label, damage },
+        });
+        return;
+      }
+      case "show": {
+        const entry = this.store.get("journal", deed.journalId);
+        if (!entry) return;
+        const text = publicText(entry.content).slice(0, 20_000);
+        this.emit({ kind: "show", title: entry.title, ...(text ? { text } : {}) });
+        return;
+      }
+      case "sound": {
+        const playlist = this.store.get("playlist", deed.playlistId);
+        const track = playlist?.tracks.find(({ id }) => id === deed.trackId);
+        if (playlist && track) {
+          this.emit({ kind: "sound", assetId: track.assetId, volume: playlist.volume });
+        }
+      }
+    }
+  }
+
+  /** Something that happens wherever a turn begins. */
+  private wakeRegions(actor: Actor, tokenId: string | undefined): void {
+    const token = tokenId === undefined ? undefined : this.store.get("token", tokenId);
+    const triggered = token ? wakingOf(this.store.list("region"), token) : [];
+    if (!token || triggered.length === 0) return;
+    this.change(actor, `region under ${token.name}`, (tx) => {
+      for (const region of triggered) this.applyDeeds(tx, region, token.id);
+      return {};
+    });
+    this.unleash({ token, triggered });
   }
 
   private moveTokens(actor: Actor, moves: CommandOf<"token.move-many">["moves"]) {
     const going = moves.map(({ tokenId, path }) => {
       const token = this.find("token", tokenId);
-      const scene = this.find("scene", token.sceneId);
-      for (const position of path) this.assertInside(scene, position);
-      return { token, scene, path, from: this.walks.placed(token).position };
+      return this.wayOf(actor, this.find("scene", token.sceneId), token, path);
     });
     const result = this.change(actor, `move ${moves.length} tokens`, (tx) => {
-      for (const { token, path } of going) {
-        tx.put("token", { ...token, position: path[path.length - 1] });
-      }
+      for (const one of going) this.arrive(tx, one);
       return { count: moves.length };
     });
-    for (const { scene, token, from, path } of going) this.walk(scene, token, [from, ...path]);
+    for (const { token, way } of going) this.walks.begin(this.find("token", token.id), way);
+    for (const one of going) this.unleash(one);
     return result;
   }
 
@@ -1459,7 +1652,7 @@ export class Table {
     const scene = this.find("scene", sceneId);
     const { columns, rows } = scene;
     for (const { x, y } of walls.flatMap(({ from, to }) => [from, to])) {
-      if (x > columns || y > rows) {
+      if (x > columns + 0.5 || y > rows) {
         throw new TableError("invalid", `Corner ${x},${y} is outside scene "${sceneId}"`);
       }
     }
@@ -1474,24 +1667,32 @@ export class Table {
   private setDoor(actor: Actor, { sceneId, from, to, open }: CommandOf<"door.set">) {
     const label = open ? "open door" : "close door";
     const scene = this.find("scene", sceneId);
+    if (!scene.walls?.some((wall) => wall.door && joins(wall, from, to))) {
+      throw new TableError("invalid", "There is no door there");
+    }
     return this.change(actor, label, (tx) => {
-      const walls = scene.walls ?? [];
-      const door = walls.find((wall) => joins(wall, from, to));
-      if (!door?.door) throw new TableError("invalid", "There is no door there");
-      tx.put("scene", {
-        ...scene,
-        walls: walls.map((wall) => (wall === door ? { ...wall, door: open ? "open" : "closed" } : wall)),
-      });
-      // What everybody sees there swings with it.
-      for (const token of this.store.list("token")) {
-        if (token.sceneId !== sceneId || !token.model || !DOOR_MODEL.test(token.model)) continue;
-        const back = backOf(token);
-        if (!joins(door, back.from, back.to)) continue;
-        const shut = token.model.replace(/-open$/, "");
-        tx.put("token", { ...token, model: open ? `${shut}-open` : shut });
-      }
+      this.swing(tx, scene, { from, to, open });
       return { sceneId };
     });
+  }
+
+  private swing(
+    tx: Transaction,
+    scene: Scene,
+    { from, to, open }: Pick<CommandOf<"door.set">, "from" | "to" | "open">,
+  ): void {
+    const walls = (scene.walls ?? []).map((wall) =>
+      wall.door && joins(wall, from, to) ? { ...wall, door: open ? "open" : "closed" } : wall,
+    );
+    tx.put("scene", { ...scene, walls });
+    // What everybody sees there swings with it.
+    for (const token of tx.list("token")) {
+      if (token.sceneId !== scene.id || !token.model || !DOOR_MODEL.test(token.model)) continue;
+      const back = backOf(token);
+      if (!joins(back, from, to)) continue;
+      const shut = token.model.replace(/-open$/, "");
+      tx.put("token", { ...token, model: open ? `${shut}-open` : shut });
+    }
   }
 
   private changeWalls(
@@ -1509,6 +1710,9 @@ export class Table {
   }
 
   private assertInside(scene: Scene, { x, y }: { x: number; y: number }): void {
+    if (scene.grid?.shape !== "none" && !(Number.isInteger(x) && Number.isInteger(y))) {
+      throw new TableError("invalid", `There is no square ${x},${y} in scene "${scene.id}"`);
+    }
     if (x >= scene.columns || y >= scene.rows) {
       throw new TableError("invalid", `Square ${x},${y} is outside scene "${scene.id}"`);
     }
@@ -1759,6 +1963,21 @@ export class Table {
     });
   }
 
+  private putDrawing(actor: Actor, { drawing }: CommandOf<"drawing.put">) {
+    const { id, sceneId, shape } = drawing;
+    this.find("scene", sceneId);
+    const before = id === undefined ? undefined : this.find("drawing", id);
+    return this.change(actor, before ? "change drawing" : "draw", (tx) => {
+      const owner = before ? before.playerId : actor.role === "player" ? actor.playerId : undefined;
+      const { id: put } = tx.put("drawing", {
+        ...drawing,
+        id: id ?? this.freeId(tx, "drawing", shape),
+        ...(owner === undefined ? {} : { playerId: owner }),
+      });
+      return { id: put };
+    });
+  }
+
   private setConditions(actor: Actor, command: CommandOf<"condition.set">) {
     const { kind, id } = command.actor;
     return this.change(actor, `change conditions of ${id}`, (tx) => {
@@ -1897,6 +2116,7 @@ export class Table {
     if (count > 0) {
       this.rollTurnDamage(combat.entries[combat.turn]?.tokenId, "end");
       this.rollTurnDamage(combat.entries[next.turn]?.tokenId, "start");
+      this.wakeRegions(actor, combat.entries[next.turn]?.tokenId);
     }
     return result;
   }
@@ -2031,7 +2251,8 @@ export class Table {
     if (!attack) throw new TableError("invalid", "That does not use an attack roll");
     const token = this.rollToken(command);
     const together = token && target && token.sceneId === target.sceneId;
-    const distance = together ? distanceBetween(token, target) : undefined;
+    const { grid } = (together && this.store.get("scene", token.sceneId)) || {};
+    const distance = together ? distanceBetween(token, target, grid) : undefined;
     const roll = rollAttack(
       attack,
       {
@@ -2056,9 +2277,12 @@ export class Table {
 
   /** Characters and NPCs count as enemies of each other. */
   private hasAdjacentEnemy(actor: Actor, token: Token): boolean {
+    const { grid } = this.store.get("scene", token.sceneId) ?? {};
+    const beside = Math.max(5, feetPerSquare(grid));
     return this.store.list("token").some((other) => {
       if (other.sceneId !== token.sceneId || !other.actor || !token.actor) return false;
-      if (other.actor.kind === token.actor.kind || distanceBetween(token, other) > 5) return false;
+      if (other.actor.kind === token.actor.kind) return false;
+      if (distanceBetween(token, other, grid) > beside) return false;
       // Players must not learn about hidden enemies from their own disadvantage.
       if (!this.canSee(actor, other)) return false;
       const sheet = this.tokenSheet(other);
@@ -2458,10 +2682,22 @@ export class Table {
     return { ...outcome, warnings };
   }
 
-  /** The areas that belong to a scene or a token leave with it. */
+  /** What belongs to a scene or a token leaves with it, and every token stands on a square. */
   private sweep(tx: Transaction): void {
     const kinds = new Set([...tx.pending.values()].map(({ kind }) => kind));
     if (!kinds.has("scene") && !kinds.has("token")) return;
+    if (kinds.has("scene")) {
+      for (const token of tx.list("token")) {
+        const settled = onSquares(token);
+        const isLoose = tx.get("scene", token.sceneId)?.grid?.shape === "none";
+        if (settled !== token && !isLoose) tx.put("token", settled);
+      }
+      for (const kind of ["layer", "drawing", "pin", "region"] as const) {
+        for (const { id, sceneId } of tx.list(kind)) {
+          if (!tx.get("scene", sceneId)) tx.delete(kind, id);
+        }
+      }
+    }
     for (const { id, sceneId, tokenId } of tx.list("template")) {
       const token = tokenId === undefined ? undefined : tx.get("token", tokenId);
       const isLost = tokenId !== undefined && token?.sceneId !== sceneId;

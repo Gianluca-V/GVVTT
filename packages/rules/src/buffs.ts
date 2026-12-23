@@ -3,7 +3,7 @@ import type { ActiveEffect } from "./character";
 import type { DamageType } from "./types";
 
 /** What a spell leaves on whoever it reaches, before somebody chooses on whom. */
-export type Buff = Pick<ActiveEffect, "effects" | "conditions" | "rounds" | "ends" | "turnDamage">;
+export type Buff = Pick<ActiveEffect, "effects" | "conditions" | "senses" | "rounds" | "ends" | "turnDamage">;
 
 const MINUTE = 10;
 const HOUR = 60 * MINUTE;
@@ -28,6 +28,7 @@ export const SPELL_BUFFS: Readonly<Record<string, Buff>> = {
     rounds: MINUTE,
   },
   "blindness-deafness": { effects: [], conditions: ["blinded"], rounds: MINUTE },
+  darkvision: { effects: [], senses: "darkvision 150 feet", rounds: 8 * HOUR },
   entangle: { effects: [], conditions: ["restrained"], rounds: MINUTE },
   fear: { effects: [], conditions: ["frightened"], rounds: MINUTE },
   "greater-invisibility": { effects: [], conditions: ["invisible"], rounds: MINUTE },
@@ -49,6 +50,7 @@ export const SPELL_BUFFS: Readonly<Record<string, Buff>> = {
     effects: [{ target: "skill", when: { skills: ["stealth"] }, bonus: "10" }],
     rounds: HOUR,
   },
+  "see-invisibility": { effects: [], senses: "see invisible", rounds: HOUR },
   shield: { effects: [{ target: "ac", bonus: "5" }], rounds: 1, ends: "start" },
   "shield-of-faith": { effects: [{ target: "ac", bonus: "2" }], rounds: 10 * MINUTE },
   slow: {
@@ -59,6 +61,7 @@ export const SPELL_BUFFS: Readonly<Record<string, Buff>> = {
     rounds: MINUTE,
   },
   stoneskin: { effects: resists("bludgeoning", "piercing", "slashing"), rounds: HOUR },
+  "true-seeing": { effects: [], senses: "truesight 120 feet", rounds: HOUR },
   web: { effects: [], conditions: ["restrained"], rounds: HOUR },
 };
 
