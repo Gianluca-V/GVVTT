@@ -2,7 +2,7 @@ import { type Item, nameColorOf, shownFacts, TOKEN_FACTS } from "@gvvtt/rules";
 import type { EntityOf } from "@gvvtt/server";
 import { useWorkshop } from "../catalog/Details";
 import { t } from "../i18n";
-import type { Campaign, SeenScene } from "../table/model";
+import { type Campaign, isFigure, type SeenScene } from "../table/model";
 import { useTable } from "../table/session";
 import {
   AreaField,
@@ -21,6 +21,7 @@ import { EMBLEMS } from "../ui/emblems";
 import { ItemName } from "../ui/ItemName";
 import { type EditorProps, EntityForm } from "./EntityForm";
 import { LightFields } from "./LightFields";
+import { LookField } from "./LookField";
 import { FogFields } from "./FogFields";
 import { ModelField } from "./ModelField";
 
@@ -193,9 +194,13 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
   const { draft, set, changes } = useDraft(saved);
   const { entries } = useTable();
   const campaign = entries.get("campaign:main") as Campaign | undefined;
-  const models = useWorkshop(true)?.PROP_CATEGORIES.flatMap(({ name: category, props }) =>
-    props.map(({ id, name }) => [id, `${category}: ${name}`] as const),
-  );
+  const models = useWorkshop(true)
+    ?.PROP_CATEGORIES.filter(({ group }) => group !== "people")
+    .flatMap(({ name: category, props }) =>
+      props.map(({ id, name }) => [id, `${category}: ${name}`] as const),
+    );
+  // A thing chooses among the props, and somebody among the people and the creatures.
+  const isSomebody = draft.actor !== undefined || isFigure(draft);
   return (
     <EntityForm kind="token" id={id} title={t.token.title} changes={changes}>
       <TextField
@@ -232,14 +237,18 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
         </label>
       </div>
       <LightFields light={draft.light} onChange={(light) => set({ light })} />
-      <SelectField
-        label={t.token.model}
-        value={draft.model}
-        onChange={(model) => set({ model })}
-        choices={models ?? []}
-        empty={t.token.noModel}
-      />
-      {draft.model ? (
+      {isSomebody ? (
+        <LookField value={draft} onChange={set} />
+      ) : (
+        <SelectField
+          label={t.token.model}
+          value={draft.model}
+          onChange={(model) => set({ model })}
+          choices={models ?? []}
+          empty={t.token.noModel}
+        />
+      )}
+      {draft.model || draft.figure ? (
         <>
           <NumberField
             label={t.token.rotation}

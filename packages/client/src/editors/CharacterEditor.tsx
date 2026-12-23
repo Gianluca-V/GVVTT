@@ -20,6 +20,7 @@ import {
 import { type Draft, useDraft } from "../ui/draft";
 import { newId } from "../ui/ids";
 import { type EditorProps, EntityForm } from "./EntityForm";
+import { LookField } from "./LookField";
 
 const DEFAULT_SCORES: Character["abilities"] = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
 const RECHARGES = choicesOf(t.character.recharges);
@@ -131,10 +132,11 @@ export function CharacterEditor({ id, saved }: EditorProps<Character>) {
           <TextField label={t.character.age} value={draft.age} onChange={(age) => set({ age })} />
         </div>
         <ImageField
-          label={t.character.portrait}
+          label={t.look.image}
           assetId={draft.portrait}
           onChange={(portrait) => set({ portrait })}
         />
+        <LookField value={draft} onChange={set} />
       </Group>
 
       <Group title={t.character.classes}>
