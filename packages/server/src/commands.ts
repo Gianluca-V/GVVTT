@@ -1,8 +1,10 @@
 import {
   AbilitySchema,
   ActiveEffectSchema,
+  CoverSchema,
   ConditionSchema,
   DAMAGE_PARTS,
+  FORM_KINDS,
   FormulaSchema,
   IdSchema,
   ImageFileSchema,
@@ -43,6 +45,8 @@ const RollOptionsSchema = z.strictObject({
   disadvantage: z.boolean().optional(),
   bonus: FormulaSchema.optional(),
   ignoreConditions: z.array(ConditionSchema).optional(),
+  /** Of the target of an attack instead of what the map says, or of whoever saves with Dexterity. */
+  cover: CoverSchema.optional(),
 });
 
 export const AttackSpecSchema = z.discriminatedUnion("kind", [
@@ -79,6 +83,12 @@ const attackShape = {
   attack: AttackSpecSchema,
   targetTokenId: IdSchema.optional(),
 };
+
+/** The GM sees the result, and whoever rolled it does not. */
+const blind = z.boolean().optional();
+
+/** One of the two: a creature of the program, or one of the table. */
+const creatureShape = { creatureId: IdSchema.optional(), npcId: IdSchema.optional() };
 
 /** Damage and healing have no d20, so only a bonus makes sense. */
 const BonusOnlySchema = z.strictObject({ bonus: FormulaSchema.optional() });
@@ -346,6 +356,7 @@ export const CommandSchema = z.discriminatedUnion("type", [
     dc: z.int().min(1).max(40).optional(),
     label: z.string().max(120).default(""),
     showsDc: z.boolean().default(false),
+    blind,
   }),
   z.strictObject({
     type: z.literal("request.roll"),
@@ -378,6 +389,33 @@ export const CommandSchema = z.discriminatedUnion("type", [
     removeStatuses: z.array(z.string()).default([]),
     exhaustion: z.int().min(0).max(6).optional(),
   }),
+  z.strictObject({
+    type: z.literal("form.take"),
+    characterId: IdSchema,
+    kind: z.enum(FORM_KINDS),
+    ...creatureShape,
+    /** Whose concentration keeps it. */
+    keptBy: ActorRefSchema.optional(),
+  }),
+  z.strictObject({ type: z.literal("form.leave"), characterId: IdSchema }),
+  z.strictObject({
+    type: z.literal("creature.summon"),
+    ...creatureShape,
+    /** Who calls them. If it is a character, its player controls them too. */
+    by: ActorRefSchema.optional(),
+    count: z.int().min(1).max(20).default(1),
+    name: z.string().trim().min(1).max(120).optional(),
+    sceneId: IdSchema,
+    at: PointSchema,
+    /** They leave when whoever called them loses their concentration. */
+    concentration: z.boolean().optional(),
+  }),
+  z.strictObject({
+    type: z.literal("creature.dismiss"),
+    npcIds: z.array(IdSchema).min(1).max(50),
+  }),
+  /** Gathers half of what was shot. */
+  z.strictObject({ type: z.literal("ammunition.recover"), characterId: IdSchema }),
   z.strictObject({
     type: z.literal("legendary.spend"),
     npcId: IdSchema,
@@ -427,7 +465,7 @@ export const CommandSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("combat.end"), sceneId: IdSchema }),
 
-  z.strictObject({ type: z.literal("roll.test"), ...rollShape, test: TestSchema }),
+  z.strictObject({ type: z.literal("roll.test"), ...rollShape, blind, test: TestSchema }),
   z.strictObject({ type: z.literal("roll.attack"), ...attackShape }),
   z.strictObject({
     type: z.literal("roll.damage"),
@@ -449,6 +487,7 @@ export const CommandSchema = z.discriminatedUnion("type", [
     formula: FormulaSchema,
     label: z.string().max(120).default(""),
     secret: z.boolean().optional(),
+    blind,
   }),
   z.strictObject({
     type: z.literal("ability.use"),
@@ -462,7 +501,9 @@ export const CommandSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     type: z.literal("spell.cast"),
-    characterId: IdSchema,
+    /** Who casts it: a character, or a creature. */
+    characterId: IdSchema.optional(),
+    npcId: IdSchema.optional(),
     spellId: IdSchema,
     slotLevel: z.int().min(1).max(9).optional(),
     /** Uses a pact magic slot. */

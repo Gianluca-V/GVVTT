@@ -1,11 +1,14 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
+  type ActingSheet,
   type ActiveEffect,
+  ammunitionFor,
   type Attack,
   applyDamage,
   backOf,
   brighterOf,
+  type Caster,
   type AttackRoll,
   BURNING,
   type Condition,
@@ -13,6 +16,8 @@ import {
   concentrationDc,
   conditionsOf,
   type Content,
+  type Cover,
+  coverBetween,
   createContent,
   createSrdPack,
   type DamageComponent,
@@ -23,6 +28,7 @@ import {
   distanceBetween,
   eraseWall,
   feetPerSquare,
+  gather,
   hasSecrets,
   rollInText,
   ROUNDS_PER_MINUTE,
@@ -36,11 +42,13 @@ import {
   npcAttack,
   type NpcSheet,
   pathLength,
+  piecesOf,
   type Position,
   placeWall,
   previousTurn,
   powerOf,
   prepareSpell,
+  publicItem,
   type PreparedSpell,
   type Rng,
   type RollPart,
@@ -56,6 +64,8 @@ import {
   type Source,
   SPELL_BUFFS,
   shiftOf,
+  shoot,
+  SIDE_COLORS,
   sidesOf,
   shownFacts,
   strikeOf,
@@ -67,6 +77,7 @@ import {
   type TestRoll,
   unarmedAttack,
   walks,
+  wayCost,
   weaponAttack,
 } from "@gvvtt/rules";
 import {
@@ -77,6 +88,7 @@ import {
   isMacroStep,
   type ParsedCommand,
 } from "./commands";
+import { creatureOfManual, dressed, formOf, placesAround, wornBy } from "./bodies";
 import type { Happening, StagedCue } from "./cues";
 import {
   type ActorRef,
@@ -100,7 +112,7 @@ import { numbered } from "./copies";
 import type { RollRequest } from "./requests";
 import { CHAT_SIZE, type ChatRecord } from "./chat";
 import { GM_ID, idOfActor, type Signal } from "./signals";
-import { crossingOf, type Deed, type Region, wakingOf } from "./places";
+import { crossingOf, type Deed, type Region, roughFor, wakingOf } from "./places";
 import { inOrder, withEntries, withPlace } from "./turns";
 import { onSquares, Watch, wallsOf } from "./vision";
 import { Walks } from "./walks";
@@ -125,6 +137,8 @@ export interface RollRecord {
   /** Players who had the target in sight at that moment. Older rolls do not tell. */
   targetSeenBy?: string[];
   secret: boolean;
+  /** Whoever rolled it does not know the result. */
+  blind?: true;
   /** The request whose results tell who takes this damage. */
   requestId?: string;
   result: RollResult;
@@ -142,6 +156,8 @@ const UNHARMED = {
   statuses: [],
   legendarySpent: 0,
   resistancesSpent: 0,
+  spellUses: undefined,
+  spellSlotsSpent: undefined,
   concentration: undefined,
 };
 /** What players cannot do while the game is paused. Their sheets stay open to them. */
@@ -152,6 +168,7 @@ const STOPPED_BY_PAUSE: ReadonlySet<ParsedCommand["type"]> = new Set([
   "door.set",
   "spell.cast",
   "ability.use",
+  "form.take",
   "roll.attack",
   "combat.next",
 ]);
@@ -214,6 +231,8 @@ interface Going {
   /** Something on the way does not let them go on. */
   isStopped: boolean;
   triggered: Region[];
+  /** Feet of its speed. */
+  cost: number;
 }
 
 /** Every change to a campaign goes through `execute`, whoever asks for it. */
@@ -323,7 +342,7 @@ export class Table {
 
   npcSheet(id: string): NpcSheet {
     const npc = this.find("npc", id);
-    return this.cachedSheet(npc, () => deriveNpc(npc));
+    return this.cachedSheet(npc, () => deriveNpc(npc, this.content()));
   }
 
   sheet(ref: ActorRef): Sheet {
@@ -585,6 +604,7 @@ export class Table {
 
   private isAllowed(playerId: string, command: ParsedCommand): boolean {
     const owns = (characterId: string) => this.isOwner(playerId, characterId);
+    const controls = (ref: ActorRef) => this.controls(playerId, ref);
     switch (command.type) {
       case "entity.create":
         if (command.kind === "journal") {
@@ -626,20 +646,27 @@ export class Table {
         return this.ownsToken(playerId, command.tokenId);
       case "spell.cast":
         return (
-          owns(command.characterId) &&
+          controls(casterOf(command)) &&
           (command.tokenId === undefined || this.ownsToken(playerId, command.tokenId))
         );
       case "hp.adjust":
       case "condition.set":
-        return command.actor.kind === "character" && owns(command.actor.id);
+        return controls(command.actor);
+      case "form.take":
+        // What the GM keeps for later would show up as a body.
+        return owns(command.characterId) && command.npcId === undefined && !command.keptBy;
+      case "form.leave":
+      case "ammunition.recover":
+        return owns(command.characterId);
+      case "creature.dismiss":
+        return command.npcIds.every((id) => controls({ kind: "npc", id }));
       case "roll.test":
       case "roll.healing":
       case "roll.attack":
       case "roll.damage":
       case "ability.use":
         return (
-          command.actor.kind === "character" &&
-          owns(command.actor.id) &&
+          controls(command.actor) &&
           (command.tokenId === undefined || this.ownsToken(playerId, command.tokenId))
         );
       case "roll.formula":
@@ -657,19 +684,21 @@ export class Table {
       case "hp.apply":
         return command.targets.every(({ tokenId }) => this.ownsToken(playerId, tokenId));
       case "concentration.set":
-        return command.actor.kind === "character" && owns(command.actor.id);
+        return controls(command.actor);
       case "effect.apply":
         return this.canGive(playerId, command);
       case "effect.remove": {
-        if (command.actor.kind !== "character") return false;
-        const effects = this.store.get("character", command.actor.id)?.activeEffects ?? [];
-        const source = effects.find(({ id }) => id === command.effectId)?.source?.actor;
-        return owns(command.actor.id) || (source?.kind === "character" && owns(source.id));
+        const { kind, id } = command.actor;
+        if (kind !== "character" && !controls(command.actor)) return false;
+        const effects = this.store.get(kind, id)?.activeEffects ?? [];
+        const source = effects.find((one) => one.id === command.effectId)?.source?.actor;
+        return controls(command.actor) || (source !== undefined && controls(source));
       }
       case "request.open":
         return (
-          command.from?.actor.kind === "character" &&
-          owns(command.from.actor.id) &&
+          command.from !== undefined &&
+          controls(command.from.actor) &&
+          !command.blind &&
           command.test === undefined &&
           command.dc === undefined
         );
@@ -738,24 +767,30 @@ export class Table {
       ...command.actors,
       ...command.tokenIds.flatMap((id) => this.store.get("token", id)?.actor ?? []),
     ];
-    if (!refs.every(({ kind }) => kind === "character")) return false;
+    const isOwn = (ref: ActorRef) => this.controls(playerId, ref);
+    if (!refs.every((ref) => ref.kind === "character" || isOwn(ref))) return false;
     const { source } = command.effect;
-    if (source && !(source.actor.kind === "character" && this.isOwner(playerId, source.actor.id))) {
-      return false;
-    }
-    if (refs.every(({ id }) => this.isOwner(playerId, id))) return true;
+    if (source && !isOwn(source.actor)) return false;
+    if (refs.every(isOwn)) return true;
     const { spellId } = command;
     if (!source || !spellId || !SPELL_BUFFS[spellId]) return false;
-    return this.characterSheet(source.actor.id).spells.some(({ spell }) => spell.id === spellId);
+    return this.casterSheet({ actor: source.actor }).spells.some(({ spell }) => spell.id === spellId);
   }
 
   isOwner(playerId: string, characterId: string): boolean {
     return this.store.get("player", playerId)?.characterIds.includes(characterId) ?? false;
   }
 
+  /** Players have their characters, and the creatures that obey them. */
+  controls(playerId: string, { kind, id }: ActorRef): boolean {
+    if (kind === "character") return this.isOwner(playerId, id);
+    const master = this.store.get("npc", id)?.master;
+    return master !== undefined && this.isOwner(playerId, master);
+  }
+
   ownsToken(playerId: string, tokenId: string): boolean {
     const ref = this.store.get("token", tokenId)?.actor;
-    return ref?.kind === "character" && this.isOwner(playerId, ref.id);
+    return ref !== undefined && this.controls(playerId, ref);
   }
 
   private run(
@@ -980,6 +1015,26 @@ export class Table {
         });
       case "condition.set":
         return this.setConditions(actor, command);
+      case "form.take":
+        return this.takeForm(actor, command);
+      case "form.leave":
+        return this.change(actor, `leave form ${command.characterId}`, (tx) => {
+          if (!this.find("character", command.characterId).form) {
+            throw new TableError("invalid", "It already has its own body");
+          }
+          this.leaveForm(tx, command.characterId);
+          return {};
+        });
+      case "creature.summon":
+        return this.summon(actor, command);
+      case "creature.dismiss":
+        return this.change(actor, `dismiss ${command.npcIds.join(", ")}`, (tx) => {
+          for (const id of command.npcIds) this.find("npc", id);
+          this.dismiss(tx, command.npcIds);
+          return {};
+        });
+      case "ammunition.recover":
+        return this.gatherAmmunition(actor, command.characterId);
       case "legendary.spend":
         return this.spendLegendary(actor, command);
       case "legendary.resist":
@@ -1023,7 +1078,7 @@ export class Table {
       }
       case "roll.healing": {
         const spell = prepareSpell(
-          this.characterRollSheet(command),
+          this.casterSheet(command),
           command.spellId,
           slotOption(command.slotLevel),
         );
@@ -1367,7 +1422,7 @@ export class Table {
     }
     for (const npc of affected("npc")) {
       try {
-        deriveNpc(npc);
+        deriveNpc(npc, content);
       } catch (error) {
         throw cannotCompute("npc", npc.id, error);
       }
@@ -1507,11 +1562,19 @@ export class Table {
     const { end, triggered } = crossingOf(this.store.list("region"), token, [from, ...steps]);
     const isStopped = end !== undefined && end < steps.length;
     const goal = (isStopped && steps[end - 1]) || last;
-    return { token, goal, way: isStopped ? all.slice(0, end) : all, isStopped, triggered };
+    const way = isStopped ? all.slice(0, end) : all;
+    const places = [from, ...(way.length > 0 ? way : [goal])];
+    const cost = wayCost(places, roughFor(this.store.list("region"), token), scene.grid);
+    return { token, goal, way, isStopped, triggered, cost };
   }
 
-  private arrive(tx: Transaction, { token, goal, triggered }: Going): void {
+  private arrive(tx: Transaction, { token, goal, triggered, cost }: Going): void {
     tx.put("token", { ...token, position: goal });
+    const combat = tx.get("combat", token.sceneId);
+    if (cost > 0 && combat?.entries.some(({ tokenId }) => tokenId === token.id)) {
+      const walked = { ...combat.walked, [token.id]: (combat.walked?.[token.id] ?? 0) + cost };
+      tx.put("combat", { ...combat, walked });
+    }
     for (const region of triggered) this.applyDeeds(tx, region, token.id);
   }
 
@@ -1750,7 +1813,7 @@ export class Table {
       if (command.healing) hp = heal(hp, command.healing);
       if (command.temporary !== undefined) hp = { ...hp, temporaryHp: command.temporary };
       tx.put(kind, { ...entity, ...hp });
-      if (hp.damageTaken >= maxHp) this.concentrate(tx, command.actor, undefined);
+      if (hp.damageTaken >= maxHp) this.fall(tx, command.actor);
       const change = healthChange(entity.damageTaken, hp.damageTaken, maxHp, command);
       if (change) this.stageState(actor, command.actor, { kind: "health", change }, "health");
       return { currentHp: Math.max(0, maxHp - hp.damageTaken), maxHp, ...hp };
@@ -1781,7 +1844,7 @@ export class Table {
         if (total) hp = applyDamage(hp, total, maxHp);
         if (healing) hp = heal(hp, healing);
         tx.put(kind, { ...entity, ...hp });
-        if (hp.damageTaken >= maxHp) this.concentrate(tx, token.actor, undefined);
+        if (hp.damageTaken >= maxHp) this.fall(tx, token.actor);
         const change = healthChange(entity.damageTaken, hp.damageTaken, maxHp, { damage: total });
         if (change) this.stageState(actor, token.actor, { kind: "health", change }, "health");
         hurt.push({ ref: token.actor, amount: total });
@@ -1792,6 +1855,12 @@ export class Table {
     });
     for (const { ref, amount } of hurt) this.askConcentration(ref, amount);
     return result;
+  }
+
+  /** Whoever falls lets go of their spell and of the body that they had taken. */
+  private fall(tx: Transaction, ref: ActorRef): void {
+    this.concentrate(tx, ref, undefined);
+    if (ref.kind === "character") this.leaveForm(tx, ref.id);
   }
 
   /** Keeps another spell going, or none. What depended on the one before ends with it. */
@@ -1809,6 +1878,172 @@ export class Table {
         if (activeEffects.length < one.activeEffects.length) tx.put(kind, { ...one, activeEffects });
       }
     }
+    if (!before) return;
+    for (const { id, form } of tx.list("character")) {
+      if (isSame(form?.keptBy, ref)) this.leaveForm(tx, id);
+    }
+    const called = tx.list("npc").filter(({ keptBy }) => isSame(keptBy, ref));
+    this.dismiss(tx, called.map(({ id }) => id));
+  }
+
+  private creatureFor({ creatureId, npcId }: { creatureId?: string | undefined; npcId?: string | undefined }) {
+    if (npcId !== undefined) return this.find("npc", npcId);
+    if (creatureId === undefined) throw new TableError("invalid", "It needs a creature");
+    return creatureOfManual(creatureId);
+  }
+
+  private takeForm(actor: Actor, command: CommandOf<"form.take">): object {
+    const { characterId, kind, keptBy } = command;
+    this.find("character", characterId);
+    const creature = this.creatureFor(command);
+    return this.change(actor, `take form of ${creature.name} ${characterId}`, (tx) => {
+      // From one body to the other, its own looks are still those of before.
+      this.leaveForm(tx, characterId);
+      const character = tx.get("character", characterId) ?? this.find("character", characterId);
+      const form = formOf(creature, kind);
+      const tokens = tx
+        .list("token")
+        .filter((token) => isSame(token.actor, { kind: "character", id: characterId }));
+      const { portrait: image, ...body } = form;
+      for (const token of tokens) {
+        const looks = { ...body, ...(image ? { image } : {}) };
+        tx.put("token", dressed(token, looks, tx.get("scene", token.sceneId)));
+      }
+      const { level: total } = this.characterSheet(characterId);
+      const druid = character.classes.find(({ classId }) => classId === "druid")?.level;
+      const temporaryHp =
+        kind === "polymorph"
+          ? creature.maxHp
+          : Math.max(character.temporaryHp, druid ?? total);
+      tx.put("character", {
+        ...character,
+        temporaryHp,
+        form: { ...form, worn: tokens.map(wornBy), ...(keptBy ? { keptBy } : {}) },
+      });
+      for (const { id: tokenId } of tokens) {
+        this.staged.push({ happening: { kind: "power", reach: "self", theme: "magic" }, tokenId });
+      }
+      return { name: form.name, temporaryHp };
+    });
+  }
+
+  private leaveForm(tx: Transaction, characterId: string): void {
+    const { form, ...character } = tx.get("character", characterId) ?? {};
+    if (!form || !("id" in character)) return;
+    // The hit points of a polymorph go away with it.
+    const { temporaryHp = 0 } = character;
+    tx.put("character", {
+      ...character,
+      temporaryHp: form.kind === "polymorph" ? 0 : temporaryHp,
+    } as EntityOf<"character">);
+    for (const { tokenId, ...looks } of form.worn) {
+      const token = tx.get("token", tokenId);
+      if (!isSame(token?.actor, { kind: "character", id: characterId }) || !token) continue;
+      tx.put("token", dressed(token, looks, tx.get("scene", token.sceneId)));
+    }
+  }
+
+  /** Creatures that somebody calls for a while: each one is a creature of its own. */
+  private summon(actor: Actor, command: CommandOf<"creature.summon">): object {
+    const { by, count, name, sceneId, at, concentration } = command;
+    const scene = this.find("scene", sceneId);
+    const base = this.creatureFor(command);
+    const caller = by && this.find(by.kind, by.id);
+    const master = by?.kind === "character" ? by.id : caller && "master" in caller ? caller.master : undefined;
+    return this.change(actor, `summon ${count} ${name ?? base.name}`, (tx) => {
+      if (by && concentration && !caller?.concentration) {
+        this.concentrate(tx, by, { name: name ?? base.name });
+      }
+      const spots = placesAround(scene, tx.list("token"), sidesOf(base), at, count);
+      const called = spots.map((position) => {
+        const own = numbered(name ?? base.name, tx.list("npc").map((other) => other.name));
+        const npc = tx.put("npc", {
+          ...base,
+          ...UNHARMED,
+          id: this.freeId(tx, "npc", own),
+          name: own,
+          master,
+          keptBy: by && concentration ? by : undefined,
+        });
+        const { portrait: image, model, figure, size } = npc;
+        const token = tx.put("token", {
+          ...{ id: this.freeId(tx, "token", own), sceneId, name: own, size, position },
+          color: SIDE_COLORS[master === undefined ? "npc" : "character"],
+          ...(image ? { image } : {}),
+          ...(model ? { model } : {}),
+          ...(figure ? { figure } : {}),
+          actor: { kind: "npc", id: npc.id },
+        });
+        return { npcId: npc.id, tokenId: token.id };
+      });
+      const tokenIds = called.map(({ tokenId }) => tokenId);
+      const combat = tx.get("combat", sceneId);
+      const place = combat?.entries.findIndex(({ tokenId }) =>
+        isSame(by, this.store.get("token", tokenId)?.actor),
+      );
+      const before = combat?.entries[place ?? -1];
+      if (combat && before && place !== undefined) {
+        // They act right after whoever called them.
+        const entries = [...combat.entries];
+        entries.splice(place + 1, 0, ...tokenIds.map((tokenId) => ({ ...before, tokenId })));
+        tx.put("combat", withEntries(combat, entries));
+      }
+      return { npcIds: called.map(({ npcId }) => npcId), tokenIds };
+    });
+  }
+
+  private dismiss(tx: Transaction, npcIds: readonly string[]): void {
+    for (const id of new Set(npcIds)) {
+      for (const token of tx.list("token")) {
+        if (!isSame(token.actor, { kind: "npc", id })) continue;
+        const combat = tx.get("combat", token.sceneId);
+        const entries = combat?.entries.filter(({ tokenId }) => tokenId !== token.id) ?? [];
+        if (combat && entries.length < combat.entries.length) {
+          tx.put("combat", withEntries(combat, entries));
+        }
+        tx.delete("token", token.id);
+      }
+      if (tx.get("npc", id)) tx.delete("npc", id);
+    }
+  }
+
+  /** One piece less of what a weapon shoots. Whoever carries none is not counting them. */
+  private spendAmmunition(
+    actor: Actor,
+    { actor: ref, attack }: CommandOf<"roll.attack">,
+  ): (() => { name: string; left: number }) | undefined {
+    if (attack.kind !== "weapon" || attack.thrown || ref.kind !== "character") return undefined;
+    const character = this.find("character", ref.id);
+    const { items } = this.content();
+    const weapon = items.get(character.inventory.find(({ id }) => id === attack.entryId)?.itemId ?? "");
+    const entry = weapon && ammunitionFor(weapon, character.inventory, items);
+    const item = entry && items.get(entry.itemId);
+    if (!entry || !item) return undefined;
+    if (piecesOf(entry, item) === 0) {
+      throw new TableError("no-ammunition", `There is nothing left to shoot of "${entry.itemId}"`);
+    }
+    return () => {
+      const after = shoot(entry, item);
+      const inventory = character.inventory.map((one) => (one === entry ? after : one));
+      this.change(actor, `shoot ${ref.id}`, (tx) => tx.put("character", { ...character, inventory }));
+      return { name: publicItem(item).name, left: piecesOf(after, item) };
+    };
+  }
+
+  private gatherAmmunition(actor: Actor, characterId: string): object {
+    const character = this.find("character", characterId);
+    const { items } = this.content();
+    let count = 0;
+    const inventory = character.inventory.map((entry) => {
+      const item = items.get(entry.itemId);
+      if (!item || !entry.fired) return entry;
+      count += Math.floor(entry.fired / 2);
+      return gather(entry, item);
+    });
+    return this.change(actor, `gather ammunition ${characterId}`, (tx) => {
+      tx.put("character", { ...character, inventory });
+      return { count };
+    });
   }
 
   /** Whoever takes damage while they concentrate owes a saving throw. */
@@ -1840,7 +2075,7 @@ export class Table {
     if (refs.length === 0) throw new TableError("invalid", "An effect needs somebody to have it");
     const spell = spellId === undefined ? undefined : this.content().spells.get(spellId);
     const isOwn = (ref: ActorRef) =>
-      actor.role === "gm" || (ref.kind === "character" && this.isOwner(actor.playerId, ref.id));
+      actor.role === "gm" || this.controls(actor.playerId, ref);
     // Players bring to others only what the manual says of the spell.
     const effect =
       spell && !refs.every(isOwn)
@@ -1895,6 +2130,7 @@ export class Table {
       label: command.label || told?.label || "",
       ...(dc === undefined ? {} : { dc }),
       ...(command.showsDc ? { showsDc: true } : {}),
+      ...(command.blind ? { blind: true } : {}),
       ...(told ? { onSuccess: told.onSuccess } : {}),
       ...(from && told?.isHarmful ? { attack: from } : {}),
       ...(from && told?.spellId ? { effect: { actor: from.actor, spellId: told.spellId } } : {}),
@@ -1907,8 +2143,8 @@ export class Table {
     const { name, damage, spell } = this.attackFor(from);
     const { attack } = from;
     const action =
-      attack.kind === "action" && from.actor.kind === "npc"
-        ? this.npcSheet(from.actor.id).actions.find(({ id }) => id === attack.actionId)
+      attack.kind === "action"
+        ? this.actingSheet(from.actor).actions.find(({ id }) => id === attack.actionId)
         : undefined;
     const save = spell?.save ?? action?.save;
     if (!save) throw new TableError("invalid", "That does not ask for a saving throw");
@@ -1935,7 +2171,8 @@ export class Table {
       if (!token?.actor || !sheet) return one;
       const roll = rollTest(sheet, request.test, options ?? {}, this.rng);
       const result = { kind: "test", test: request.test, ...roll } as const;
-      this.record(actor, { actor: token.actor, tokenId: token.id, secret: token.hidden }, result);
+      const { blind } = request;
+      this.record(actor, { actor: token.actor, tokenId: token.id, secret: token.hidden, blind }, result);
       const { total } = roll.d20;
       const fails = roll.automaticFailure.length > 0;
       const { dc } = request;
@@ -2180,7 +2417,10 @@ export class Table {
   private beginTurn(tx: Transaction, combat: EntityOf<"combat">): EntityOf<"combat"> {
     const acting = combat.entries[combat.turn]?.tokenId;
     if (acting !== undefined) this.recoverLegendary(tx, [acting]);
-    return tx.put("combat", { ...combat, acted: [] });
+    const { walked = {}, ...rest } = combat;
+    const others = Object.fromEntries(Object.entries(walked).filter(([id]) => id !== acting));
+    const isLeft = Object.keys(others).length > 0;
+    return tx.put("combat", { ...rest, ...(isLeft ? { walked: others } : {}), acted: [] });
   }
 
   private joinCombat(actor: Actor, { sceneId, tokenIds }: CommandOf<"combat.join">) {
@@ -2251,6 +2491,7 @@ export class Table {
       : undefined;
     const { attack, name, strike } = this.attackFor(command);
     if (!attack) throw new TableError("invalid", "That does not use an attack roll");
+    const spend = this.spendAmmunition(actor, command);
     const token = this.rollToken(command);
     const together = token && target && token.sceneId === target.sceneId;
     const { grid } = (together && this.store.get("scene", token.sceneId)) || {};
@@ -2264,26 +2505,43 @@ export class Table {
           (target && this.knows(actor, target, "conditions") && this.tokenSheet(target)?.conditions) ||
           [],
         enemyAdjacent: token ? this.hasAdjacentEnemy(actor, token) : false,
+        cover: together ? this.coverOf(actor, token, target) : undefined,
       },
       command.options ?? {},
       this.rng,
     );
     this.stage(actor, command, strike);
-    return this.record(actor, command, {
+    const ammunition = spend?.();
+    const result = this.record(actor, command, {
       kind: "attack",
       name,
       ...(distance === undefined ? {} : { distance }),
       attack: roll,
     });
+    return { ...result, ...(ammunition ? { ammunition } : {}) };
   }
 
-  /** Characters and NPCs count as enemies of each other. */
+  /** What the walls and whoever stands between them leave in sight of a target. */
+  private coverOf(actor: Actor, from: Token, target: Token): Cover {
+    const scene = this.store.get("scene", from.sceneId);
+    if (!scene) return "none";
+    const others = this.store.list("token").filter((other) => {
+      if (other.sceneId !== scene.id || !other.actor) return false;
+      if (other.id === from.id || other.id === target.id) return false;
+      // Nobody hides behind whoever lies on the ground, and a player does not learn who is hidden.
+      const { currentHp = 0 } = this.trySheet(other) ?? {};
+      return currentHp > 0 && this.canSee(actor, other);
+    });
+    return coverBetween(from, target, wallsOf(scene), others, scene.grid);
+  }
+
+  /** Characters and NPCs count as enemies of each other, but not those that obey a character. */
   private hasAdjacentEnemy(actor: Actor, token: Token): boolean {
     const { grid } = this.store.get("scene", token.sceneId) ?? {};
     const beside = Math.max(5, feetPerSquare(grid));
     return this.store.list("token").some((other) => {
       if (other.sceneId !== token.sceneId || !other.actor || !token.actor) return false;
-      if (other.actor.kind === token.actor.kind) return false;
+      if (this.isOfParty(other.actor) === this.isOfParty(token.actor)) return false;
       if (distanceBetween(token, other, grid) > beside) return false;
       // Players must not learn about hidden enemies from their own disadvantage.
       if (!this.canSee(actor, other)) return false;
@@ -2296,6 +2554,10 @@ export class Table {
         !conditions.includes("incapacitated") && !conditions.includes("blinded")
       );
     });
+  }
+
+  private isOfParty({ kind, id }: ActorRef): boolean {
+    return kind === "character" || this.store.get("npc", id)?.master !== undefined;
   }
 
   /** True when this person sees that part of the details of a token. */
@@ -2362,6 +2624,21 @@ export class Table {
     return this.characterSheet(command.actor.id, command.activate);
   }
 
+  /** Whoever knows spells, of either kind. */
+  private casterSheet(command: { actor: ActorRef; activate?: string[] | undefined }): Caster {
+    return command.actor.kind === "npc"
+      ? this.npcSheet(command.actor.id)
+      : this.characterSheet(command.actor.id, command.activate);
+  }
+
+  /** A creature, or a character with the body of one. */
+  private actingSheet(ref: ActorRef): ActingSheet {
+    if (ref.kind === "npc") return this.npcSheet(ref.id);
+    const sheet = this.characterSheet(ref.id);
+    if (!sheet.form) throw new TableError("invalid", "Only creatures attack with actions");
+    return { ...sheet, actions: sheet.form.actions };
+  }
+
   private attackFor(command: {
     actor: ActorRef;
     activate?: string[] | undefined;
@@ -2376,10 +2653,7 @@ export class Table {
   } {
     const { attack: spec } = command;
     if (spec.kind === "action") {
-      if (command.actor.kind !== "npc") {
-        throw new TableError("invalid", "Only NPCs attack with actions");
-      }
-      const sheet = this.npcSheet(command.actor.id);
+      const sheet = this.actingSheet(command.actor);
       const damage = npcActionDamage(sheet, spec.actionId);
       const action = sheet.actions.find(({ id }) => id === spec.actionId);
       const name = action?.name ?? spec.actionId;
@@ -2395,15 +2669,15 @@ export class Table {
         ...(action?.attack ? { attack: npcAttack(sheet, spec.actionId) } : {}),
       };
     }
-    const sheet = this.characterRollSheet(command);
     if (spec.kind === "spell") {
-      const prepared = prepareSpell(sheet, spec.spellId, slotOption(spec.slotLevel));
+      const prepared = prepareSpell(this.casterSheet(command), spec.spellId, slotOption(spec.slotLevel));
       const { spell, damage, attack } = prepared;
       return {
         ...{ name: spell.name, damage, spell: prepared, strike: spellCue(prepared, "full") },
         ...(attack ? { attack } : {}),
       };
     }
+    const sheet = this.characterRollSheet(command);
     const attack =
       spec.kind === "unarmed"
         ? unarmedAttack(sheet)
@@ -2431,11 +2705,12 @@ export class Table {
   }
 
   private castSpell(actor: Actor, command: CommandOf<"spell.cast">) {
-    const ref = { kind: "character", id: command.characterId } as const;
+    const ref = casterOf(command);
     if (command.targetTokenId) this.findVisibleToken(actor, command.targetTokenId);
     if (command.tokenId) this.rollToken({ actor: ref, tokenId: command.tokenId });
-    const character = this.find("character", command.characterId);
-    const sheet = this.characterSheet(command.characterId);
+    if (ref.kind === "npc") return this.castOfCreature(actor, command, ref);
+    const character = this.find("character", ref.id);
+    const sheet = this.characterSheet(ref.id);
     const pactLevel = sheet.pactMagic?.level;
     if (command.pact && command.slotLevel !== undefined && command.slotLevel !== pactLevel) {
       throw new TableError("invalid", `Pact slots are level ${pactLevel ?? "none"}`);
@@ -2474,12 +2749,58 @@ export class Table {
       const label = `cast ${prepared.spell.name}`;
       this.store.note(this.authorOf(actor), label, { kind: "character", id, name });
     }
+    return this.shownCasting(actor, command, ref, prepared);
+  }
+
+  /** Creatures cast some spells at will, others a few times a day, and a few of them with slots. */
+  private castOfCreature(actor: Actor, command: CommandOf<"spell.cast">, ref: ActorRef) {
+    const npc = this.find("npc", ref.id);
+    const sheet = this.npcSheet(ref.id);
+    const prepared = prepareSpell(sheet, command.spellId, slotOption(command.slotLevel));
+    const { uses, left = 0 } = sheet.spells.find(({ spell }) => spell.id === command.spellId) ?? {};
+    const { name, concentration } = prepared.spell;
+    const index = prepared.slotLevel - 1;
+    const usesSlots = uses === undefined && index >= 0 && sheet.spellSlots.some((count) => count > 0);
+    const spent = Array.from(sheet.spellSlots, (_, level) => npc.spellSlotsSpent?.[level] ?? 0);
+    if (!command.free) {
+      if (uses !== undefined && left <= 0) {
+        throw new TableError("no-uses", `It already cast "${command.spellId}" today`);
+      }
+      if (usesSlots && (sheet.spellSlots[index] ?? 0) <= (spent[index] ?? 0)) {
+        throw new TableError("no-spell-slots", `No level ${prepared.slotLevel} slots left`);
+      }
+    }
+    const pays = !command.free && (uses !== undefined || usesSlots);
+    if (!pays && !concentration) {
+      this.store.note(this.authorOf(actor), `cast ${name}`, { kind: "npc", id: npc.id, name: npc.name });
+    } else {
+      this.change(actor, `cast ${name}`, (tx) => {
+        if (pays && uses !== undefined) {
+          const before = npc.spellUses?.[command.spellId] ?? 0;
+          tx.put("npc", { ...npc, spellUses: { ...npc.spellUses, [command.spellId]: before + 1 } });
+        } else if (pays) {
+          spent[index] = (spent[index] ?? 0) + 1;
+          tx.put("npc", { ...npc, spellSlotsSpent: spent });
+        }
+        if (concentration) this.concentrate(tx, ref, { name, spellId: command.spellId });
+        return {};
+      });
+    }
+    return this.shownCasting(actor, command, ref, prepared);
+  }
+
+  private shownCasting(
+    actor: Actor,
+    command: CommandOf<"spell.cast">,
+    ref: ActorRef,
+    prepared: PreparedSpell,
+  ) {
     this.stage(
       actor,
       { ...command, actor: ref },
       spellCue(prepared, prepared.attack ? "circle" : "full"),
     );
-    this.castings.set(command.characterId, { spellId: command.spellId, at: Date.now() });
+    this.castings.set(`${ref.kind}:${ref.id}`, { spellId: command.spellId, at: Date.now() });
     return {
       name: prepared.spell.name,
       slotLevel: prepared.slotLevel,
@@ -2504,10 +2825,12 @@ export class Table {
     { kind, id }: ActorRef,
     abilityId: string,
   ): { ability: string; happening: Happening } {
-    if (kind === "npc") {
-      const { actions, traits } = this.npcSheet(id);
-      const known = [...actions, ...traits].find((one) => one.id === abilityId);
-      if (!known) throw notFound("ability", abilityId);
+    const body = kind === "npc" ? this.npcSheet(id) : this.characterSheet(id).form;
+    const { actions = [], traits = [] } = body ?? {};
+    const power = [...actions, ...traits].find((one) => one.id === abilityId);
+    if (power || kind === "npc") {
+      if (!power) throw notFound("ability", abilityId);
+      const known = power;
       return { ability: known.name, happening: { kind: "power", ...powerOf(known) } };
     }
     const { feats, background } = this.find("character", id);
@@ -2590,8 +2913,8 @@ export class Table {
     );
   }
 
-  private isCasting({ id }: ActorRef, spellId: string): boolean {
-    const last = this.castings.get(id);
+  private isCasting({ kind, id }: ActorRef, spellId: string): boolean {
+    const last = this.castings.get(`${kind}:${id}`);
     return last?.spellId === spellId && Date.now() - last.at < SAME_CASTING;
   }
 
@@ -2608,10 +2931,12 @@ export class Table {
       tokenId?: string | undefined;
       targetTokenId?: string | undefined;
       secret?: boolean | undefined;
+      blind?: boolean | undefined;
     },
     result: RollResult,
     about: Pick<RollRecord, "requestId"> = {},
   ) {
+    const isBlind = command.blind === true;
     const token = command.actor
       ? this.rollToken({ actor: command.actor, tokenId: command.tokenId })
       : undefined;
@@ -2625,10 +2950,12 @@ export class Table {
           : this.nameOf(actor)),
       ...(token ? { tokenId: token.id } : {}),
       ...(command.targetTokenId === undefined ? {} : this.targetOf(command.targetTokenId)),
-      secret: isSecret(command),
+      secret: isBlind || isSecret(command),
+      ...(isBlind ? { blind: true } : {}),
       ...about,
       result,
     });
+    if (isBlind && actor.role === "player") return { rollId, blind: true };
     return { rollId, ...result };
   }
 
@@ -2686,6 +3013,11 @@ export class Table {
 
   /** What belongs to a scene or a token leaves with it, and every token stands on a square. */
   private sweep(tx: Transaction): void {
+    for (const { kind, id } of [...tx.pending.values()]) {
+      const character = kind === "character" ? tx.get("character", id) : undefined;
+      // The body of a polymorph lasts as long as its hit points.
+      if (character?.form?.kind === "polymorph" && character.temporaryHp === 0) this.leaveForm(tx, id);
+    }
     const kinds = new Set([...tx.pending.values()].map(({ kind }) => kind));
     if (!kinds.has("scene") && !kinds.has("token")) return;
     if (kinds.has("scene")) {
@@ -2772,6 +3104,13 @@ const isSecret = (command: {
   secret?: boolean | undefined;
 }): boolean =>
   command.secret ?? (command.actor?.kind === "npc" && command.tokenId === undefined);
+
+/** Who casts, told as a character or as a creature. */
+function casterOf({ characterId, npcId }: CommandOf<"spell.cast">): ActorRef {
+  if (characterId !== undefined && npcId === undefined) return { kind: "character", id: characterId };
+  if (npcId !== undefined && characterId === undefined) return { kind: "npc", id: npcId };
+  throw new TableError("invalid", "A spell needs a character or a creature to cast it");
+}
 
 const typesOf = (damage: readonly DamageComponent[]) => [
   ...new Set(damage.map(({ type }) => type)),

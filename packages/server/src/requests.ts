@@ -22,12 +22,18 @@ export interface RollRequest {
   effect?: { actor: ActorRef; spellId: string };
   /** Whoever fails it loses their concentration. */
   concentration?: true;
+  /** Only the GM sees what comes out. */
+  blind?: true;
   /** Who asks. Missing for the GM. */
   playerId?: string;
   entries: { tokenId: string; total?: number; success?: boolean }[];
 }
 
-export interface SeenRequest extends Omit<RollRequest, "playerId"> {
+export interface SeenRequest extends Omit<RollRequest, "playerId" | "entries"> {
+  entries: (RollRequest["entries"][number] & {
+    /** Whoever rolled blind only knows that they did. */
+    rolled?: true;
+  })[];
   /** This person asked for it, and can finish it. */
   own?: true;
 }
@@ -46,9 +52,10 @@ export function publicRequest(
     ...request,
     ...(own ? { own, ...(attack ? { attack } : {}), ...(effect ? { effect } : {}) } : {}),
     ...(knows && dc !== undefined ? { dc } : {}),
-    entries: seen.map(({ success, ...entry }) => ({
+    entries: seen.map(({ success, total, ...entry }) => ({
       ...entry,
-      ...(knows && success !== undefined ? { success } : {}),
+      ...(total === undefined ? {} : request.blind ? { rolled: true } : { total }),
+      ...(knows && !request.blind && success !== undefined ? { success } : {}),
     })),
   };
 }

@@ -11,7 +11,11 @@ export type TableErrorCode =
   | "forbidden"
   | "invalid"
   | "locked"
+  /** The weapon has nothing left to shoot. */
+  | "no-ammunition"
   | "no-spell-slots"
+  /** A creature already used that today. */
+  | "no-uses"
   | "not-found"
   /** There is less of something than what somebody asks for, such as coins or cards. */
   | "not-enough"

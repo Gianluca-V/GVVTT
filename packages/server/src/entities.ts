@@ -313,6 +313,10 @@ export const CombatSchema = z.strictObject({
     .boolean()
     .optional()
     .describe("Creatures without hit points lose their turn. Characters never do"),
+  walked: z
+    .record(IdSchema, z.int().min(0))
+    .optional()
+    .describe("Feet of its speed that each token spent since its turn began"),
   entries: z
     .array(z.strictObject({ tokenId: IdSchema, total: z.int(), dexterity: z.int().default(0) }))
     .default([]),

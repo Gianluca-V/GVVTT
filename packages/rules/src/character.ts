@@ -190,6 +190,9 @@ export const CharacterSchema = z
         .max(50)
         .default([])
         .describe("How its tokens looked before"),
+      keptBy: CreatureRefSchema.optional().describe(
+        "It ends when that creature loses its concentration",
+      ),
     })
       .optional()
       .describe("What it has turned into, such as a bear. Its own numbers wait for it"),

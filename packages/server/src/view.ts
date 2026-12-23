@@ -100,7 +100,7 @@ function gmView(table: Table): View {
 }
 
 /** Without which creature caused what lasts on a character: its id can give away who it is. */
-function publicEffectsOn({ activeEffects }: EntityOf<"character">) {
+function publicEffectsOn({ activeEffects }: Pick<EntityOf<"character">, "activeEffects">) {
   const isKnown = (ref: ActorRef | undefined) => ref?.kind === "character";
   return activeEffects.map(({ source, clock, ...effect }) => ({
     ...effect,
@@ -158,6 +158,20 @@ function playerView(table: Table, playerId: string): View {
     } else {
       view.set(`character:${id}`, { id, name, species, classes, portrait, appearance });
     }
+  }
+
+  for (const npc of store.list("npc")) {
+    if (!table.controls(playerId, { kind: "npc", id: npc.id })) continue;
+    // Whatever obeys their character is an open book, but for what the GM wrote about it.
+    const { gmNotes: _, backstory: __, folder: ___, keptBy: ____, ...own } = npc;
+    view.set(`npc:${npc.id}`, { ...own, activeEffects: publicEffectsOn(npc) });
+    view.set(
+      `sheet:npc:${npc.id}`,
+      attempt(() => {
+        const sheet = table.npcSheet(npc.id);
+        return withoutHiddenSources({ ...sheet, spells: publicSpells(sheet) });
+      }) ?? UNAVAILABLE,
+    );
   }
 
   for (const { id, name, classes, languages } of table.party()) {
@@ -227,7 +241,7 @@ function playerView(table: Table, playerId: string): View {
 
   for (const combat of store.list("combat")) {
     if (store.get("scene", combat.id)?.visible) {
-      view.set(`combat:${combat.id}`, publicCombat(combat, visibleTokens));
+      view.set(`combat:${combat.id}`, publicCombat(table, playerId, combat, visibleTokens));
     }
   }
 
@@ -383,12 +397,12 @@ function publicSheet({ light: _, ...sheet }: CharacterSheet) {
       const item = publicItem(equipped.item);
       return { ...equipped, item, weapon: item.weapon ?? equipped.weapon };
     }),
-    spells: sheet.spells.map(({ spell: { gmNotes: _, ...spell }, ...known }) => ({
-      ...known,
-      spell,
-    })),
+    spells: publicSpells(sheet),
   });
 }
+
+const publicSpells = ({ spells }: Pick<CharacterSheet, "spells">) =>
+  spells.map(({ spell: { gmNotes: _, ...spell }, ...known }) => ({ ...known, spell }));
 
 /** What players find out about a token by looking at it, as far as the GM shows it. */
 export interface TokenDetails {
@@ -491,6 +505,7 @@ function publicToken(table: Table, playerId: string, token: Token) {
     ...(shows.has("health") ? { health } : {}),
     // The id of an NPC can give away who it is, so only characters are linked.
     ...(actor.kind === "character" ? { characterId: actor.id } : {}),
+    ...(actor.kind === "npc" && table.controls(playerId, actor) ? { npcId: actor.id } : {}),
   };
 }
 
@@ -537,8 +552,14 @@ function publicMember(sheet: CharacterSheet): object {
   };
 }
 
-function publicCombat(combat: EntityOf<"combat">, visible: ReadonlyMap<string, Token>) {
+function publicCombat(
+  table: Table,
+  playerId: string,
+  combat: EntityOf<"combat">,
+  visible: ReadonlyMap<string, Token>,
+) {
   const current = combat.entries[combat.turn]?.tokenId;
+  const own = Object.entries(combat.walked ?? {}).filter(([id]) => table.ownsToken(playerId, id));
   return {
     id: combat.id,
     round: combat.round,
@@ -546,6 +567,7 @@ function publicCombat(combat: EntityOf<"combat">, visible: ReadonlyMap<string, T
     entries: combat.entries
       .filter(({ tokenId }) => visible.has(tokenId))
       .map(({ tokenId, total }) => ({ tokenId, total })),
+    ...(own.length > 0 ? { walked: Object.fromEntries(own) } : {}),
   };
 }
 
@@ -590,11 +612,12 @@ function publicRoll(
     ...(own && record.requestId ? { requestId: record.requestId } : {}),
     ...diceOf(table, record),
   };
+  if (record.blind) return { ...base, kind: record.result.kind, blind: true };
   // The GM rolls with what only the GM knows, such as hidden enemies nearby or a hidden target.
   const complete =
     record.actor === undefined ||
     (record.playerId !== undefined &&
-      record.actor.kind === "character" &&
+      (record.actor.kind === "character" || own) &&
       (own || !targetIsUnseen));
   if (complete) return { ...base, result: withoutHiddenSources(record.result) };
   return { ...base, kind: record.result.kind, total: totalOf(record.result) };

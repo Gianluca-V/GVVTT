@@ -131,6 +131,9 @@ export function wayCost(
   }, 0);
 }
 
+/** The color of a token tells its side: old copper for the party, blood for its enemies. */
+export const SIDE_COLORS = { character: "#4fa39a", npc: "#e5534b" } as const;
+
 export interface HitPoints {
   damageTaken: number;
   temporaryHp: number;

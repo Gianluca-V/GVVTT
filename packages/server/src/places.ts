@@ -4,6 +4,7 @@ import {
   FormulaSchema,
   IdSchema,
   PictureFileSchema,
+  type Position,
   sidesOf,
 } from "@gvvtt/rules";
 import { z } from "zod";
@@ -156,6 +157,14 @@ const covers = ({ areas }: Region, token: Token, at: Corner): boolean => {
       x < area.x + area.columns && x + columns > area.x && y < area.y + area.rows && y + rows > area.y,
   );
 };
+
+/** Where each foot costs another one for that token. Whoever flies passes over it. */
+export function roughFor(regions: readonly Region[], token: Token): (at: Position) => boolean {
+  const rough = regions.filter(
+    ({ sceneId, difficult, off }) => difficult && !off && sceneId === token.sceneId,
+  );
+  return (at) => at.elevation <= 0 && rough.some((region) => covers(region, token, at));
+}
 
 /** Whether that part of a scene has something to do with a token. */
 function minds({ sceneId, who, off, does }: Region, { sceneId: here, actor }: Token): boolean {
