@@ -1,6 +1,15 @@
-import { matchesSearch } from "@gvvtt/rules";
+import { matchesSearch, tokenOfProp } from "@gvvtt/rules";
 import { npcFromMonster, SPANISH_BESTIARY } from "@gvvtt/rules/bestiary";
-import { CREATURE_VARIANTS, ORIGINAL_CREATURES, variantOfCreature } from "@gvvtt/rules/workshop";
+import {
+  CREATURE_VARIANTS,
+  ORIGINAL_CREATURES,
+  PREFABS,
+  PROP_CATEGORIES,
+  PROPS,
+  prefabArea,
+  prefabAt,
+  variantOfCreature,
+} from "@gvvtt/rules/workshop";
 import {
   type Actor,
   type Command,
@@ -27,6 +36,8 @@ for torches and braziers. The "fogStyle" of a scene sets the color of its clouds
 "description" of a token, item, spell or feat, never its "gmNotes"; "shows" of a token, or of the
 campaign for all of them, lists what else they learn, such as "armor-class". The "rarity" of an
 item only gives players the color of its name. An NPC with "legendary" acts between turns.
+To furnish a scene, use search_props: add_prefab builds a whole place, such as a tavern, with its
+walls and doors, and add_props puts single things, all with a model in 2D and 3D.
 Text for players should be in the language of the campaign.`;
 
 const Kind = z
@@ -252,6 +263,136 @@ export function createCampaignMcpServer(table: Table): McpServer {
           return { kind: "npc" as const, data: { ...npc, ...(name ? { name } : {}) } };
         });
         return table.execute(AGENT, { type: "entity.create-many", entities });
+      }),
+  );
+
+  server.registerTool(
+    "search_props",
+    {
+      description:
+        "Finds furniture, lights, plants, traps, floors, walls and doors with a 2D and 3D model, " +
+        "and prefabs, which are whole places such as a tavern, by words of their Spanish name, " +
+        "id or category. Without a query, lists the categories and every prefab. A size of large " +
+        "takes 2 by 2 squares, huge 3 by 3 and gargantuan 4 by 4.",
+      inputSchema: z.object({ query: z.string().default("") }),
+      annotations: readOnly,
+    },
+    async ({ query }) =>
+      reply(() => {
+        const prefabs = PREFABS.filter(({ id, name, description }) =>
+          matchesSearch(`${id} ${name} ${description}`, query),
+        ).map(({ id, name, description, columns, rows }) => ({
+          prefabId: id,
+          ...{ name, description, columns, rows },
+        }));
+        if (!query.trim()) {
+          const categories = PROP_CATEGORIES.map(({ id, name, props }) => ({
+            ...{ id, name },
+            props: props.length,
+          }));
+          return { categories, prefabs };
+        }
+        const props = PROP_CATEGORIES.flatMap((category) =>
+          category.props
+            .filter(({ id, name }) =>
+              matchesSearch(`${id} ${name} ${category.id} ${category.name}`, query),
+            )
+            .map(({ id, name, size, fixed, light, hidden }) => ({
+              propId: id,
+              ...{ name, size, fixed, light, hidden },
+            })),
+        );
+        return { props, prefabs };
+      }),
+  );
+
+  const Square = z.int().min(0);
+  const sceneOf = (id: string) => {
+    const scene = table.view(AGENT).get(`scene:${id}`) as { columns: number; rows: number } | undefined;
+    if (!scene) throw new TableError("not-found", `There is no scene "${id}"`);
+    return scene;
+  };
+
+  server.registerTool(
+    "add_props",
+    {
+      description:
+        "Puts props of search_props on a scene as one change. Each one becomes a token of its own " +
+        "that update_entity can change. x and y are the top left square, from 0. At rotation 0 " +
+        "the front looks south, and walls, doors and shelves have their back against the north " +
+        "side of their squares; 90 is against the east, 180 the south and 270 the west. Small " +
+        "things on the squares of a table stand on top of it. The drawing of a wall does not " +
+        'block sight: add it to the "walls" of the scene too.',
+      inputSchema: z.object({
+        sceneId: Id,
+        props: z
+          .array(
+            z.object({
+              propId: Id,
+              x: Square,
+              y: Square,
+              rotation: z.int().min(0).max(359).default(0),
+              name: z.string().min(1).max(120).optional(),
+              hidden: z.boolean().optional().describe("If missing, only traps are hidden"),
+            }),
+          )
+          .min(1)
+          .max(200),
+      }),
+      annotations: reversible,
+    },
+    async ({ sceneId, props }) =>
+      reply(() => {
+        const entities = props.map(({ propId, x, y, rotation, name, hidden }) => {
+          const prop = PROPS.find(({ id }) => id === propId);
+          if (!prop) throw new TableError("not-found", `There is no prop "${propId}"`);
+          const data = {
+            sceneId,
+            ...tokenOfProp(prop),
+            position: { x, y, elevation: 0 },
+            ...(rotation ? { rotation } : {}),
+            ...(name ? { name } : {}),
+            ...(hidden === undefined ? {} : { hidden }),
+          };
+          return { kind: "token" as const, data };
+        });
+        return table.execute(AGENT, { type: "entity.create-many", entities });
+      }),
+  );
+
+  server.registerTool(
+    "add_prefab",
+    {
+      description:
+        "Builds a prefab of search_props on a scene as one change: its floor, its furniture and " +
+        "its lights, each a token of its own, and the walls and doors that block sight. x and y " +
+        "are its top left square. Returns the ids of the new tokens.",
+      inputSchema: z.object({
+        sceneId: Id,
+        prefabId: Id,
+        x: Square.default(0),
+        y: Square.default(0),
+        turns: z.int().min(0).max(3).default(0).describe("Quarter turns clockwise"),
+        floors: z.boolean().default(true).describe("Without them, it stands on the map image"),
+      }),
+      annotations: reversible,
+    },
+    async ({ sceneId, prefabId, x, y, turns, floors }) =>
+      reply(() => {
+        const prefab = PREFABS.find(({ id }) => id === prefabId);
+        if (!prefab) throw new TableError("not-found", `There is no prefab "${prefabId}"`);
+        const scene = sceneOf(sceneId);
+        const { columns, rows } = prefabArea(prefab, { turns });
+        if (x + columns > scene.columns || y + rows > scene.rows) {
+          const text = `It takes ${columns} by ${rows} squares and the scene has ${scene.columns} by ${scene.rows}`;
+          throw new TableError("invalid", text);
+        }
+        const { tokens, walls } = prefabAt(prefab, sceneId, { x, y }, { turns, floors });
+        return table.execute(AGENT, {
+          type: "entity.create-many",
+          entities: tokens.map((data) => ({ kind: "token" as const, data })),
+          ...(walls.length ? { walls: { sceneId, walls } } : {}),
+        });
       }),
   );
 
