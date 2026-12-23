@@ -50,6 +50,12 @@ export interface SeenToken {
   statuses?: string[];
   /** The drawing of a token without an image. */
   emblem?: string;
+  /** The model that it is drawn with instead, the same in 2D and in 3D. */
+  model?: string;
+  /** Degrees that the model is turned clockwise. */
+  rotation?: number;
+  /** Part of the place, like a wall: nobody moves it by accident. */
+  fixed?: boolean;
   /** What a player knows of it. The GM has the whole token instead. */
   details?: TokenDetails;
   description?: string;

@@ -1,5 +1,6 @@
 import { type Item, nameColorOf, shownFacts, TOKEN_FACTS } from "@gvvtt/rules";
 import type { EntityOf } from "@gvvtt/server";
+import { useWorkshop } from "../catalog/Details";
 import { t } from "../i18n";
 import type { Campaign, SeenScene } from "../table/model";
 import { useTable } from "../table/session";
@@ -192,6 +193,9 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
   const { draft, set, changes } = useDraft(saved);
   const { entries } = useTable();
   const campaign = entries.get("campaign:main") as Campaign | undefined;
+  const models = useWorkshop(true)?.PROP_CATEGORIES.flatMap(({ name: category, props }) =>
+    props.map(({ id, name }) => [id, `${category}: ${name}`] as const),
+  );
   return (
     <EntityForm kind="token" id={id} title={t.token.title} changes={changes}>
       <TextField
@@ -228,6 +232,29 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
         </label>
       </div>
       <LightFields light={draft.light} onChange={(light) => set({ light })} />
+      <SelectField
+        label={t.token.model}
+        value={draft.model}
+        onChange={(model) => set({ model })}
+        choices={models ?? []}
+        empty={t.token.noModel}
+      />
+      {draft.model ? (
+        <>
+          <NumberField
+            label={t.token.rotation}
+            value={draft.rotation}
+            onChange={(rotation) => set({ rotation })}
+            min={0}
+            max={359}
+          />
+          <CheckField
+            label={t.token.fixed}
+            checked={draft.fixed ?? false}
+            onChange={(fixed) => set({ fixed: fixed || undefined })}
+          />
+        </>
+      ) : null}
       <ImageField
         label={t.token.image}
         assetId={draft.image}

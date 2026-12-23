@@ -9,11 +9,13 @@ import {
   Info,
   NotebookPen,
   Pencil,
+  RotateCw,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { type OwnStates, StatePicker } from "../sheet/States";
+import { turnCommand } from "../prep/place";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { Button, IconButton } from "../ui/controls";
@@ -116,6 +118,14 @@ export function SelectedToken() {
           </IconButton>
           {isGm ? (
             <>
+              {selected.model ? (
+                <IconButton
+                  label={`${t.token.turn} (${t.token.turnKey})`}
+                  onClick={() => run(turnCommand(selected))}
+                >
+                  <RotateCw aria-hidden />
+                </IconButton>
+              ) : null}
               <IconButton
                 label={t.token.hidden}
                 kind="gm"

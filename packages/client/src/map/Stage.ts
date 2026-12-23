@@ -1,11 +1,9 @@
-import { FOG_PRESETS, type FogStyle, squaresOf } from "@gvvtt/rules";
+import { FOG_PRESETS, type FogStyle, type LightLevel, squaresOf } from "@gvvtt/rules";
 import {
-  AmbientLight,
   Box3,
   Color,
   CylinderGeometry,
   DataTexture,
-  DirectionalLight,
   DoubleSide,
   Group,
   Matrix4,
@@ -20,8 +18,6 @@ import {
   type Object3D,
   PerspectiveCamera,
   PlaneGeometry,
-  PMREMGenerator,
-  PointLight,
   RedFormat,
   RGBAFormat,
   RGBADepthPacking,
@@ -34,12 +30,14 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { SeenScene, SeenToken } from "../table/model";
 import { CLOUDS, cloudValues, timeOf } from "./clouds";
 import { DETAIL } from "./fog";
-import { FINENESS, glowsOf } from "./lighting";
+import { Furniture, groundUnder, type Standing } from "./furnish";
+import { extend, FLOOR_HEIGHT, gridUpTo, shadowSheet } from "./grid";
+import { FINENESS } from "./lighting";
+import { Lights } from "./lights3d";
 import type { Bounds } from "./model3d";
 import { axesOf, FIELD_OF_VIEW, type Orbit, type Place } from "./orbit";
 
@@ -47,13 +45,8 @@ import { axesOf, FIELD_OF_VIEW, type Orbit, type Place } from "./orbit";
 const OBSIDIAN = "#14100e";
 const SLAB = "#4a403a";
 const BONE = "#f3e6d3";
-const FEET_PER_SQUARE = 5;
 /** The surface of the clouds has at most this many pieces per side. */
 const FINEST = 400;
-/** Lamps that shine on the model. A fixed number, because every change of it compiles again. */
-const LAMPS = 6;
-/** Those that also cast shadows, which cost six drawings each. */
-const SHADOWS = 2;
 
 /** The grid has its rows towards the viewer and its heights upwards, as three.js expects. */
 const toWorld = ({ x, y, z }: Place) => new Vector3(x, z, y);
@@ -95,19 +88,10 @@ export class Stage {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FIELD_OF_VIEW);
-  private readonly sun = new DirectionalLight("#fff4e2", 2.2);
-  private readonly surroundings: Texture;
+  private readonly lights: Lights;
   private readonly table = new Group();
   private readonly bases = new Group();
   private readonly model = new Group();
-  private readonly lamps = Array.from({ length: LAMPS }, (_, index) => {
-    const lamp = new PointLight("#ffffff", 0, 1, 1.4);
-    lamp.castShadow = index < SHADOWS;
-    lamp.shadow.mapSize.set(512, 512);
-    lamp.shadow.bias = -0.004;
-    lamp.shadow.normalBias = 0.04;
-    return lamp;
-  });
   private clouds: Mesh | undefined;
   private view: Parameters<Stage["render"]> | undefined;
   private lowest = 0;
@@ -126,25 +110,15 @@ export class Stage {
     fogStrength: { value: 0 },
     lightMap: { value: blank() },
   };
+  // After the fog, which its materials take.
+  private readonly props = new Furniture((material) => this.cover(material, "prop"));
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true });
     this.renderer.toneMapping = NeutralToneMapping;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.autoUpdate = false;
-    const generator = new PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.surroundings = generator.fromScene(room, 0.04).texture;
-    room.dispose();
-    generator.dispose();
+    this.lights = new Lights(this.renderer, this.scene);
     this.scene.background = new Color(OBSIDIAN);
-    this.scene.environment = this.surroundings;
-    this.scene.environmentIntensity = 0.45;
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.normalBias = 0.03;
-    this.scene.add(new AmbientLight("#f3ece4", 0.5), this.sun, this.sun.target);
-    this.scene.add(this.table, this.bases, this.model, ...this.lamps);
+    this.scene.add(this.table, this.bases, this.model, this.props);
   }
 
   /** The floor of the scene: its image, or a plain slab. */
@@ -171,14 +145,17 @@ export class Stage {
     floor.name = "floor";
     floor.position.set(columns / 2, 0, rows / 2);
     this.table.add(floor);
-
-    const size = Math.max(columns, rows);
-    this.sun.target.position.set(columns / 2, 0, rows / 2);
-    this.sun.position.set(columns / 2 - size * 0.5, size, rows / 2 + size * 0.35);
-    const { camera } = this.sun.shadow;
-    [camera.left, camera.right, camera.top, camera.bottom] = [-size, size, size, -size];
-    [camera.near, camera.far] = [0.1, size * 3];
-    camera.updateProjectionMatrix();
+    // The floor is as bright as its image, so what darkens it is a sheet with only the shadows.
+    const sheet = shadowSheet("table-shadows", this.fog, {
+      inputs: FOG_INPUTS,
+      after: `${HIDDEN_PART}\ngl_FragColor.a *= 1.0 - hiddenPart;`,
+    });
+    const shadows = new Mesh(plane.clone(), sheet);
+    shadows.name = "shadows";
+    shadows.position.copy(floor.position);
+    shadows.receiveShadow = true;
+    this.table.add(shadows);
+    this.lights.frame(columns, rows);
     this.layDown();
   }
 
@@ -215,7 +192,9 @@ export class Stage {
   setLighting(
     { columns, rows }: Pick<SeenScene, "columns" | "rows">,
     picture: Uint8ClampedArray<ArrayBuffer> | undefined,
+    sky: LightLevel = "bright",
   ): void {
+    this.lights.setSky(sky);
     this.fog.lightMap.value.dispose();
     this.fog.lightMap.value = picture ? lightMapOf(picture, columns, rows) : blank();
   }
@@ -296,18 +275,28 @@ export class Stage {
     this.lowest = bounds ? Math.min(0, bounds.min.z) - 0.02 : 0;
     const floor = this.table.getObjectByName("floor");
     if (floor) floor.position.y = this.lowest;
+    const shadows = this.table.getObjectByName("shadows");
+    if (shadows) {
+      shadows.position.y = this.lowest + 0.004;
+      // A model brings its own floor.
+      shadows.visible = bounds === undefined;
+    }
     this.renderer.shadowMap.needsUpdate = true;
   }
 
   /** What stands on the grid under each token; its face is drawn by the page. */
-  setTokens(tokens: readonly SeenToken[]): void {
+  setTokens(tokens: readonly SeenToken[], standings: readonly Standing[]): void {
     disposeOf(this.bases);
     this.bases.clear();
-    this.light(tokens);
-    for (const { position, size, color, hidden } of tokens) {
+    this.props.put(standings);
+    this.lights.shine(tokens, standings);
+    this.renderer.shadowMap.needsUpdate = true;
+    const drawn = new Set(standings.map(({ token }) => token.id));
+    for (const { id, position, size, color, hidden } of tokens) {
+      if (drawn.has(id)) continue;
       const side = squaresOf(size);
-      const height = position.elevation / FEET_PER_SQUARE;
       const [x, y] = [position.x + side / 2, position.y + side / 2];
+      const height = groundUnder(standings, { x, y, elevation: position.elevation });
       const add = (radius: number, thick: number, z: number, tint: string) => {
         const base = new Mesh(
           new CylinderGeometry(radius, radius, thick, 48),
@@ -323,29 +312,11 @@ export class Stage {
       };
       add(side * 0.46, 0.06, height, OBSIDIAN);
       add(side * 0.4, 0.08, height, color);
-      if (height === 0) continue;
+      if (position.elevation === 0) continue;
       // Off the ground, a post and a mark tell which squares are under it.
       add(0.035, Math.abs(height), Math.min(0, height), BONE);
       add(side * 0.2, 0.05, 0, BONE);
     }
-  }
-
-  /** The lamps that reach farthest shine on the model; the floor has its own drawing of them all. */
-  private light(tokens: readonly SeenToken[]): void {
-    const lit = tokens
-      .flatMap((token) => glowsOf([token]).map((glow) => ({ glow, token })))
-      .sort((a, b) => b.glow.bright + b.glow.dim - (a.glow.bright + a.glow.dim));
-    for (const [index, lamp] of this.lamps.entries()) {
-      const { glow, token } = lit[index] ?? {};
-      lamp.intensity = glow ? 6 : 0;
-      if (!glow || !token) continue;
-      const z = token.position.elevation / FEET_PER_SQUARE + Math.max(0.6, glow.body * 1.4);
-      lamp.position.copy(toWorld({ x: glow.x, y: glow.y, z }));
-      lamp.distance = glow.body + glow.bright + glow.dim;
-      const [red, green, blue] = glow.color;
-      lamp.color.setRGB(red / 255, green / 255, blue / 255, SRGBColorSpace);
-    }
-    this.renderer.shadowMap.needsUpdate = true;
   }
 
   render(orbit: Orbit, { width, height }: { width: number; height: number }): void {
@@ -365,37 +336,27 @@ export class Stage {
   }
 
   dispose(): void {
+    this.props.dispose();
+    this.props.removeFromParent();
     disposeOf(this.scene);
     this.fog.fogMap.value.dispose();
     this.fog.lightMap.value.dispose();
-    for (const lamp of this.lamps) lamp.dispose();
-    this.surroundings.dispose();
-    this.sun.dispose();
+    this.lights.dispose();
     this.renderer.dispose();
   }
 
   /**
-   * Draws the grid and the fog on a material. The grid follows every surface that looks upwards,
-   * whatever its height. A covered floor is painted with the color of the fog, and anything that
-   * stands on a covered square is cut away, so players cannot see what is there.
+   * Draws the grid and the fog on a material. The grid follows every surface of a model that looks
+   * upwards, but only the floors among the props. A covered floor is painted with the color of the
+   * fog, and anything that stands on a covered square is cut away, so players cannot see what is
+   * there.
    */
-  private cover(material: Material, how: "paint" | "cut"): void {
-    material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.fog);
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vTable;")
-        .replace("#include <project_vertex>", `#include <project_vertex>\n${ON_TABLE}`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\n${FOG_INPUTS}`)
-        .replace(
-          "#include <clipping_planes_fragment>",
-          `#include <clipping_planes_fragment>
-          ${HIDDEN_PART}
-          ${how === "cut" ? "if (hiddenPart > 0.99) discard;" : ""}`,
-        )
-        .replace("#include <colorspace_fragment>", `#include <colorspace_fragment>\n${GRID_AND_FOG}`);
-    };
-    material.customProgramCacheKey = () => `table-${how}`;
+  private cover(material: Material, how: "paint" | "cut" | "prop"): void {
+    extend(material, `table-${how}`, this.fog, {
+      inputs: FOG_INPUTS,
+      before: `${HIDDEN_PART}\n${how === "paint" ? "" : "if (hiddenPart > 0.99) discard;"}`,
+      after: [LAMPLIGHT, gridUpTo(how === "prop" ? FLOOR_HEIGHT : undefined), FOG].join("\n"),
+    });
   }
 }
 
@@ -421,16 +382,7 @@ function lightMapOf(picture: Uint8ClampedArray, columns: number, rows: number): 
   return map;
 }
 
-const ON_TABLE = /* glsl */ `
-  vec4 onTable = vec4(transformed, 1.0);
-  #ifdef USE_INSTANCING
-    onTable = instanceMatrix * onTable;
-  #endif
-  vTable = (modelMatrix * onTable).xyz;
-`;
-
 const FOG_INPUTS = /* glsl */ `
-  varying vec3 vTable;
   uniform sampler2D fogMap;
   uniform vec2 fogSize;
   uniform float fogStrength;
@@ -479,21 +431,14 @@ const HIDDEN_PART = /* glsl */ `
   float hiddenPart = fogStrength * covered;
 `;
 
-/** Lines keep their width on the screen, and fade where the squares are too small to count. */
-const GRID_AND_FOG = /* glsl */ `
+const LAMPLIGHT = /* glsl */ `
   if (!outside) {
     vec4 lamplight = texture2D(lightMap, fogAt);
     gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - lamplight.a) + lamplight.rgb;
   }
-  vec2 squareStep = max(fwidth(vTable.xz), vec2(0.00001));
-  vec2 toLine = abs(fract(vTable.xz - 0.5) - 0.5) / squareStep;
-  float gridLine = 1.0 - smoothstep(0.6, 1.6, min(toLine.x, toLine.y));
-  gridLine *= 1.0 - smoothstep(0.08, 0.2, max(squareStep.x, squareStep.y));
-  vec3 surface = normalize(cross(dFdx(vTable), dFdy(vTable)));
-  if (outside || abs(surface.y) < 0.7) gridLine = 0.0;
-  float brightness = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-  vec3 gridColor = brightness > 0.3 ? vec3(0.078, 0.063, 0.055) : vec3(0.953, 0.902, 0.827);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, gridColor, gridLine * 0.35);
+`;
+
+const FOG = /* glsl */ `
   if (hiddenPart > 0.0) {
     float billow = fogClouds > 0.0 ? cloudAt(vTable.xz) : 0.45;
     gl_FragColor.rgb = mix(gl_FragColor.rgb, cloudColor(billow, covered), hiddenPart);

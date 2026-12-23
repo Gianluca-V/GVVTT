@@ -655,6 +655,12 @@ export const es = {
     bright: "Luz brillante (pies)",
     dim: "Luz tenue más allá (pies)",
     lightHint: "Antorcha: 20 y 20. Lámpara: 15 y 30. Vela: 5 y 5.",
+    model: "Modelo",
+    noModel: "Sin modelo: una ficha redonda",
+    rotation: "Giro (grados)",
+    turn: "Girar",
+    turnKey: "R",
+    fixed: "Es parte del lugar: no se arrastra y los jugadores lo recuerdan",
   },
   light: {
     shines: "Emite luz",

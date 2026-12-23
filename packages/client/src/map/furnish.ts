@@ -1,0 +1,252 @@
+import { SIZES, squaresOf } from "@gvvtt/rules";
+import {
+  Group,
+  InstancedMesh,
+  type Material,
+  Matrix4,
+  MeshDepthMaterial,
+  MeshDistanceMaterial,
+  Quaternion,
+  RGBADepthPacking,
+  Vector3,
+} from "three";
+import { boxOf, modelOf, propOf, sideOf } from "../models";
+import type { Built, Shelf } from "../models/kit";
+import { createMaterials, type Surface } from "../models/surfaces";
+import type { SeenToken } from "../table/model";
+import type { Point } from "./camera";
+import type { Place } from "./orbit";
+
+const FEET_PER_SQUARE = 5;
+
+/** A token with a model, where it stands on the map. */
+export interface Standing extends Place {
+  token: SeenToken;
+  model: Built;
+  /** Radians, clockwise as seen from above. */
+  turn: number;
+  scale: number;
+  /** What it stands on, when it is a piece of furniture. */
+  on?: Standing;
+}
+
+/** Up to this height, something is a floor to whatever is on it. */
+const STEP = 0.06;
+/** The same for what is part of the place, such as a stage. */
+const PLATFORM = 0.35;
+/** Squares that something small moves to be on top of the furniture that shares its square. */
+const NUDGE = 0.6;
+/** Tiny things that go on the ground or on a wall. */
+const ON_THE_GROUND = new Set(["torches", "mechanisms"]);
+const ON_A_WALL = new Set(["lantern-wall"]);
+/** Small things, besides the tiny ones, that go on top of a table. */
+const ON_TOP = new Set(["writings", "riches"]);
+
+function climbs(id: string): boolean {
+  const { size, category } = propOf(id) ?? {};
+  if (!category || ON_THE_GROUND.has(category) || ON_A_WALL.has(id)) return false;
+  return size === "tiny" || (size === "small" && ON_TOP.has(category));
+}
+
+/** Floors first, then the rest of the place, and at last what is loose, the biggest first. */
+function layerOf({ model, fixed }: SeenToken): number {
+  if (model && propOf(model)?.category === "floors") return 0;
+  return fixed ? 1 : 2;
+}
+
+/** Where each token with a known model stands: a candle goes on top of the table under it. */
+export function arrange(tokens: readonly SeenToken[]): Standing[] {
+  const placed: Standing[] = [];
+  const order = tokens
+    .filter(({ model }) => model)
+    .sort(
+      (a, b) =>
+        layerOf(a) - layerOf(b) || SIZES.indexOf(b.size) - SIZES.indexOf(a.size),
+    );
+  for (const token of order) {
+    const { model: id = "", color, position, size, rotation = 0 } = token;
+    const model = modelOf(id, color);
+    if (!model) continue;
+    const half = squaresOf(size) / 2;
+    const standing: Standing = {
+      token,
+      model,
+      x: position.x + half,
+      y: position.y + half,
+      z: position.elevation / FEET_PER_SQUARE,
+      turn: (rotation * Math.PI) / 180,
+      scale: (half * 2) / sideOf(id),
+    };
+    settle(standing, placed, climbs(id));
+    placed.push(standing);
+  }
+  return placed;
+}
+
+const areaOf = (model: Built): Shelf => {
+  const { min, max } = boxOf(model);
+  return model.shelf ?? [min.x, min.z, max.x, max.z];
+};
+
+/** Puts something on the highest thing that can hold it. */
+function settle(standing: Standing, placed: readonly Standing[], isSmall: boolean): void {
+  const { x, y, z } = standing;
+  const { min, max } = boxOf(standing.model);
+  const own = (Math.max(max.x - min.x, max.z - min.z) / 2) * standing.scale;
+  for (const under of placed) {
+    if (under.token.position.elevation !== standing.token.position.elevation) continue;
+    const rise = under.model.top * under.scale;
+    if (rise === 0 || under.z + rise <= standing.z) continue;
+    const isGround = rise <= STEP || (under.token.fixed === true && rise <= PLATFORM);
+    if (!isGround && !isSmall) continue;
+    const at = within(under, { x, y }, isGround ? 0 : own);
+    if (Math.hypot(at.x - x, at.y - y) > (isGround ? 0.001 : NUDGE)) continue;
+    Object.assign(standing, at, { z: under.z + rise });
+    if (isGround) delete standing.on;
+    else standing.on = under;
+  }
+}
+
+/** The closest point to a place that is on top of something, at some distance from its edges. */
+function within(under: Standing, { x, y }: Point, margin: number): Point {
+  const { turn, scale } = under;
+  const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
+  const [away, down] = [(x - under.x) / scale, (y - under.y) / scale];
+  const [left, back, right, front] = areaOf(under.model);
+  const inside = (value: number, low: number, high: number) => {
+    const free = Math.min(margin / scale, (high - low) / 2);
+    return Math.min(high - free, Math.max(low + free, value));
+  };
+  return standingAt(under, [
+    inside(away * cos + down * sin, left, right),
+    0,
+    inside(down * cos - away * sin, back, front),
+  ]);
+}
+
+/** Where a point of a model is on the map. */
+export function standingAt(
+  { x, y, z, turn, scale }: Standing,
+  [across, up, front]: readonly [number, number, number],
+): Place {
+  const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
+  return {
+    x: x + (across * cos - front * sin) * scale,
+    y: y + (across * sin + front * cos) * scale,
+    z: z + up * scale,
+  };
+}
+
+/** The height of the floor of a square, for what has no model. */
+export function groundUnder(placed: readonly Standing[], { x, y, elevation }: SeenToken["position"]) {
+  let height = elevation / FEET_PER_SQUARE;
+  for (const under of placed) {
+    if (under.token.position.elevation !== elevation || !under.token.fixed) continue;
+    const rise = under.model.top * under.scale;
+    if (rise === 0 || rise > PLATFORM) continue;
+    const at = within(under, { x, y }, 0);
+    if (Math.hypot(at.x - x, at.y - y) < 0.001) height = Math.max(height, under.z + rise);
+  }
+  return height;
+}
+
+/** The corners of the box around a model: the four of its base, and the four over them. */
+export function cornersOf(standing: Standing): Place[] {
+  const { min, max } = boxOf(standing.model);
+  return [Math.max(0, min.y), max.y].flatMap((up) =>
+    (
+      [
+        [min.x, min.z],
+        [max.x, min.z],
+        [max.x, max.z],
+        [min.x, max.z],
+      ] as const
+    ).map(([across, front]) => standingAt(standing, [across, up, front])),
+  );
+}
+
+/** Whether something is part of the ground, and never covers what is behind it. */
+export const isGround = (standing: Standing): boolean =>
+  boxOf(standing.model).max.y * standing.scale <= PLATFORM && standing.on === undefined;
+
+/** Which of these surfaces let the light through. */
+const CLEAR = new Set<Surface>(["glass", "water", "fire"]);
+
+/** Everything that decides how the models look, to draw them again only when it changes. */
+export const lookOf = (standings: readonly Standing[]): string =>
+  standings
+    .map(({ token: { model, color, hidden }, x, y, z, turn, scale }) =>
+      [model, color, hidden, x, y, z, turn, scale].join(),
+    )
+    .join(";");
+
+/**
+ * The models on the map. Those that are the same are drawn at once, since a forest has the same
+ * tree many times. `cover` adds the fog and the grid of the map to what they are made of.
+ */
+export class Furniture extends Group {
+  private readonly solid: Record<Surface, Material>;
+  private readonly ghost: Record<Surface, Material>;
+  private readonly shadow = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+  private readonly lampShadow = new MeshDistanceMaterial();
+  private look = "";
+
+  constructor(cover: (material: Material) => void = () => undefined) {
+    super();
+    this.solid = createMaterials(false, cover);
+    this.ghost = createMaterials(true, cover);
+    cover(this.shadow);
+    cover(this.lampShadow);
+  }
+
+  /** Whether something changed. */
+  put(standings: readonly Standing[]): boolean {
+    const look = lookOf(standings);
+    if (look === this.look) return false;
+    this.look = look;
+    this.empty();
+    for (const same of Map.groupBy(standings, alike).values()) {
+      const [first] = same;
+      if (!first) continue;
+      const { hidden } = first.token;
+      for (const [surface, shape] of first.model.parts) {
+        const mesh = new InstancedMesh(shape, (hidden ? this.ghost : this.solid)[surface], same.length);
+        for (const [index, standing] of same.entries()) mesh.setMatrixAt(index, matrixOf(standing));
+        mesh.castShadow = !hidden && !CLEAR.has(surface);
+        mesh.receiveShadow = surface !== "fire";
+        mesh.customDepthMaterial = this.shadow;
+        mesh.customDistanceMaterial = this.lampShadow;
+        this.add(mesh);
+      }
+    }
+    return true;
+  }
+
+  /** The shapes stay: every map shares them. */
+  private empty(): void {
+    for (const mesh of this.children as InstancedMesh[]) mesh.dispose();
+    this.clear();
+  }
+
+  dispose(): void {
+    this.empty();
+    for (const materials of [this.solid, this.ghost]) {
+      for (const material of Object.values(materials)) material.dispose();
+    }
+    this.shadow.dispose();
+    this.lampShadow.dispose();
+  }
+}
+
+const alike = ({ token: { model, color, hidden } }: Standing) => `${model} ${color} ${hidden}`;
+
+const UP = new Vector3(0, 1, 0);
+
+/** The grid has its rows towards the viewer and its heights upwards, as three.js expects. */
+function matrixOf({ x, y, z, turn, scale }: Standing): Matrix4 {
+  return new Matrix4().compose(
+    new Vector3(x, z, y),
+    new Quaternion().setFromAxisAngle(UP, -turn),
+    new Vector3(scale, scale, scale),
+  );
+}

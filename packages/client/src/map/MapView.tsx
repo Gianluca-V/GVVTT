@@ -1,5 +1,5 @@
 import type { Command } from "@gvvtt/server";
-import { distanceBetween, fogStyleOf, pathLength, squaresOf } from "@gvvtt/rules";
+import { backOf, distanceBetween, fogStyleOf, joins, pathLength, squaresOf, type Wall } from "@gvvtt/rules";
 import {
   Box as BoxIcon,
   BrickWall,
@@ -34,7 +34,7 @@ import {
 } from "react";
 import { t } from "../i18n";
 import { carried } from "../prep/carry";
-import { cornerFor, dropCommand, pictureCommand, sizeOf } from "../prep/place";
+import { cornerFor, dropCommand, pictureCommand, sizeOf, turnCommand } from "../prep/place";
 import { combatOf, type Position, type SeenScene, type SeenToken, visionOf } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
@@ -43,15 +43,30 @@ import { type Point, SQUARE } from "./camera";
 import { type Area, areaBetween, coverOf, shadesOf } from "./fog";
 import { FogLayer } from "./FogLayer";
 import { type Lens, useFlatLens, useOrbitLens } from "./lens";
+import type { Standing } from "./furnish";
 import type { Place, Seen } from "./orbit";
 import { glowsOf, lightingOf } from "./lighting";
 import { LightLayer } from "./LightLayer";
+import { hullOf, PropMarks } from "./PropMarks";
 import { SelectedToken } from "./SelectedToken";
 import { TokenMark } from "./TokenMark";
 import { nearestWall, type Stroke, stretchesOf } from "./walls";
 import { WallsLayer } from "./WallsLayer";
 
 const Stage3D = lazy(() => import("./Stage3D"));
+const FlatProps = lazy(() => import("./FlatProps"));
+
+/** The models, which load apart and only when a map has some. */
+type Models = typeof import("./furnish");
+function useModels(isNeeded: boolean) {
+  const [models, setModels] = useState<Models>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!isNeeded || models) return;
+    import("./furnish").then(setModels, () => setFailed(true));
+  }, [isNeeded, models]);
+  return { models, failed, fail: () => setFailed(true) };
+}
 
 type Tool = "move" | "measure" | "reveal" | "cover" | Stroke | "erase" | "light";
 
@@ -168,7 +183,8 @@ function SceneMap({
   const [focus] = useState((): Point => {
     const own = isGm ? undefined : tokens.find(({ actor }) => controls(actor));
     const acting = combatOf(entries, scene.id)?.currentTokenId;
-    const token = own ?? tokens.find(({ id }) => id === acting) ?? tokens[0];
+    const token =
+      own ?? tokens.find(({ id }) => id === acting) ?? tokens.find(({ model }) => !model);
     if (!token) return { x: columns / 2, y: rows / 2 };
     const half = squaresOf(token.size) / 2;
     return { x: token.position.x + half, y: token.position.y + half };
@@ -177,6 +193,26 @@ function SceneMap({
   const flat = useFlatLens(scene, box, focus);
   const orbit = useOrbitLens(scene, box, focus);
   const lens: Lens = solid ? orbit : flat;
+
+  const shown = useMemo(
+    () =>
+      tokens
+        .map((token) => (drag?.token.id === token.id ? { ...token, position: drag.to } : token))
+        // The small ones on top: a candle on a table must stay within reach.
+        .sort((a, b) => squaresOf(b.size) - squaresOf(a.size)),
+    [tokens, drag],
+  );
+  const { models, failed: noModels, fail: dropModels } = useModels(shown.some(({ model }) => model));
+  const standings = useMemo(
+    () => (models && !noModels ? models.arrange(shown) : []),
+    [models, noModels, shown],
+  );
+  /** The tokens with a face of their own: creatures, and what has no model that can be drawn. */
+  const faces = useMemo(() => {
+    const drawn = new Set(standings.map(({ token }) => token.id));
+    return shown.filter(({ id, model }) => !drawn.has(id) && (!model || models || noModels));
+  }, [shown, standings, models, noModels]);
+  const sky = scene.fog && scene.autoVision ? (vision?.light ?? "bright") : "bright";
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -236,7 +272,7 @@ function SceneMap({
       const { x, y, square } = lens.seen(faceOf(token));
       return Math.hypot(x - point.x, y - point.y) - (squaresOf(token.size) * square) / 2;
     };
-    const [closest] = [...tokens].sort((a, b) => reach(a) - reach(b));
+    const [closest] = [...faces].sort((a, b) => reach(a) - reach(b));
     return closest && reach(closest) <= FINGER ? closest : undefined;
   };
 
@@ -264,6 +300,9 @@ function SceneMap({
     const pixels = pointerType === "touch" ? NEAR_WALL.touch : NEAR_WALL.mouse;
     return nearestWall(among, at, pixels / lens.seen({ ...at, z: 0 }).square);
   };
+
+  const swing = ({ from, to, door }: Wall) =>
+    run({ type: "door.set", sceneId: scene.id, from, to, open: door === "closed" });
 
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button > (solid ? 2 : 1)) return;
@@ -352,8 +391,13 @@ function SceneMap({
         const { token, grabbed } = current;
         const distance = Math.hypot(point.x - grabbed.x, point.y - grabbed.y);
         if (!current.moved && distance < SHAKE) return;
+        if (!controls(token.actor) || token.fixed) {
+          // What does not move is part of the map, which does.
+          gesture.current = { kind: "pan", last: point, moved: true };
+          lens.pan(grabbed, point);
+          return;
+        }
         current.moved = true;
-        if (!controls(token.actor)) return;
         // The face is grabbed at its own height, not where it covers the floor.
         const { z } = faceOf(token);
         const [from, to] = [lens.at(grabbed, z), lens.at(point, z)];
@@ -393,21 +437,18 @@ function SceneMap({
         const doors = walls?.filter((wall) => wall.door);
         const door = event.button === 0 ? wallAt(point, pointerType, doors) : undefined;
         if (!door) return select(undefined);
-        const { from, to } = door;
-        await run({
-          type: "door.set",
-          sceneId: scene.id,
-          from,
-          to,
-          open: door.door === "closed",
-        });
+        await swing(door);
         return;
       }
       case "token": {
         const { token, moved } = current;
         if (!moved) {
-          if (event.shiftKey) aim(target?.id === token.id ? undefined : token.id);
-          else select(token.id);
+          if (event.shiftKey) return aim(target?.id === token.id ? undefined : token.id);
+          select(token.id);
+          // The model of a door swings with the door of the walls that it stands on.
+          const back = token.fixed && token.model ? backOf(token) : undefined;
+          const door = back && walls?.find((wall) => wall.door && joins(wall, back.from, back.to));
+          if (door) await swing(door);
           return;
         }
         if (!drag) return;
@@ -474,7 +515,7 @@ function SceneMap({
       event.preventDefault();
       if (solid && event.shiftKey) return orbit.turn(-step[0] * 0.2, -step[1] * 0.1);
       const [x, y] = lens.step(...step);
-      if (selected && controls(selected.actor)) {
+      if (selected && controls(selected.actor) && !selected.fixed) {
         const { position } = selected;
         const to = clampFor(selected, { x: position.x + x, y: position.y + y });
         if (to.x !== position.x || to.y !== position.y) void moveToken(selected, to);
@@ -532,24 +573,45 @@ function SceneMap({
   useEffect(() => {
     if (!isGm || !selected) return;
     const press = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Delete" || event.repeat || isWriting(event.target)) return;
+      const isTurn =
+        event.key.toLowerCase() === "r" && selected.model && !event.ctrlKey && !event.metaKey;
+      if ((event.key !== "Delete" && !isTurn) || event.repeat || isWriting(event.target)) return;
       if (document.querySelector("dialog[open]")) return;
       event.preventDefault();
-      void remove("token", selected.id);
+      void (isTurn ? run(turnCommand(selected)) : remove("token", selected.id));
     };
     document.addEventListener("keydown", press);
     return () => document.removeEventListener("keydown", press);
   });
 
-  const shown = useMemo(
-    () =>
-      tokens
-        .map((token) => (drag?.token.id === token.id ? { ...token, position: drag.to } : token))
-        // The small ones on top: a candle on a table must stay within reach.
-        .sort((a, b) => squaresOf(b.size) - squaresOf(a.size)),
-    [tokens, drag],
-  );
   const line = lineFor();
+  const shapes = solid ? solidShapes() : flatShapes();
+
+  function flatShapes() {
+    return standings.map((standing) => ({
+      standing,
+      outline: (models?.cornersOf(standing).slice(0, 4) ?? []).map(({ x, y }) => ({
+        x: x * SQUARE,
+        y: y * SQUARE,
+      })),
+    }));
+  }
+
+  /** What is nearer covers what is farther, except the ground, which never covers anything. */
+  function solidShapes() {
+    const closeness = (standing: Standing): number => {
+      if (models?.isGround(standing)) return -1;
+      const own = lens.seen(standing).square;
+      return standing.on ? Math.max(own, closeness(standing.on)) + 0.01 : own;
+    };
+    return standings
+      .map((standing) => ({ standing, near: closeness(standing) }))
+      .sort((a, b) => a.near - b.near)
+      .map(({ standing }) => ({
+        standing,
+        outline: hullOf((models?.cornersOf(standing) ?? []).map((corner) => lens.seen(corner))),
+      }));
+  }
 
   /** At most one distance shows at a time: a drag, then the ruler, then the target. */
   function lineFor(): Line | undefined {
@@ -629,13 +691,18 @@ function SceneMap({
                 cover={cover}
                 lighting={lighting}
                 fogStyle={fogStyle}
+                sky={sky}
                 tokens={shown}
+                standings={standings}
                 orbit={orbit.orbit}
                 box={box}
                 seeThrough={isGm}
                 onFail={onFail}
               />
             </Suspense>
+            {standings.length ? (
+              <PropMarks shapes={shapes} {...box} movingId={drag?.token.id} />
+            ) : null}
             {walls ? <WallsLayer walls={walls} place={lens.seen} {...box} /> : null}
             {stroke ? (
               <WallsLayer
@@ -648,7 +715,7 @@ function SceneMap({
             {area ? <AreaOutline {...area} lens={lens} box={box} /> : null}
             {landing ? <AreaOutline area={landing} revealed lens={lens} box={box} /> : null}
             {line ? <DistanceLine {...line} place={lens.seen} {...box} /> : null}
-            {shown.map((token) => {
+            {faces.map((token) => {
               const { x, y, square } = lens.seen(faceOf(token));
               const scale = square / SQUARE;
               const half = (squaresOf(token.size) * square) / 2;
@@ -691,6 +758,19 @@ function SceneMap({
               />
             ) : null}
             <div className={scene.map2d ? "world-grid world-grid-over" : "world-grid"} />
+            {standings.length ? (
+              <Suspense>
+                <FlatProps
+                  scene={scene}
+                  sky={sky}
+                  tokens={shown}
+                  standings={standings}
+                  camera={camera}
+                  box={box}
+                  onFail={dropModels}
+                />
+              </Suspense>
+            ) : null}
             {lighting ? <LightLayer columns={columns} rows={rows} picture={lighting} /> : null}
             {cover ? (
               <FogLayer
@@ -700,6 +780,9 @@ function SceneMap({
                 style={fogStyle}
                 seeThrough={isGm}
               />
+            ) : null}
+            {standings.length ? (
+              <PropMarks shapes={shapes} width={width} height={height} movingId={drag?.token.id} />
             ) : null}
             {walls ? (
               <WallsLayer walls={walls} place={onSheet} width={width} height={height} />
@@ -714,7 +797,7 @@ function SceneMap({
               />
             ) : null}
             {line ? <DistanceLine {...line} place={onSheet} width={width} height={height} /> : null}
-            {shown.map((token) => (
+            {faces.map((token) => (
               <TokenMark key={token.id} token={token} moving={drag?.token.id === token.id} />
             ))}
             {area ? <FlatArea {...area} /> : null}

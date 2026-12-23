@@ -1,9 +1,10 @@
-import type { FogStyle } from "@gvvtt/rules";
+import type { FogStyle, LightLevel } from "@gvvtt/rules";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import type { SeenScene, SeenToken } from "../table/model";
 import { assetUrl } from "../ui/controls";
 import { drift } from "./clouds";
+import type { Standing } from "./furnish";
 import type { Orbit } from "./orbit";
 import { disposeOf, loadModel, Stage } from "./Stage";
 
@@ -13,7 +14,9 @@ export default function Stage3D({
   cover,
   lighting,
   fogStyle,
+  sky,
   tokens,
+  standings,
   orbit,
   box,
   seeThrough,
@@ -25,7 +28,10 @@ export default function Stage3D({
   /** The night and the lamps, as a picture over the scene. */
   lighting: Uint8ClampedArray<ArrayBuffer> | undefined;
   fogStyle: FogStyle;
+  /** The light of the scene, for the models of the tokens. */
+  sky: LightLevel;
   tokens: readonly SeenToken[];
+  standings: readonly Standing[];
   orbit: Orbit;
   box: { width: number; height: number };
   seeThrough: boolean;
@@ -105,8 +111,11 @@ export default function Stage3D({
     () => stage?.setFog(scene, cover, fogStyle, seeThrough),
     [stage, columns, rows, cover, fogStyle, seeThrough],
   );
-  useEffect(() => stage?.setLighting(scene, lighting), [stage, columns, rows, lighting]);
-  useEffect(() => stage?.setTokens(tokens), [stage, tokens]);
+  useEffect(
+    () => stage?.setLighting(scene, lighting, model ? "bright" : sky),
+    [stage, columns, rows, lighting, model, sky],
+  );
+  useEffect(() => stage?.setTokens(tokens, standings), [stage, tokens, standings]);
   useEffect(() => stage?.placeModel(scene), [stage, map3d, loaded]);
   useEffect(() => stage?.render(orbit, box));
   const isCovered = cover !== undefined;
