@@ -1,4 +1,4 @@
-import { type Item, nameColorOf, shownFacts, TOKEN_FACTS } from "@gvvtt/rules";
+import { isFloor, type Item, nameColorOf, shownFacts, sidesOf, TOKEN_FACTS } from "@gvvtt/rules";
 import type { EntityOf } from "@gvvtt/server";
 import { useWorkshop } from "../catalog/Details";
 import { t } from "../i18n";
@@ -194,13 +194,19 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
   const { draft, set, changes } = useDraft(saved);
   const { entries } = useTable();
   const campaign = entries.get("campaign:main") as Campaign | undefined;
-  const models = useWorkshop(true)
-    ?.PROP_CATEGORIES.filter(({ group }) => group !== "people")
+  const workshop = useWorkshop(true);
+  const models = workshop?.PROP_CATEGORIES.filter(({ group }) => group !== "people")
     .flatMap(({ name: category, props }) =>
       props.map(({ id, name }) => [id, `${category}: ${name}`] as const),
     );
   // A thing chooses among the props, and somebody among the people and the creatures.
   const isSomebody = draft.actor !== undefined || isFigure(draft);
+  const paint = (color: string) => {
+    const prop = workshop?.PROPS.find(({ id }) => id === draft.model);
+    const light = prop && workshop?.lightAfter(prop, draft.light, draft.color ?? prop.color, color);
+    set({ color, ...(light ? { light } : {}) });
+  };
+  const sides = sidesOf({ ...draft, size: draft.size ?? "medium" });
   return (
     <EntityForm kind="token" id={id} title={t.token.title} changes={changes}>
       <TextField
@@ -211,13 +217,34 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
         required
       />
       <div className="fields">
-        <SelectField
-          label={t.token.size}
-          value={draft.size}
-          onChange={(size) => set({ size })}
-          choices={choicesOf(t.sizes)}
-          required
-        />
+        {isFloor(draft.model) ? (
+          <>
+            <NumberField
+              label={t.token.columns}
+              value={sides.columns}
+              onChange={(columns) => set({ area: { ...sides, columns: columns ?? 1 } })}
+              min={1}
+              max={200}
+              required
+            />
+            <NumberField
+              label={t.token.rows}
+              value={sides.rows}
+              onChange={(rows) => set({ area: { ...sides, rows: rows ?? 1 } })}
+              min={1}
+              max={200}
+              required
+            />
+          </>
+        ) : (
+          <SelectField
+            label={t.token.size}
+            value={draft.size}
+            onChange={(size) => set({ size })}
+            choices={choicesOf(t.sizes)}
+            required
+          />
+        )}
         <NumberField
           label={t.token.elevation}
           value={draft.position?.elevation}
@@ -232,7 +259,7 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
           <input
             type="color"
             value={draft.color ?? "#888888"}
-            onChange={({ target }) => set({ color: target.value })}
+            onChange={({ target }) => paint(target.value)}
           />
         </label>
       </div>

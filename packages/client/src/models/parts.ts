@@ -353,14 +353,15 @@ export function masonry(
 }
 
 /** Flat stones over the floor of a square. */
-export function flagstones(kit: Kit, color: string, side: number, count: number, thick: number, { gap = 0.014, vary = 0.13, colors = [color] as readonly string[], skip = 0, surface = "stone" as Surface } = {}) {
+export function flagstones(kit: Kit, color: string, side: number, count: number, thick: number, { deep = side, gap = 0.014, vary = 0.13, colors = [color] as readonly string[], skip = 0, surface = "stone" as Surface, isFine = true } = {}) {
   const each = side / count;
-  for (let row = 0; row < count; row++) {
+  const rows = Math.round(deep / each);
+  for (let row = 0; row < rows; row++) {
     for (let column = 0; column < count; column++) {
       if (kit.any() < skip) continue;
       kit.box(surface, colors[(row + column) % colors.length] ?? color, [each - gap, thick * kit.any(0.82, 1), each - gap], [
-        -side / 2 + each * (column + 0.5), 0, -side / 2 + each * (row + 0.5),
-      ], { vary, bevel: Math.min(0.012, thick * 0.3) });
+        -side / 2 + each * (column + 0.5), 0, -deep / 2 + each * (row + 0.5),
+      ], { vary, bevel: isFine ? Math.min(0.012, thick * 0.3) : 0 });
     }
   }
 }

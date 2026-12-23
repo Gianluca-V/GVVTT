@@ -1,4 +1,5 @@
 import { skull } from "./furniture";
+import { painted } from "./floors";
 import { FLAMES, type Kit, mix, type Outline, PAINT, shade, type Spot } from "./kit";
 import { candle, chain, flagstones, masonry, rope, tuft } from "./parts";
 
@@ -91,7 +92,7 @@ const pits: Models = {
   },
   "pit-water": (kit) => {
     hole(kit, uneven(kit, [0.86, 0.8], 0.07), ["#5d4d3a", "#3d3a32"], 0.08);
-    kit.patch("water", mix(kit.tint, "#1f3a44", 0.62), [0.74, 0.69], [0, 0.007, 0], { thick: 0.008, uneven: 0.08 });
+    kit.patch("water", painted(kit, "#4f7fc4", mix("#4f7fc4", "#1f3a44", 0.62)), [0.74, 0.69], [0, 0.007, 0], { thick: 0.008, uneven: 0.08 });
     kit.patch("water", "#142830", [0.5, 0.45], [0.02, 0.01, 0], { thick: 0.008, uneven: 0.12 });
     rim(kit, 22, [0.86, 0.8], 0.24, PAINT.stone);
     for (const [x, z] of [[-0.6, 0.62], [0.72, 0.5], [0.5, -0.72]] as const) tuft(kit, [x, 0, z], 0.2, 9, 0.08);

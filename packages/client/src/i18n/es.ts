@@ -243,6 +243,14 @@ export const es = {
     target: "objetivo",
     health: { healthy: "en buen estado", bloodied: "maltrecho", down: "caído" },
     elevation: (feet: number) => (feet > 0 ? `↑${feet}` : `↓${-feet}`),
+    sides: (columns: number, rows: number) => `${columns} × ${rows}`,
+    floor: {
+      hint: "Arrastrá de una punta a la otra, o tocá donde empieza y después donde termina.",
+      end: "Ahora tocá donde termina.",
+      whole: "Cubrir todo el mapa",
+      done: "Listo",
+      stretch: "Arrastrá para cambiar el tamaño",
+    },
     help: "Flechas para mover el token elegido. Mayús y clic para marcar un objetivo. Supr lo borra, si sos el GM.",
     onlyPictures: "Al mapa se pueden soltar imágenes PNG, JPG o WebP. Un modelo 3D se elige al editar la escena.",
     helpDoors: "Con Mover, un clic en una puerta la abre o la cierra.",
@@ -644,6 +652,8 @@ export const es = {
     hidden: "Oculto para los jugadores",
     elevation: "Altura (pies)",
     size: "Tamaño",
+    columns: "Ancho (casillas)",
+    rows: "Largo (casillas)",
     color: "Color",
     image: "Imagen",
     emblem: "Dibujo",
@@ -883,6 +893,8 @@ export const es = {
     turntable: "Modelo. Arrastralo, o usá las flechas, para girarlo.",
   },
   props: {
+    floorHint:
+      "Tocá un piso y dibujalo en el mapa, de una casilla a otra. También podés arrastrarlo.",
     title: "Utilería",
     open: "Ver la utilería",
     items: "Objetos originales",

@@ -7,9 +7,10 @@ import type {
   Item,
   LightRadius,
   NpcSheet,
+  Sides,
   Size,
 } from "@gvvtt/rules";
-import { brighterOf, createContent, createSrdPack, publicItem, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
+import { brighterOf, createContent, createSrdPack, publicItem, sidesOf, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
 import type { ActorRef, EntityOf, RollResult, Scene, SceneVision, TokenDetails } from "@gvvtt/server";
 
 export type Entries = ReadonlyMap<string, unknown>;
@@ -55,6 +56,8 @@ export interface SeenToken {
   model?: string;
   /** The model that somebody uploaded for it. It goes before the other. */
   figure?: Figure;
+  /** The squares of a floor, when it is not a square of its size. */
+  area?: Sides;
   /** Degrees that the model is turned clockwise. */
   rotation?: number;
   /** Part of the place, like a wall: nobody moves it by accident. */
@@ -230,6 +233,8 @@ function withoutRarities(content: Content): Content {
 
 interface Occupied {
   size: Size;
+  model?: string | undefined;
+  area?: Sides | undefined;
   fixed?: boolean | undefined;
   position: { x: number; y: number };
 }
@@ -251,13 +256,13 @@ export function freeSquare(
     tokens.every((token) => {
       // Everything is over some floor.
       if (token.fixed) return true;
-      const other = squaresOf(token.size);
+      const other = sidesOf(token);
       const { position } = token;
       return (
         x + side <= position.x ||
-        position.x + other <= x ||
+        position.x + other.columns <= x ||
         y + side <= position.y ||
-        position.y + other <= y
+        position.y + other.rows <= y
       );
     });
   for (let ring = 0; ring <= Math.max(maxX, maxY); ring++) {
