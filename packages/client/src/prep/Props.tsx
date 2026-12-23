@@ -7,6 +7,7 @@ import { useTable } from "../table/session";
 import { Button } from "../ui/controls";
 import { EMBLEMS, Emblem, ITEM_ICONS } from "../ui/emblems";
 import { ItemName } from "../ui/ItemName";
+import { draggable } from "./carry";
 import { propCommand } from "./place";
 
 const GROUPS = Object.entries(t.props.groups) as [Prop["group"], string][];
@@ -35,7 +36,7 @@ export function Props() {
             <fieldset key={group} className="props" disabled={!scene}>
               <legend>{label}</legend>
               {workshop.PROPS.filter((prop) => prop.group === group).map((prop) => (
-                <button key={prop.id} type="button" className="prop" onClick={() => place(prop)}>
+                <button key={prop.id} type="button" className="prop" onClick={() => place(prop)} {...draggable({ kind: "prop", prop })}>
                   <Emblem icon={EMBLEMS[prop.emblem] ?? ITEM_ICONS.gear} color={prop.color} />
                   {prop.name}
                 </button>

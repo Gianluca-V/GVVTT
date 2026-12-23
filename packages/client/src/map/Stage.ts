@@ -12,6 +12,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshDepthMaterial,
+  MeshDistanceMaterial,
   MeshStandardMaterial,
   LinearFilter,
   type Material,
@@ -20,7 +21,9 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
+  PointLight,
   RedFormat,
+  RGBAFormat,
   RGBADepthPacking,
   Scene,
   ShaderMaterial,
@@ -36,6 +39,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { SeenScene, SeenToken } from "../table/model";
 import { CLOUDS, cloudValues, timeOf } from "./clouds";
 import { DETAIL } from "./fog";
+import { FINENESS, glowsOf } from "./lighting";
 import type { Bounds } from "./model3d";
 import { axesOf, FIELD_OF_VIEW, type Orbit, type Place } from "./orbit";
 
@@ -46,6 +50,10 @@ const BONE = "#f3e6d3";
 const FEET_PER_SQUARE = 5;
 /** The surface of the clouds has at most this many pieces per side. */
 const FINEST = 400;
+/** Lamps that shine on the model. A fixed number, because every change of it compiles again. */
+const LAMPS = 6;
+/** Those that also cast shadows, which cost six drawings each. */
+const SHADOWS = 2;
 
 /** The grid has its rows towards the viewer and its heights upwards, as three.js expects. */
 const toWorld = ({ x, y, z }: Place) => new Vector3(x, z, y);
@@ -74,6 +82,7 @@ export function disposeOf(root: Object3D): void {
     if (!(part instanceof Mesh)) return;
     part.geometry.dispose();
     part.customDepthMaterial?.dispose();
+    part.customDistanceMaterial?.dispose();
     for (const material of [part.material].flat() as Material[]) {
       for (const value of Object.values(material)) if (value instanceof Texture) value.dispose();
       material.dispose();
@@ -91,6 +100,14 @@ export class Stage {
   private readonly table = new Group();
   private readonly bases = new Group();
   private readonly model = new Group();
+  private readonly lamps = Array.from({ length: LAMPS }, (_, index) => {
+    const lamp = new PointLight("#ffffff", 0, 1, 1.4);
+    lamp.castShadow = index < SHADOWS;
+    lamp.shadow.mapSize.set(512, 512);
+    lamp.shadow.bias = -0.004;
+    lamp.shadow.normalBias = 0.04;
+    return lamp;
+  });
   private clouds: Mesh | undefined;
   private view: Parameters<Stage["render"]> | undefined;
   private lowest = 0;
@@ -107,6 +124,7 @@ export class Stage {
     fogHeight: { value: 0 },
     /** How much of a covered square is hidden: everything for players, a part for the GM. */
     fogStrength: { value: 0 },
+    lightMap: { value: blank() },
   };
 
   constructor(canvas: HTMLCanvasElement) {
@@ -126,7 +144,7 @@ export class Stage {
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(new AmbientLight("#f3ece4", 0.5), this.sun, this.sun.target);
-    this.scene.add(this.table, this.bases, this.model);
+    this.scene.add(this.table, this.bases, this.model, ...this.lamps);
   }
 
   /** The floor of the scene: its image, or a plain slab. */
@@ -193,6 +211,15 @@ export class Stage {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
+  /** The night and the lamps, laid over everything that stands on the table. */
+  setLighting(
+    { columns, rows }: Pick<SeenScene, "columns" | "rows">,
+    picture: Uint8ClampedArray<ArrayBuffer> | undefined,
+  ): void {
+    this.fog.lightMap.value.dispose();
+    this.fog.lightMap.value = picture ? lightMapOf(picture, columns, rows) : blank();
+  }
+
   /** A sheet over the whole scene that rises in billows wherever nothing was ever seen. */
   private raiseClouds(columns: number, rows: number): void {
     const { width, height } = (this.clouds?.geometry as PlaneGeometry | undefined)?.parameters ?? {};
@@ -245,6 +272,9 @@ export class Stage {
       });
       this.cover(shadow, "cut");
       part.customDepthMaterial = shadow;
+      const lampShadow = new MeshDistanceMaterial({ map: map ?? null, alphaTest, side });
+      this.cover(lampShadow, "cut");
+      part.customDistanceMaterial = lampShadow;
     });
     this.model.add(model);
   }
@@ -273,6 +303,7 @@ export class Stage {
   setTokens(tokens: readonly SeenToken[]): void {
     disposeOf(this.bases);
     this.bases.clear();
+    this.light(tokens);
     for (const { position, size, color, hidden } of tokens) {
       const side = squaresOf(size);
       const height = position.elevation / FEET_PER_SQUARE;
@@ -299,6 +330,24 @@ export class Stage {
     }
   }
 
+  /** The lamps that reach farthest shine on the model; the floor has its own drawing of them all. */
+  private light(tokens: readonly SeenToken[]): void {
+    const lit = tokens
+      .flatMap((token) => glowsOf([token]).map((glow) => ({ glow, token })))
+      .sort((a, b) => b.glow.bright + b.glow.dim - (a.glow.bright + a.glow.dim));
+    for (const [index, lamp] of this.lamps.entries()) {
+      const { glow, token } = lit[index] ?? {};
+      lamp.intensity = glow ? 6 : 0;
+      if (!glow || !token) continue;
+      const z = token.position.elevation / FEET_PER_SQUARE + Math.max(0.6, glow.body * 1.4);
+      lamp.position.copy(toWorld({ x: glow.x, y: glow.y, z }));
+      lamp.distance = glow.body + glow.bright + glow.dim;
+      const [red, green, blue] = glow.color;
+      lamp.color.setRGB(red / 255, green / 255, blue / 255, SRGBColorSpace);
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   render(orbit: Orbit, { width, height }: { width: number; height: number }): void {
     if (width === 0 || height === 0) return;
     this.view = [orbit, { width, height }];
@@ -318,6 +367,8 @@ export class Stage {
   dispose(): void {
     disposeOf(this.scene);
     this.fog.fogMap.value.dispose();
+    this.fog.lightMap.value.dispose();
+    for (const lamp of this.lamps) lamp.dispose();
     this.surroundings.dispose();
     this.sun.dispose();
     this.renderer.dispose();
@@ -348,6 +399,28 @@ export class Stage {
   }
 }
 
+function blank(): DataTexture {
+  const map = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat);
+  map.needsUpdate = true;
+  return map;
+}
+
+/** With its colors already multiplied by their opacity, so that they mix well between points. */
+function lightMapOf(picture: Uint8ClampedArray, columns: number, rows: number): DataTexture {
+  const points = new Uint8Array(picture.length);
+  for (let at = 0; at < picture.length; at += 4) {
+    const opacity = picture[at + 3] ?? 0;
+    for (let part = 0; part < 3; part++) {
+      points[at + part] = Math.round(((picture[at + part] ?? 0) * opacity) / 255);
+    }
+    points[at + 3] = opacity;
+  }
+  const map = new DataTexture(points, columns * FINENESS, rows * FINENESS, RGBAFormat);
+  map.minFilter = map.magFilter = LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
 const ON_TABLE = /* glsl */ `
   vec4 onTable = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
@@ -361,6 +434,7 @@ const FOG_INPUTS = /* glsl */ `
   uniform sampler2D fogMap;
   uniform vec2 fogSize;
   uniform float fogStrength;
+  uniform sampler2D lightMap;
   ${CLOUDS}
 `;
 
@@ -407,6 +481,10 @@ const HIDDEN_PART = /* glsl */ `
 
 /** Lines keep their width on the screen, and fade where the squares are too small to count. */
 const GRID_AND_FOG = /* glsl */ `
+  if (!outside) {
+    vec4 lamplight = texture2D(lightMap, fogAt);
+    gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - lamplight.a) + lamplight.rgb;
+  }
   vec2 squareStep = max(fwidth(vTable.xz), vec2(0.00001));
   vec2 toLine = abs(fract(vTable.xz - 0.5) - 0.5) / squareStep;
   float gridLine = 1.0 - smoothstep(0.6, 1.6, min(toLine.x, toLine.y));

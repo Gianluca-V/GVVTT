@@ -977,6 +977,12 @@ button.turn:hover {
   pointer-events: none;
 }
 
+.lighting {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+}
+
 .fog-area {
   position: absolute;
   border: calc(3px * var(--unzoom)) solid var(--gv-oro);

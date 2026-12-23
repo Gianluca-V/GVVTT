@@ -4,10 +4,11 @@ import type {
   Condition,
   Content,
   Item,
+  LightRadius,
   NpcSheet,
   Size,
 } from "@gvvtt/rules";
-import { createContent, createSrdPack, publicItem, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
+import { brighterOf, createContent, createSrdPack, publicItem, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
 import type { ActorRef, EntityOf, RollResult, Scene, SceneVision, TokenDetails } from "@gvvtt/server";
 
 export type Entries = ReadonlyMap<string, unknown>;
@@ -39,7 +40,9 @@ export interface SeenToken {
   color: string;
   hidden: boolean;
   /** Missing when it gives off no light. */
-  light?: EntityOf<"token">["light"];
+  light?: LightRadius;
+  /** What it lights around it, counting what its character has equipped. */
+  glow?: LightRadius;
   /** Missing when it is only a marker, or when a player may not know who it is. */
   actor?: ActorRef;
   conditions: Condition[];
@@ -125,8 +128,10 @@ export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
     .map(({ characterId, ...token }) => {
       const actor =
         token.actor ?? (characterId ? { kind: "character" as const, id: characterId } : undefined);
+      const glow = token.glow ?? token.light;
       const base = {
         ...token,
+        ...(glow ? { glow } : {}),
         hidden: token.hidden ?? false,
         conditions: token.conditions ?? [],
         ...(actor ? { actor } : {}),
@@ -138,7 +143,8 @@ export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
       const health = current <= 0 ? "down" : current * 2 <= max ? "bloodied" : "healthy";
       const own = actor && (entries.get(`${actor.kind}:${actor.id}`) as Partial<Character>);
       const statuses = own?.statuses ?? token.statuses ?? [];
-      return { ...base, statuses, conditions: sheet.conditions, health, hp: { current, max } };
+      const brightest = brighterOf(glow, sheet.light);
+      return { ...base, ...(brightest ? { glow: brightest } : {}), statuses, conditions: sheet.conditions, health, hp: { current, max } };
     });
 }
 

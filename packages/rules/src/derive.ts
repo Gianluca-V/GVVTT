@@ -6,10 +6,12 @@ import type {
   Effect,
   Feature,
   Item,
+  LightRadius,
   Spell,
   Weapon,
 } from "./content";
 import { hiddenMark } from "./details";
+import { brighterOf } from "./vision";
 import { sumOf } from "./dice";
 import {
   type BonusContext,
@@ -92,6 +94,8 @@ export interface Sheet {
   passivePerception: number;
   passiveParts: FlatPart[];
   darkvision: number;
+  /** The brightest light among what it has equipped. */
+  light?: LightRadius;
   conditions: Condition[];
   effects: ResolvedEffect[];
   facts: Pick<FilterFacts, "armor" | "shield">;
@@ -286,6 +290,10 @@ export function deriveCharacter(
     character.conditions,
   );
 
+  const light = brighterOf(
+    ...inventory.map(({ entry, item }) => (isItemActive(entry, item) ? item.light : undefined)),
+  );
+
   const martialArts = leveled.find(({ feature }) => feature.martialArtsDie);
   const martialArtsDie =
     martialArts?.feature.martialArtsDie && facts.armor === "none" && !facts.shield
@@ -311,6 +319,7 @@ export function deriveCharacter(
     speed: speed.total,
     speedParts: speed.parts,
     darkvision: species?.darkvision ?? 0,
+    ...(light ? { light } : {}),
     conditions: expandConditions(character.conditions),
     effects,
     facts,

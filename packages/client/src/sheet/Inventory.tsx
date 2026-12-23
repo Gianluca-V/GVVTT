@@ -70,7 +70,7 @@ export function Inventory({
                 >
                   <Trash2 aria-hidden />
                 </IconButton>
-                {item?.weapon || item?.armor || item?.effects.length || item?.attunement ? (
+                {item?.weapon || item?.armor || item?.effects.length || item?.attunement || item?.light ? (
                   <div className="check-row">
                     <CheckField
                       label={t.sheet.equipped}

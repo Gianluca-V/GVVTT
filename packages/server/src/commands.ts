@@ -3,13 +3,13 @@ import {
   ConditionSchema,
   FormulaSchema,
   IdSchema,
+  LightRadiusSchema,
   SkillSchema,
 } from "@gvvtt/rules";
 import { z } from "zod";
 import {
   ActorRefSchema,
   EDITABLE_KINDS,
-  LightRadiusSchema,
   MAX_SQUARES,
   PositionSchema,
   StretchSchema,

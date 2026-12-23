@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import {
   type Attack,
   applyDamage,
+  brighterOf,
   type AttackRoll,
   type CharacterSheet,
   type Content,
@@ -17,6 +18,7 @@ import {
   heal,
   joins,
   legendaryOf,
+  type LightRadius,
   nextTurn,
   npcActionDamage,
   npcAttack,
@@ -909,6 +911,11 @@ export class Table {
       console.error("A sheet cannot be computed", error);
       return undefined;
     }
+  }
+
+  /** The light that a token gives off: its own, or that of what its character has equipped. */
+  lightOf(token: Token): LightRadius | undefined {
+    return brighterOf(token.light, this.trySheet(token)?.light);
   }
 
   private findVisibleToken(actor: Actor, tokenId: string): Token {

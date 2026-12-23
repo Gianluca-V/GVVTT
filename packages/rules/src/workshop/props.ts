@@ -1,3 +1,4 @@
+import type { LightRadius } from "../content";
 import type { Size } from "../types";
 
 /** Something for the map that is not a creature. It becomes a token, free to change. */
@@ -9,7 +10,7 @@ export interface Prop {
   color: string;
   /** The drawing of the token until the GM uploads an image. */
   emblem: string;
-  light?: { bright: number; dim: number };
+  light?: LightRadius;
   description: string;
   gmNotes?: string;
   /** Hidden until the GM shows it. */
@@ -40,7 +41,7 @@ export const PROPS: readonly Prop[] = [
   { id: "brazier", name: "Brasero", group: "light", size: "medium", color: FIRE, emblem: "flame", light: { bright: 30, dim: 30 }, description: "Un brasero de hierro lleno de carbones." },
   { id: "candles", name: "Velas", group: "light", size: "tiny", color: GOLD, emblem: "candle", light: { bright: 5, dim: 5 }, description: "Velas a medio consumir." },
   { id: "lantern", name: "Farol", group: "light", size: "tiny", color: GOLD, emblem: "lantern", light: { bright: 30, dim: 30 }, description: "Un farol de aceite." },
-  { id: "crystal", name: "Cristal luminoso", group: "light", size: "small", color: MAGIC, emblem: "crystal", light: { bright: 10, dim: 20 }, description: "Un cristal que late con luz propia." },
+  { id: "crystal", name: "Cristal luminoso", group: "light", size: "small", color: MAGIC, emblem: "crystal", light: { bright: 10, dim: 20, color: MAGIC }, description: "Un cristal que late con luz propia." },
 
   { id: "tree", name: "Árbol", group: "nature", size: "large", color: LEAF, emblem: "tree", description: "Un tronco ancho, que da cobertura." },
   { id: "bush", name: "Arbusto", group: "nature", size: "medium", color: LEAF, emblem: "bush", description: "Follaje denso donde esconderse." },
@@ -61,7 +62,7 @@ export const PROPS: readonly Prop[] = [
 
   { id: "altar", name: "Altar", group: "place", size: "large", color: STONE, emblem: "altar", description: "Una losa con inscripciones gastadas." },
   { id: "statue", name: "Estatua", group: "place", size: "medium", color: STONE, emblem: "statue", description: "Una figura de piedra que mira hacia la entrada." },
-  { id: "portal", name: "Portal", group: "place", size: "large", color: MAGIC, emblem: "portal", light: { bright: 10, dim: 10 }, description: "Un arco lleno de una luz que gira." },
+  { id: "portal", name: "Portal", group: "place", size: "large", color: MAGIC, emblem: "portal", light: { bright: 10, dim: 10, color: MAGIC }, description: "Un arco lleno de una luz que gira." },
   { id: "stairs", name: "Escalera", group: "place", size: "large", color: STONE, emblem: "stairs", description: "Escalones que bajan a la oscuridad." },
   { id: "tent", name: "Tienda", group: "place", size: "large", color: LEAF, emblem: "tent", description: "Una tienda de campaña." },
   { id: "lever", name: "Palanca", group: "place", size: "tiny", color: IRON, emblem: "lever", description: "Una palanca trabada por el óxido." },

@@ -92,6 +92,9 @@ export const EMBLEMS: Readonly<Record<string, LucideIcon>> = {
   stairs: ChartNoAxesColumnIncreasing,
   tent: Tent,
   lever: ToggleLeft,
+  sword: Swords,
+  shield: Shield,
+  potion: FlaskConical,
 };
 
 export const CONDITION_ICONS: Record<Condition, LucideIcon> = {

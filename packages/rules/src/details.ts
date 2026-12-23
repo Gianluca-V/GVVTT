@@ -92,9 +92,13 @@ export type PublicItem = Omit<Item, "rarity" | "gmNotes" | "hides">;
 export function publicItem({ rarity, gmNotes: _, hides: hidden, ...item }: Item): PublicItem {
   const nameColor = nameColorOf({ rarity, nameColor: item.nameColor });
   const hides = new Set(hidden);
-  const { weapon, armor } = item;
+  const { weapon, armor, light, ...rest } = item;
   return {
-    ...item,
+    ...rest,
+    ...(weapon ? { weapon } : {}),
+    ...(armor ? { armor } : {}),
+    // Whoever sees it shine knows it, but its text must not tell it before.
+    ...(light && !hides.has("effects") ? { light } : {}),
     ...(nameColor ? { nameColor } : {}),
     description: hides.has("description") ? "" : withoutRarity(item.description),
     ...(hides.has("price") ? { cost: 0 } : {}),

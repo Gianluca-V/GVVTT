@@ -167,6 +167,18 @@ export const ArmorSchema = z.strictObject({
 });
 export type Armor = z.infer<typeof ArmorSchema>;
 
+/** What something lights up around it. */
+export const LightRadiusSchema = z.strictObject({
+  bright: z.int().min(0).max(1000).describe("Radius of the bright light in feet: 20 for a torch"),
+  dim: z.int().min(0).max(1000).describe("Feet of dim light beyond the bright: 20 for a torch"),
+  color: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .optional()
+    .describe("Color of the light; if missing, that of a flame"),
+});
+export type LightRadius = z.infer<typeof LightRadiusSchema>;
+
 const definition = {
   id: IdSchema,
   name: z.string().min(1).max(120),
@@ -211,6 +223,9 @@ export const ItemSchema = z.strictObject({
   base: IdSchema.optional(),
   weapon: WeaponSchema.optional(),
   armor: ArmorSchema.optional(),
+  light: LightRadiusSchema.optional().describe(
+    "Light that it gives off on the map, or around whoever has it equipped",
+  ),
   effects: z.array(EffectSchema).default([]),
 });
 export type Item = z.infer<typeof ItemSchema>;

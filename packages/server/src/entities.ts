@@ -7,6 +7,7 @@ import {
   IdSchema,
   ImageFileSchema,
   ItemSchema,
+  LightRadiusSchema,
   ModelFileSchema,
   NpcSchema,
   SizeSchema,
@@ -50,11 +51,6 @@ export const WallSchema = StretchSchema.extend({
 }).refine(({ from, to }) => from.x !== to.x || from.y !== to.y, "A wall needs two different ends");
 
 export const MAX_WALLS = 2000;
-
-export const LightRadiusSchema = z.strictObject({
-  bright: z.int().min(0).max(1000).describe("Radius of the bright light in feet: 20 for a torch"),
-  dim: z.int().min(0).max(1000).describe("Feet of dim light beyond the bright: 20 for a torch"),
-});
 
 export const CampaignSchema = z.strictObject({
   id: z.literal("main").default("main"),

@@ -19,6 +19,7 @@ import { useDraft } from "../ui/draft";
 import { EMBLEMS } from "../ui/emblems";
 import { ItemName } from "../ui/ItemName";
 import { type EditorProps, EntityForm } from "./EntityForm";
+import { LightFields } from "./LightFields";
 import { FogFields } from "./FogFields";
 import { ModelField } from "./ModelField";
 
@@ -191,10 +192,6 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
   const { draft, set, changes } = useDraft(saved);
   const { entries } = useTable();
   const campaign = entries.get("campaign:main") as Campaign | undefined;
-  const setLight = (change: { bright?: number; dim?: number }) => {
-    const light = { bright: 0, dim: 0, ...draft.light, ...change };
-    set({ light: light.bright || light.dim ? light : undefined });
-  };
   return (
     <EntityForm kind="token" id={id} title={t.token.title} changes={changes}>
       <TextField
@@ -230,23 +227,7 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
           />
         </label>
       </div>
-      <div className="fields">
-        <NumberField
-          label={t.token.bright}
-          value={draft.light?.bright}
-          onChange={(bright = 0) => setLight({ bright })}
-          min={0}
-          max={1000}
-          hint={t.token.lightHint}
-        />
-        <NumberField
-          label={t.token.dim}
-          value={draft.light?.dim}
-          onChange={(dim = 0) => setLight({ dim })}
-          min={0}
-          max={1000}
-        />
-      </div>
+      <LightFields light={draft.light} onChange={(light) => set({ light })} />
       <ImageField
         label={t.token.image}
         assetId={draft.image}
@@ -387,6 +368,11 @@ export function ItemEditor({ id, saved }: EditorProps<Item>) {
         </p>
       </div>
       <ImageField label={t.token.image} assetId={draft.image} onChange={(image) => set({ image })} />
+      <LightFields
+        light={draft.light}
+        onChange={(light) => set({ light })}
+        hint={t.light.itemHint}
+      />
       {weapon ? (
         <>
           <div className="fields">

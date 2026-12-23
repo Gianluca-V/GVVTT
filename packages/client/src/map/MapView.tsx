@@ -1,3 +1,4 @@
+import type { Command } from "@gvvtt/server";
 import { distanceBetween, fogStyleOf, pathLength, squaresOf } from "@gvvtt/rules";
 import {
   Box as BoxIcon,
@@ -19,6 +20,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  type DragEvent,
   type KeyboardEvent,
   lazy,
   type PointerEvent,
@@ -31,6 +33,8 @@ import {
   useState,
 } from "react";
 import { t } from "../i18n";
+import { carried } from "../prep/carry";
+import { cornerFor, dropCommand, pictureCommand, sizeOf } from "../prep/place";
 import { combatOf, type Position, type SeenScene, type SeenToken, visionOf } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
@@ -40,6 +44,8 @@ import { type Area, areaBetween, coverOf, shadesOf } from "./fog";
 import { FogLayer } from "./FogLayer";
 import { type Lens, useFlatLens, useOrbitLens } from "./lens";
 import type { Place, Seen } from "./orbit";
+import { glowsOf, lightingOf } from "./lighting";
+import { LightLayer } from "./LightLayer";
 import { SelectedToken } from "./SelectedToken";
 import { TokenMark } from "./TokenMark";
 import { nearestWall, type Stroke, stretchesOf } from "./walls";
@@ -76,6 +82,8 @@ const NAMES_FIT = 26;
 /** Radians that the 3D view turns for each pixel. */
 const TURN = 0.008;
 const FEET_PER_SQUARE = 5;
+/** What can be dropped from the computer. */
+const PICTURES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 const heightOf = ({ elevation }: Position) => elevation / FEET_PER_SQUARE;
 
@@ -124,6 +132,7 @@ function SceneMap({
 }) {
   const { isGm, entries, tokens, selected, select, target, aim, controls, run, center } =
     useTable();
+  const { upload, warn } = useTable();
   const viewport = useRef<HTMLDivElement>(null);
   const [tool, setTool] = useState<Tool>("move");
   const gesture = useRef<Gesture>(undefined);
@@ -132,6 +141,8 @@ function SceneMap({
   const [ruler, setRuler] = useState<{ from: Point; to: Point }>();
   const [area, setArea] = useState<{ area: Area; revealed: boolean }>();
   const [stroke, setStroke] = useState<{ stroke: Stroke; from: Point; to: Point }>();
+  /** Where what somebody drags from the panel would stand. */
+  const [landing, setLanding] = useState<Area>();
   const [building, setBuilding] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(true);
 
@@ -143,6 +154,10 @@ function SceneMap({
     const edges = scene.autoVision ? vision?.edges : undefined;
     return shades && coverOf(scene, shades, edges, fogStyle);
   }, [scene, vision, fogStyle]);
+  const lighting = useMemo(
+    () => lightingOf(scene, glowsOf(tokens), scene.fog && scene.autoVision ? vision : undefined),
+    [scene, tokens, vision],
+  );
   // Walls only matter, and only show, while the scene works out what everybody sees.
   const walls = isGm && scene.fog && scene.autoVision ? (scene.walls ?? []) : undefined;
   const isBuilding = building && walls !== undefined;
@@ -475,6 +490,43 @@ function SceneMap({
     else if (event.key === "-") zoomFromCenter(0.8);
   };
 
+  const dragOver = (event: DragEvent<HTMLDivElement>) => {
+    const cargo = carried();
+    const hasFiles = event.dataTransfer.types.includes("Files");
+    if (!isGm || (!cargo && !hasFiles)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    const square = squareUnder(lens, pointIn(event.currentTarget, event));
+    if (!square) return setLanding(undefined);
+    const size = cargo ? sizeOf(entries, cargo) : "medium";
+    const side = squaresOf(size);
+    const { x, y } = cornerFor(scene, square, size);
+    setLanding((now) =>
+      now?.x === x && now.y === y && now.width === side ? now : { x, y, width: side, height: side },
+    );
+  };
+
+  const drop = async (event: DragEvent<HTMLDivElement>) => {
+    const cargo = carried();
+    const files = [...event.dataTransfer.files];
+    setLanding(undefined);
+    if (!isGm || (!cargo && !files.length)) return;
+    event.preventDefault();
+    const square = squareUnder(lens, pointIn(event.currentTarget, event));
+    if (!square) return;
+    event.currentTarget.focus({ preventScroll: true });
+    const place = async (command: Command) => {
+      const result = await run<{ id: string } | { id: string }[]>(command);
+      const created = Array.isArray(result) ? result.at(-1) : result;
+      if (created) select(created.id);
+    };
+    if (cargo) return place(dropCommand(entries, scene, tokens, cargo, square));
+    const picture = files.find(({ type }) => PICTURES.has(type));
+    if (!picture) return warn(t.map.onlyPictures);
+    const image = await upload(picture);
+    if (image) await place(pictureCommand(scene, picture.name, image, cornerFor(scene, square, "medium")));
+  };
+
   // Wherever the focus is: a token is often chosen from the panel.
   const { remove } = useRemoval();
   useEffect(() => {
@@ -491,9 +543,10 @@ function SceneMap({
 
   const shown = useMemo(
     () =>
-      tokens.map((token) =>
-        drag?.token.id === token.id ? { ...token, position: drag.to } : token,
-      ),
+      tokens
+        .map((token) => (drag?.token.id === token.id ? { ...token, position: drag.to } : token))
+        // The small ones on top: a candle on a table must stay within reach.
+        .sort((a, b) => squaresOf(b.size) - squaresOf(a.size)),
     [tokens, drag],
   );
   const line = lineFor();
@@ -555,6 +608,9 @@ function SceneMap({
           cancelGesture();
         }}
         onKeyDown={keyDown}
+        onDragOver={dragOver}
+        onDragLeave={() => setLanding(undefined)}
+        onDrop={drop}
         onContextMenu={(event) => {
           if (solid) event.preventDefault();
         }}
@@ -571,6 +627,7 @@ function SceneMap({
               <Stage3D
                 scene={scene}
                 cover={cover}
+                lighting={lighting}
                 fogStyle={fogStyle}
                 tokens={shown}
                 orbit={orbit.orbit}
@@ -589,6 +646,7 @@ function SceneMap({
               />
             ) : null}
             {area ? <AreaOutline {...area} lens={lens} box={box} /> : null}
+            {landing ? <AreaOutline area={landing} revealed lens={lens} box={box} /> : null}
             {line ? <DistanceLine {...line} place={lens.seen} {...box} /> : null}
             {shown.map((token) => {
               const { x, y, square } = lens.seen(faceOf(token));
@@ -633,6 +691,7 @@ function SceneMap({
               />
             ) : null}
             <div className={scene.map2d ? "world-grid world-grid-over" : "world-grid"} />
+            {lighting ? <LightLayer columns={columns} rows={rows} picture={lighting} /> : null}
             {cover ? (
               <FogLayer
                 columns={columns}
@@ -658,17 +717,8 @@ function SceneMap({
             {shown.map((token) => (
               <TokenMark key={token.id} token={token} moving={drag?.token.id === token.id} />
             ))}
-            {area ? (
-              <div
-                className={area.revealed ? "fog-area fog-area-reveal" : "fog-area"}
-                style={{
-                  left: area.area.x * SQUARE,
-                  top: area.area.y * SQUARE,
-                  width: area.area.width * SQUARE,
-                  height: area.area.height * SQUARE,
-                }}
-              />
-            ) : null}
+            {area ? <FlatArea {...area} /> : null}
+            {landing ? <FlatArea area={landing} revealed /> : null}
             {line ? <DistanceLabel {...line} place={onSheet} /> : null}
           </div>
         )}
@@ -816,6 +866,16 @@ function DistanceLabel({ from, to, feet, place }: Line & { place: Placing }) {
     <output className="distance-label" style={{ left: (a.x + b.x) / 2, top: (a.y + b.y) / 2 }}>
       {t.feet(feet)}
     </output>
+  );
+}
+
+function FlatArea({ area: { x, y, width, height }, revealed }: { area: Area; revealed: boolean }) {
+  const [left, top] = [x * SQUARE, y * SQUARE];
+  return (
+    <div
+      className={revealed ? "fog-area fog-area-reveal" : "fog-area"}
+      style={{ left, top, width: width * SQUARE, height: height * SQUARE }}
+    />
   );
 }
 

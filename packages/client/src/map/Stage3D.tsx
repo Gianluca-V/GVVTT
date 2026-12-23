@@ -11,6 +11,7 @@ import { disposeOf, loadModel, Stage } from "./Stage";
 export default function Stage3D({
   scene,
   cover,
+  lighting,
   fogStyle,
   tokens,
   orbit,
@@ -21,6 +22,8 @@ export default function Stage3D({
   scene: SeenScene;
   /** How much of each point is hidden, or nothing in a scene without fog. */
   cover: Uint8Array | undefined;
+  /** The night and the lamps, as a picture over the scene. */
+  lighting: Uint8ClampedArray<ArrayBuffer> | undefined;
   fogStyle: FogStyle;
   tokens: readonly SeenToken[];
   orbit: Orbit;
@@ -102,6 +105,7 @@ export default function Stage3D({
     () => stage?.setFog(scene, cover, fogStyle, seeThrough),
     [stage, columns, rows, cover, fogStyle, seeThrough],
   );
+  useEffect(() => stage?.setLighting(scene, lighting), [stage, columns, rows, lighting]);
   useEffect(() => stage?.setTokens(tokens), [stage, tokens]);
   useEffect(() => stage?.placeModel(scene), [stage, map3d, loaded]);
   useEffect(() => stage?.render(orbit, box));

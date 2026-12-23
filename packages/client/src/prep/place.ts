@@ -1,8 +1,17 @@
-import type { Character, Npc, NpcInput, Size } from "@gvvtt/rules";
+import { type Character, type Item, type Npc, type NpcInput, type Size, squaresOf, withoutRarity } from "@gvvtt/rules";
 import type { Prop } from "@gvvtt/rules/workshop";
 import type { ActorRef, Command } from "@gvvtt/server";
-import { type Entries, freeSquare, listOf, type SeenScene, type SeenToken } from "../table/model";
+import {
+  type Entries,
+  freeSquare,
+  isUsable,
+  listOf,
+  type SeenScene,
+  type SeenToken,
+  sheetOf,
+} from "../table/model";
 import { newId } from "../ui/ids";
+import type { Cargo } from "./carry";
 
 /** The color of a token tells its side: old copper for the party, blood for its enemies. */
 const COLORS = { character: "#4fa39a", npc: "#e5534b" };
@@ -90,6 +99,109 @@ export function newCreatureCommand(
       { kind: "npc", data: { ...npc } },
       { kind: "token", data: token },
     ],
+  };
+}
+
+interface Square {
+  x: number;
+  y: number;
+}
+
+/** The corner of something of that size whose middle falls on a square, always inside the scene. */
+export function cornerFor(scene: SeenScene, { x, y }: Square, size: Size): Square {
+  const side = squaresOf(size);
+  const back = Math.floor((side - 1) / 2);
+  const within = (at: number, length: number) => Math.min(Math.max(0, length - side), Math.max(0, at));
+  return { x: within(x - back, scene.columns), y: within(y - back, scene.rows) };
+}
+
+export function sizeOf(entries: Entries, cargo: Cargo): Size {
+  switch (cargo.kind) {
+    case "actor": {
+      const sheet = sheetOf(entries, cargo.actor);
+      return isUsable(sheet) ? sheet.size : "medium";
+    }
+    case "creature":
+      return cargo.creature.size ?? "medium";
+    case "prop":
+      return cargo.prop.size;
+    case "item":
+      return ITEM_SIZE;
+  }
+}
+
+/**
+ * Puts what somebody dragged on the square where they left it. Creatures look for a free space
+ * around it; a thing stays right there, since a candle goes on top of a table.
+ */
+export function dropCommand(
+  entries: Entries,
+  scene: SeenScene,
+  tokens: readonly SeenToken[],
+  cargo: Cargo,
+  square: Square,
+): Command {
+  const size = sizeOf(entries, cargo);
+  const corner = cornerFor(scene, square, size);
+  switch (cargo.kind) {
+    case "actor":
+      return placeCommand(entries, scene, tokens, cargo.actor, corner, size);
+    case "creature": {
+      const { creature } = cargo;
+      return newCreatureCommand(scene, tokens, { ...creature, id: newId(creature.name) }, corner);
+    }
+    case "prop":
+      return propCommand(scene, [], cargo.prop, corner);
+    case "item":
+      return itemCommand(scene, cargo.item, corner);
+  }
+}
+
+const ITEM_SIZE: Size = "tiny";
+const ITEM_EMBLEMS: Record<Item["kind"], string> = {
+  weapon: "sword",
+  armor: "shield",
+  gear: "crate",
+  consumable: "potion",
+  tool: "key",
+  treasure: "gem",
+};
+
+/** An item on the ground, with its picture and its text. Players read only what it does not hide. */
+export function itemCommand(scene: SeenScene, item: Item, corner: Square): Command {
+  const { name, image, description, gmNotes, hides = [], light } = item;
+  const secrets = [gmNotes, hides.includes("description") ? description : ""].filter(Boolean);
+  return {
+    type: "entity.create",
+    kind: "token",
+    data: {
+      sceneId: scene.id,
+      name,
+      size: ITEM_SIZE,
+      position: { ...corner, elevation: 0 },
+      color: "#d9a441",
+      emblem: ITEM_EMBLEMS[item.kind],
+      hidden: false,
+      ...(image ? { image } : {}),
+      ...(light ? { light } : {}),
+      ...(hides.includes("description") ? {} : { description: withoutRarity(description) }),
+      ...(secrets.length ? { gmNotes: secrets.join("\n\n") } : {}),
+    },
+  };
+}
+
+/** A picture from the computer of the GM, as something on the map. */
+export function pictureCommand(scene: SeenScene, name: string, image: string, corner: Square): Command {
+  return {
+    type: "entity.create",
+    kind: "token",
+    data: {
+      sceneId: scene.id,
+      name: name.replace(/\.[^.]*$/, "").replace(/[-_]+/g, " ").trim().slice(0, 120) || name,
+      position: { ...corner, elevation: 0 },
+      hidden: false,
+      image,
+    },
   };
 }
 

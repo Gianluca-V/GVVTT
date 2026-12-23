@@ -244,6 +244,7 @@ export const es = {
     health: { healthy: "en buen estado", bloodied: "maltrecho", down: "caído" },
     elevation: (feet: number) => (feet > 0 ? `↑${feet}` : `↓${-feet}`),
     help: "Flechas para mover el token elegido. Mayús y clic para marcar un objetivo. Supr lo borra, si sos el GM.",
+    onlyPictures: "Al mapa se pueden soltar imágenes PNG, JPG o WebP. Un modelo 3D se elige al editar la escena.",
     helpDoors: "Con Mover, un clic en una puerta la abre o la cierra.",
     help3d: "Botón derecho y arrastrar, o Mayús y flechas, para girar la vista.",
     loadingStage: "Preparando la vista 3D…",
@@ -581,6 +582,11 @@ export const es = {
     dim: "Luz tenue más allá (pies)",
     lightHint: "Antorcha: 20 y 20. Lámpara: 15 y 30. Vela: 5 y 5.",
   },
+  light: {
+    shines: "Emite luz",
+    color: "Color de la luz",
+    itemHint: "Alumbra al arrastrarlo al mapa, y alrededor de quien lo lleve equipado.",
+  },
   item: {
     title: "Objeto",
     newTitle: "Nuevo objeto",
@@ -738,8 +744,9 @@ export const es = {
     title: "Utilería",
     open: "Ver la utilería",
     items: "Objetos originales",
-    hint: "Un toque y va al centro del mapa. Las trampas entran ocultas.",
+    hint: "Arrastrala al mapa, o tocala y va al centro. Las trampas entran ocultas.",
     noScene: "Primero creá una escena.",
+    dragHint: "Arrastrá un nombre al mapa para ponerlo ahí. También una imagen de tu PC.",
     groups: {
       furniture: "Muebles",
       light: "Luces",
@@ -782,6 +789,9 @@ export const es = {
     stairs: "Escalera",
     tent: "Tienda",
     lever: "Palanca",
+    sword: "Arma",
+    shield: "Escudo",
+    potion: "Poción",
   } as Record<string, string>,
   log: {
     who: "Quién",

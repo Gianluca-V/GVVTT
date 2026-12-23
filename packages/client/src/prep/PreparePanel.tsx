@@ -20,6 +20,7 @@ import { useTable } from "../table/session";
 import { Button, IconButton, TextField, ToggleSet } from "../ui/controls";
 import { ItemName } from "../ui/ItemName";
 import { Bestiary } from "./Bestiary";
+import { draggable } from "./carry";
 import { describeChange, latestUndoable } from "./history";
 import { placeCommand } from "./place";
 import { OriginalItems, Props } from "./Props";
@@ -32,6 +33,7 @@ interface Named {
 export function PreparePanel() {
   return (
     <div className="prepare">
+      <p className="field-hint">{t.props.dragHint}</p>
       <Scenes />
       <Actors kind="character" />
       <Actors kind="npc" />
@@ -106,7 +108,12 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
         <ul className="rows">
           {actors.map(({ id, name }) => (
             <li key={id}>
-              <button type="button" className="row-name" onClick={() => openSheet({ kind, id })}>
+              <button
+                type="button"
+                className="row-name"
+                onClick={() => openSheet({ kind, id })}
+                {...draggable({ kind: "actor", actor: { kind, id } })}
+              >
                 {name}
               </button>
               <IconButton
@@ -254,6 +261,7 @@ function Items() {
                 type="button"
                 className="row-name"
                 onClick={() => inspect({ kind: "item", id: item.id })}
+                {...draggable({ kind: "item", item })}
               >
                 <ItemName item={item} />
               </button>

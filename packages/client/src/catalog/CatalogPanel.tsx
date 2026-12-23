@@ -3,6 +3,7 @@ import type { Monster } from "@gvvtt/rules/bestiary";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { t } from "../i18n";
+import { type Cargo, draggable } from "../prep/carry";
 import { challengeText } from "../sheet/NpcView";
 import { type Subject, useTable } from "../table/session";
 import { Button, choicesOf, SelectField, TextField } from "../ui/controls";
@@ -33,6 +34,8 @@ interface Listed {
   /** What the filters look at. */
   groups: readonly string[];
   subject: Subject;
+  /** What goes to the map when it is dragged there. */
+  cargo?: Cargo;
 }
 
 const PAGE = 50;
@@ -115,9 +118,14 @@ export function CatalogPanel() {
         {found ? t.found(found.length, shown) : t.catalog.loading}
       </p>
       <ul className="rows catalog-list">
-        {found?.slice(0, shown).map(({ key, name, detail, icon, image, item, subject }) => (
+        {found?.slice(0, shown).map(({ key, name, detail, icon, image, item, subject, cargo }) => (
           <li key={key}>
-            <button type="button" className="catalog-row" onClick={() => inspect(subject)}>
+            <button
+              type="button"
+              className="catalog-row"
+              onClick={() => inspect(subject)}
+              {...(cargo && isGm ? draggable(cargo) : {})}
+            >
               <Emblem icon={icon} image={image} />
               <span>
                 <strong>{item ? <ItemName item={item} /> : name}</strong>
@@ -238,6 +246,7 @@ function useListed(kind: Kind): Listed[] | undefined {
             item,
             groups: [item.kind, ...(item.rarity ? [`rarity-${item.rarity}`] : [])],
             subject: { kind: "item", id: item.id },
+            cargo: { kind: "item", item },
           }),
         );
       case "creatures": {
@@ -251,6 +260,7 @@ function useListed(kind: Kind): Listed[] | undefined {
           image: creature.portrait,
           groups: [`challenge-${creature.challengeRating}`, own.has(creature.id) ? "own" : "manual"],
           subject: { kind: "creature", creature },
+          cargo: { kind: "creature", creature },
         }));
       }
     }

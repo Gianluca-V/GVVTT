@@ -1,3 +1,4 @@
+import type { LightRadius } from "./content";
 import { distanceBetween, type Placement, squaresOf } from "./table";
 import type { Size } from "./types";
 
@@ -16,18 +17,23 @@ export interface Wall {
 
 export type LightLevel = "bright" | "dim" | "dark";
 
-/** Radius of the bright light in feet, and how many feet the dim light reaches beyond it. */
-export interface LightRadius {
-  bright: number;
-  dim: number;
-}
-
 interface Standing {
   position: Corner;
   size: Size;
 }
 
-export type Lamp = Standing & LightRadius;
+export type Lamp = Standing & Pick<LightRadius, "bright" | "dim">;
+
+/** The light that reaches farther, when something has more than one. */
+export function brighterOf(
+  ...lights: readonly (LightRadius | undefined)[]
+): LightRadius | undefined {
+  return lights.reduce((best, light) => {
+    if (!light || !best) return light ?? best;
+    const farther = light.bright + light.dim - (best.bright + best.dim);
+    return farther > 0 || (farther === 0 && light.bright > best.bright) ? light : best;
+  }, undefined);
+}
 
 export interface Viewer extends Standing {
   /** Feet. */
@@ -221,6 +227,15 @@ export interface Sight {
   edges: [square: number, parts: number][];
 }
 
+/** What a group sees, and what the lamps of the scene do to it. */
+export interface Watched extends Sight {
+  /**
+   * A digit per square, by rows, where the lamps shine brighter than the scene: 1 for dim light and
+   * 2 for bright. Nothing when no lamp makes a difference.
+   */
+  lit?: string[];
+}
+
 /** What a group of creatures sees together, by rows. */
 export function createSight(
   scenery: Scenery,
@@ -234,7 +249,7 @@ export function createSight(
 export function createWatch(
   scenery: Scenery,
   lineOfSight: LineOfSight = createLineOfSight(scenery),
-): (viewers: readonly Viewer[]) => Sight {
+): (viewers: readonly Viewer[]) => Watched {
   const { columns, rows, light, lamps } = scenery;
   const lit = new Uint8Array(columns * rows).fill(LEVELS[light]);
   for (const lamp of lamps) {
@@ -244,6 +259,12 @@ export function createWatch(
       if (reached[square] && level > (lit[square] ?? 0)) lit[square] = level;
     });
   }
+
+  const ambient = LEVELS[light];
+  const raised = lit.map((level) => (level > ambient ? level : 0));
+  const byRows = (squares: Uint8Array) =>
+    Array.from({ length: rows }, (_, y) => squares.subarray(y * columns, (y + 1) * columns).join(""));
+  const lamplight = raised.some(Boolean) ? { lit: byRows(raised) } : {};
 
   return (viewers) => {
     const seen = new Uint8Array(columns * rows);
@@ -275,10 +296,9 @@ export function createWatch(
       if (which && which !== WHOLE) edges.push([square, which]);
     }
     return {
-      sight: Array.from({ length: rows }, (_, y) =>
-        seen.subarray(y * columns, (y + 1) * columns).join(""),
-      ),
+      sight: byRows(seen),
       edges,
+      ...lamplight,
     };
   };
 }
