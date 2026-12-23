@@ -48,6 +48,10 @@ whoever controls a token can light its torch. Anything
 can give off light, with its own color: tokens, and items while somebody has them equipped. Terrain that was already seen stays drawn, without
 the creatures that are there. Walls stop sight and light, not movement, and only the GM opens doors.
 
+Characters and creatures walk to where they are moved, square by square, and their light, the fog and
+what each player sees change with every step. With automatic vision they go around the walls. When
+there is no way, or only a very long one, they go straight there and nobody sees what is in between.
+
 Models are GLB files of up to 100 MB. In Blender: File, Export, glTF 2.0, with the glTF Binary
 format and without compression. The page sizes the model to cover the columns of the scene, and the
 scale, rotation and position can be corrected in the form of the scene. Lights and cameras of the

@@ -8,4 +8,5 @@ export * from "./store";
 export * from "./table";
 export * from "./view";
 export type { SceneVision } from "./vision";
+export { PACE } from "./walks";
 export * from "./web";

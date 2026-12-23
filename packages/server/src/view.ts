@@ -49,6 +49,7 @@ function gmView(table: Table): View {
   for (const kind of KINDS) {
     for (const entity of table.store.list(kind)) view.set(`${kind}:${entity.id}`, entity);
   }
+  for (const token of table.store.list("token")) view.set(`token:${token.id}`, table.walks.placed(token));
   for (const scene of table.store.list("scene")) {
     if (seesAlone(scene)) view.set(`vision:${scene.id}`, table.watch.vision(scene));
   }
@@ -144,7 +145,8 @@ function playerView(table: Table, playerId: string): View {
   }
 
   const visibleTokens = new Map<string, Token>();
-  for (const token of store.list("token")) {
+  for (const saved of store.list("token")) {
+    const token = table.walks.placed(saved);
     if (!isTokenVisible(table, playerId, token)) continue;
     visibleTokens.set(token.id, token);
     const { light, glow, ...seen } = publicToken(table, playerId, token);
@@ -187,7 +189,7 @@ export function isTokenVisible(table: Table, playerId: string, token: Token): bo
     // A house shows its walls to whoever goes around it.
     return occupiesAny(token, isKnown) || behind(token).some(({ x, y }) => isKnown(x, y));
   }
-  return isInSight(table, playerId, token);
+  return isInSight(table, playerId, table.walks.placed(token));
 }
 
 /** Whether the fog of its scene leaves some square of a token in sight. */

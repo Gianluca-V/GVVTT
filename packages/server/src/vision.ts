@@ -33,7 +33,7 @@ export const seesAlone = ({ fog, autoVision }: Scene): boolean => fog && autoVis
 export class Watch {
   private readonly lines = new Map<string, { walls: Scene["walls"]; grid: string; see: LineOfSight }>();
   private readonly cache = new Map<string, Watched>();
-  private revision = -1;
+  private revision = "";
 
   constructor(private readonly table: Table) {}
 
@@ -43,17 +43,21 @@ export class Watch {
   }
 
   private look(scene: Scene, playerId?: string): Watched {
-    const { store } = this.table;
-    if (this.revision !== store.revision) {
+    const { store, walks } = this.table;
+    const revision = `${store.revision} ${walks.revision}`;
+    if (this.revision !== revision) {
       this.cache.clear();
-      this.revision = store.revision;
+      this.revision = revision;
     }
     const key = `${scene.id}:${playerId ?? ""}`;
     const known = this.cache.get(key);
     if (known) return known;
     const watchers =
       playerId === undefined ? store.list("player").map(({ id }) => id) : [playerId];
-    const tokens = store.list("token").filter(({ sceneId }) => sceneId === scene.id);
+    const tokens = store
+      .list("token")
+      .filter(({ sceneId }) => sceneId === scene.id)
+      .map((token) => walks.placed(token));
     const viewers = tokens
       .filter(({ id }) => watchers.some((watcher) => this.table.ownsToken(watcher, id)))
       .map((token) => this.viewer(token));

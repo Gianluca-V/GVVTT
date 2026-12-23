@@ -17,6 +17,7 @@ import {
   deriveNpc,
   distanceBetween,
   eraseWall,
+  FEET_PER_SQUARE,
   type FormulaRoll,
   heal,
   joins,
@@ -27,6 +28,7 @@ import {
   npcAttack,
   type NpcSheet,
   pathLength,
+  type Position,
   placeWall,
   powerOf,
   prepareSpell,
@@ -38,7 +40,10 @@ import {
   rollFormula,
   rollHealing,
   rollTest,
+  routeBetween,
   type Sheet,
+  type Sides,
+  sidesOf,
   shownFacts,
   sortInitiative,
   strikeOf,
@@ -48,6 +53,7 @@ import {
   type TokenFact,
   type TestRoll,
   unarmedAttack,
+  walks,
   weaponAttack,
 } from "@gvvtt/rules";
 import {
@@ -71,7 +77,8 @@ import {
 import { TableError, toTableError } from "./errors";
 import type { Author, Store, StoredRoll, Transaction } from "./store";
 import { buildView, isTokenVisible } from "./view";
-import { Watch } from "./vision";
+import { seesAlone, Watch } from "./vision";
+import { Walks } from "./walks";
 
 export type Actor = { role: "gm"; name: string } | { role: "player"; playerId: string };
 
@@ -120,10 +127,38 @@ const LOOKS = [
 ] as const;
 const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
 
+/**
+ * Every square that somebody walks through between some places. Nothing when a wall cuts the way:
+ * then nobody sees what there is between them. Walls only matter while the scene works out what
+ * everybody sees.
+ */
+function wayThrough(scene: Scene, sides: Sides, places: readonly Position[]): Position[] {
+  const walls = seesAlone(scene) ? (scene.walls ?? NO_WALLS) : NO_WALLS;
+  const way: Position[] = [];
+  for (const [index, to] of places.entries()) {
+    const from = places[index - 1];
+    if (!from) continue;
+    const route = routeBetween({ ...scene, walls }, sides, from, to);
+    if (!route) return [];
+    const climb = (to.elevation - from.elevation) / FEET_PER_SQUARE;
+    for (const [step, { x, y }] of route.entries()) {
+      const isLast = step === route.length - 1;
+      const height = Math.round((climb * (step + 1)) / route.length) * FEET_PER_SQUARE;
+      way.push(isLast ? to : { x, y, elevation: from.elevation + height });
+    }
+    // Straight up, or nowhere.
+    if (route.length === 0) way.push(to);
+  }
+  return way;
+}
+const NO_WALLS: Scene["walls"] = [];
+
 /** Every change to a campaign goes through `execute`, whoever asks for it. */
 export class Table {
   readonly watch = new Watch(this);
   private readonly rng: Rng;
+  /** Who is still on the way to where they are saved. */
+  readonly walks: Walks;
   private readonly listeners = new Set<() => void>();
   private readonly sheets = new WeakMap<object, { content: Content; sheet: Sheet }>();
   private readonly watchers = new Set<(cue: StagedCue) => void>();
@@ -136,8 +171,14 @@ export class Table {
 
   constructor(
     readonly store: Store,
-    options: { rng?: Rng } = {},
+    /** `pace` is how long a walk stays on each square; without it, everybody arrives at once. */
+    options: { rng?: Rng; pace?: number } = {},
   ) {
+    this.walks = new Walks(
+      options.pace ?? 0,
+      (id) => store.get("token", id),
+      () => this.look(),
+    );
     this.rng = options.rng ?? secureRng;
     this.rollLog = store.rolls(ROLL_LOG_SIZE);
     if (!store.get("campaign", "main")) {
@@ -205,13 +246,18 @@ export class Table {
       if (command.type === "log.query") return this.readLog(command);
       this.staged = [];
       const result = this.run(actor, command);
-      this.tryToRemember(() => this.watch.remember());
-      this.notify();
+      this.look();
       this.showStaged();
       return actor.role === "gm" ? result : withoutHiddenSources(result);
     } catch (error) {
       throw toTableError(error);
     }
+  }
+
+  /** Everybody looks at the table again: something changed, or somebody took a step. */
+  private look(): void {
+    this.tryToRemember(() => this.watch.remember());
+    this.notify();
   }
 
   private readLog({ type: _, ...filter }: CommandOf<"log.query">) {
@@ -737,10 +783,14 @@ export class Table {
     const token = this.find("token", tokenId);
     const scene = this.find("scene", token.sceneId);
     for (const position of path) this.assertInside(scene, position);
-    return this.change(actor, `move ${token.name}`, (tx) => {
+    const from = this.walks.placed(token).position;
+    const result = this.change(actor, `move ${token.name}`, (tx) => {
       tx.put("token", { ...token, position: path[path.length - 1] });
       return { distance: pathLength([token.position, ...path]) };
     });
+    const way = walks(token) ? wayThrough(scene, sidesOf(token), [from, ...path]) : [];
+    this.walks.begin(this.find("token", tokenId), way);
+    return result;
   }
 
   private lightToken(actor: Actor, { tokenId, light }: CommandOf<"token.light">) {
