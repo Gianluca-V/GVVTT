@@ -92,11 +92,12 @@ export function coverOf(
   if (strips.size === 0) return cover;
   // As if the room went on after its walls, so that no shadow falls on them from outside.
   const open = softened({ columns, rows }, beyond, edges, hidden, softness);
+  const width = columns * DETAIL;
   for (let at = 0; at < cover.length; at++) {
-    const [x, y] = [at % (columns * DETAIL), Math.floor(at / (columns * DETAIL))];
-    const square = Math.floor(y / DETAIL) * columns + Math.floor(x / DETAIL);
-    if (beyond[square] !== shades[square] && !strips.has(at)) continue;
-    cover[at] = Math.min(cover[at] ?? 0, open[at] ?? 0);
+    const [own, other] = [cover[at] as number, open[at] as number];
+    if (other >= own) continue;
+    const square = Math.floor(at / width / DETAIL) * columns + Math.floor((at % width) / DETAIL);
+    if (beyond[square] === shades[square] || strips.has(at)) cover[at] = other;
   }
   return cover;
 }
@@ -173,32 +174,45 @@ function softened(
   const [width, height] = [columns * DETAIL, rows * DETAIL];
   const remembered = hidden[SHADES.remembered] ?? 1;
   const cover = new Float32Array(width * height);
-  const paint = (square: number, valueOf: (part: number) => number) => {
-    const [left, top] = [(square % columns) * DETAIL, Math.floor(square / columns) * DETAIL];
+  // Worked out on every step of whoever walks, hence the plain loops.
+  const paint = (square: number, lit: number, dark: number, parts: number) => {
+    const start = Math.floor(square / columns) * DETAIL * width + (square % columns) * DETAIL;
     for (let part = 0; part < DETAIL * DETAIL; part++) {
-      cover[(top + Math.floor(part / DETAIL)) * width + left + (part % DETAIL)] = valueOf(part);
+      const at = start + Math.floor(part / DETAIL) * width + (part % DETAIL);
+      cover[at] = parts & (1 << part) ? lit : dark;
     }
   };
-  for (const [square, shade] of shades.entries()) paint(square, () => hidden[shade] ?? 1);
+  for (let square = 0; square < shades.length; square++) {
+    const value = hidden[shades[square] as number] ?? 1;
+    paint(square, value, value, 0);
+  }
   for (const [square, parts] of edges ?? []) {
     const lit = hidden[shades[square] ?? 0] ?? 1;
-    paint(square, (part) => (parts & (1 << part) ? lit : Math.max(lit, remembered)));
+    paint(square, lit, Math.max(lit, remembered), parts);
   }
 
   // It grows one point more than it is blurred: whoever draws it mixes each point with the next
   // one, and a covered square has to stay whole up to its very edge.
   const reach = Math.round((softness / 100) * (DETAIL / 2));
-  const grown = spread(cover, width, height, reach + 1, (line, from, to) => {
-    let most = 0;
-    for (let at = from; at <= to; at++) most = Math.max(most, line[at] ?? 0);
-    return most;
-  });
-  const soft = spread(grown, width, height, reach, (line, from, to) => {
-    let sum = 0;
-    for (let at = from; at <= to; at++) sum += line[at] ?? 0;
-    return sum / (to - from + 1);
-  });
-  return Uint8Array.from(soft, (value, at) => Math.round(255 * Math.max(value, cover[at] ?? 0)));
+  const grown = spread(cover, width, height, reach + 1, mostOf);
+  const soft = spread(grown, width, height, reach, meanOf);
+  const result = new Uint8Array(soft.length);
+  for (let at = 0; at < result.length; at++) {
+    result[at] = Math.round(255 * Math.max(soft[at] as number, cover[at] as number));
+  }
+  return result;
+}
+
+function mostOf(line: Float32Array, from: number, to: number): number {
+  let most = 0;
+  for (let at = from; at <= to; at++) if ((line[at] as number) > most) most = line[at] as number;
+  return most;
+}
+
+function meanOf(line: Float32Array, from: number, to: number): number {
+  let sum = 0;
+  for (let at = from; at <= to; at++) sum += line[at] as number;
+  return sum / (to - from + 1);
 }
 
 /** Mixes each point with its neighbors along the rows and then along the columns. */
@@ -213,15 +227,19 @@ function spread(
     const result = new Float32Array(source.length);
     const line = new Float32Array(length);
     for (let index = 0; index < count; index++) {
-      for (let at = 0; at < length; at++) line[at] = source[index * next + at * step] ?? 0;
-      // Most lines are all covered or all clear.
-      if (line.every((value) => value === line[0])) {
-        for (let at = 0; at < length; at++) result[index * next + at * step] = line[0] ?? 0;
-        continue;
+      const start = index * next;
+      const first = source[start] as number;
+      let isEven = true;
+      for (let at = 0; at < length; at++) {
+        const value = source[start + at * step] as number;
+        line[at] = value;
+        if (value !== first) isEven = false;
       }
       for (let at = 0; at < length; at++) {
-        const [from, to] = [Math.max(0, at - reach), Math.min(length - 1, at + reach)];
-        result[index * next + at * step] = mix(line, from, to);
+        // Most lines are all covered or all clear.
+        result[start + at * step] = isEven
+          ? first
+          : mix(line, Math.max(0, at - reach), Math.min(length - 1, at + reach));
       }
     }
     return result;

@@ -126,18 +126,25 @@ export class Fade<T extends { length: number }> {
   }
 }
 
-export const mixCovers: Mix<Uint8Array> = (from, to, part) =>
-  to.map((value, at) => mix(from[at] ?? 0, value, part));
+export const mixCovers: Mix<Uint8Array> = (from, to, part) => {
+  const mixed = new Uint8Array(to.length);
+  for (let at = 0; at < to.length; at++) {
+    mixed[at] = mix(from[at] as number, to[at] as number, part);
+  }
+  return mixed;
+};
 
 /** Each point weighs what its opacity does, so that what is not lit has no color to give. */
 export const mixLights: Mix<Uint8ClampedArray<ArrayBuffer>> = (from, to, part) => {
   const mixed = new Uint8ClampedArray(to.length);
   for (let at = 0; at < to.length; at += 4) {
-    const [before, after] = [(from[at + 3] ?? 0) * (1 - part), (to[at + 3] ?? 0) * part];
+    const before = (from[at + 3] as number) * (1 - part);
+    const after = (to[at + 3] as number) * part;
     const opacity = before + after;
     if (opacity === 0) continue;
     for (let color = at; color < at + 3; color++) {
-      mixed[color] = ((from[color] ?? 0) * before + (to[color] ?? 0) * after) / opacity;
+      mixed[color] =
+        ((from[color] as number) * before + (to[color] as number) * after) / opacity;
     }
     mixed[at + 3] = opacity;
   }
