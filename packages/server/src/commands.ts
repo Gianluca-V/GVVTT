@@ -76,6 +76,23 @@ const BonusOnlySchema = z.strictObject({ bonus: FormulaSchema.optional() });
 
 const NewEntitySchema = z.strictObject({ kind: EditableKindSchema, data: DataSchema });
 
+const updateShape = {
+  kind: EditableKindSchema,
+  id: IdSchema,
+  /** Replaces each given top-level field. */
+  patch: DataSchema.default({}),
+  /** Optional fields to clear. */
+  unset: z.array(z.string()).optional(),
+};
+
+const moveShape = { tokenId: IdSchema, path: z.array(PositionSchema).min(1).max(500) };
+
+/** A place of the map, in squares. It can be anywhere inside one. */
+const PointSchema = z.strictObject({
+  x: z.number().min(0).max(MAX_SQUARES),
+  y: z.number().min(0).max(MAX_SQUARES),
+});
+
 export const CommandSchema = z.discriminatedUnion("type", [
   NewEntitySchema.extend({
     type: z.literal("entity.create"),
@@ -92,12 +109,7 @@ export const CommandSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     type: z.literal("entity.update"),
-    kind: EditableKindSchema,
-    id: IdSchema,
-    /** Replaces each given top-level field. */
-    patch: DataSchema.default({}),
-    /** Optional fields to clear. */
-    unset: z.array(z.string()).optional(),
+    ...updateShape,
   }),
   z.strictObject({
     type: z.literal("entity.delete"),
@@ -108,6 +120,25 @@ export const CommandSchema = z.discriminatedUnion("type", [
      * also its tokens.
      */
     related: z.boolean().optional(),
+  }),
+  z.strictObject({
+    type: z.literal("entity.update-many"),
+    updates: z.array(z.strictObject(updateShape)).min(1).max(200),
+  }),
+  z.strictObject({
+    type: z.literal("entity.delete-many"),
+    entities: z
+      .array(z.strictObject({ kind: EditableKindSchema, id: IdSchema }))
+      .min(1)
+      .max(200),
+    related: z.boolean().optional(),
+  }),
+  z.strictObject({
+    type: z.literal("entity.copy"),
+    kind: EditableKindSchema,
+    id: IdSchema,
+    /** Without it, the same name with a number. */
+    name: z.string().min(1).max(120).optional(),
   }),
   z.strictObject({ type: z.literal("entity.restore"), kind: EditableKindSchema, id: IdSchema }),
   z.strictObject({ type: z.literal("history.undo"), changeId: z.int().positive().optional() }),
@@ -125,10 +156,31 @@ export const CommandSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("player.remove"), playerId: IdSchema }),
 
+  z.strictObject({ type: z.literal("token.move"), ...moveShape }),
   z.strictObject({
-    type: z.literal("token.move"),
-    tokenId: IdSchema,
-    path: z.array(PositionSchema).min(1).max(500),
+    type: z.literal("token.move-many"),
+    moves: z.array(z.strictObject(moveShape)).min(1).max(200),
+  }),
+  z.strictObject({
+    type: z.literal("token.copy"),
+    tokenIds: z.array(IdSchema).min(1).max(200),
+    /** Where the copies go; it can be another scene. */
+    sceneId: IdSchema,
+    /** The top left corner of the whole group. */
+    at: z.strictObject({ x: z.int().min(0), y: z.int().min(0) }),
+  }),
+  z.strictObject({
+    type: z.literal("signal.ping"),
+    sceneId: IdSchema,
+    at: PointSchema,
+    /** Everybody looks there. Only for the GM. */
+    pull: z.boolean().optional(),
+  }),
+  z.strictObject({
+    type: z.literal("signal.ruler"),
+    sceneId: IdSchema,
+    /** None when the measuring is over. */
+    points: z.array(PointSchema).max(50),
   }),
   z.strictObject({
     type: z.literal("fog.set"),
@@ -202,8 +254,27 @@ export const CommandSchema = z.discriminatedUnion("type", [
     type: z.literal("combat.start"),
     sceneId: IdSchema,
     tokenIds: z.array(IdSchema).min(1).max(100),
+    skipsFallen: z.boolean().optional(),
   }),
   z.strictObject({ type: z.literal("combat.next"), sceneId: IdSchema }),
+  z.strictObject({ type: z.literal("combat.previous"), sceneId: IdSchema }),
+  z.strictObject({
+    type: z.literal("combat.join"),
+    sceneId: IdSchema,
+    /** Whoever is already fighting keeps their place. */
+    tokenIds: z.array(IdSchema).min(1).max(100),
+  }),
+  z.strictObject({ type: z.literal("combat.leave"), sceneId: IdSchema, tokenId: IdSchema }),
+  z.strictObject({ type: z.literal("combat.turn"), sceneId: IdSchema, tokenId: IdSchema }),
+  z.strictObject({
+    type: z.literal("combat.place"),
+    sceneId: IdSchema,
+    tokenId: IdSchema,
+    /** Another result, which puts everybody in order again. */
+    total: z.int().min(-100).max(1000).optional(),
+    /** A place chosen by hand, from 0, whatever the results say. */
+    index: z.int().min(0).max(200).optional(),
+  }),
   z.strictObject({ type: z.literal("combat.end"), sceneId: IdSchema }),
 
   z.strictObject({ type: z.literal("roll.test"), ...rollShape, test: TestSchema }),

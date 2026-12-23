@@ -131,8 +131,33 @@ export interface TurnState {
   turn: number;
 }
 
-export function nextTurn(state: TurnState, participants: number): TurnState {
+/** `skips` tells who loses the turn. When everybody does, it goes to the next one anyway. */
+export function nextTurn(
+  state: TurnState,
+  participants: number,
+  skips: (turn: number) => boolean = () => false,
+): TurnState {
   if (participants === 0) return state;
-  const turn = state.turn + 1;
-  return turn >= participants ? { round: state.round + 1, turn: 0 } : { ...state, turn };
+  const after = ({ round, turn }: TurnState): TurnState =>
+    turn + 1 >= participants ? { round: round + 1, turn: 0 } : { round, turn: turn + 1 };
+  const next = after(state);
+  let found = next;
+  for (let tries = 1; tries < participants && skips(found.turn); tries++) found = after(found);
+  return skips(found.turn) ? next : found;
+}
+
+/** The first turn of the first round has none before. */
+export function previousTurn(
+  state: TurnState,
+  participants: number,
+  skips: (turn: number) => boolean = () => false,
+): TurnState {
+  let { round, turn } = state;
+  while (round > 1 || turn > 0) {
+    [round, turn] = turn > 0 ? [round, turn - 1] : [round - 1, participants - 1];
+    if (!skips(turn)) return { round, turn };
+    // Everybody would lose it.
+    if (state.round - round > 1) break;
+  }
+  return state;
 }

@@ -1,0 +1,31 @@
+import type { Actor, Table } from "./table";
+
+export interface SignalPoint {
+  /** In squares, from the top left corner of the scene. */
+  x: number;
+  y: number;
+}
+
+/** Something that somebody points at. It is not saved, and whoever is not there misses it. */
+export type Signal = { sceneId: string; by: { id: string; name: string } } & (
+  | {
+      kind: "ping";
+      at: SignalPoint;
+      /** The GM brings everybody to look at it. */
+      pull?: true;
+    }
+  /** Without points, nobody measures any longer. */
+  | { kind: "ruler"; points: SignalPoint[] }
+);
+
+/** The id of the GM in what is not saved, which no player can have because of the colon. */
+export const GM_ID = ":gm";
+export const idOfActor = (actor: Actor): string => (actor.role === "gm" ? GM_ID : actor.playerId);
+
+/** What this person sees of a signal, or nothing. */
+export function signalFor(table: Table, actor: Actor, signal: Signal): Signal | undefined {
+  // Whoever measures already sees their own ruler, without waiting for the server.
+  if (signal.kind === "ruler" && signal.by.id === idOfActor(actor)) return undefined;
+  if (actor.role === "gm") return signal;
+  return table.store.get("scene", signal.sceneId)?.visible ? signal : undefined;
+}

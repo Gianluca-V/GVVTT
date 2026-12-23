@@ -9,6 +9,8 @@ export type TableErrorCode =
   | "no-spell-slots"
   | "not-found"
   | "nothing-to-undo"
+  /** The GM stopped the game for a moment. */
+  | "paused"
   | "rule";
 
 /** A request the table rejects. `code` is stable; `message` helps developers and AI agents. */

@@ -6,21 +6,28 @@ import { z } from "zod";
 import type { Command } from "./commands";
 import type { Cue, StagedCue } from "./cues";
 import { TableError } from "./errors";
+import { type Signal, signalFor } from "./signals";
 import type { Actor, Table } from "./table";
 import { cueFor } from "./view";
 import { createWebHandler, type WebOptions } from "./web";
 
 const ClientMessageSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("hello"), key: z.string().min(1).max(200) }),
+  z.strictObject({
+    type: z.literal("hello"),
+    key: z.string().min(1).max(200),
+    /** The GM sees what this player sees, without being able to change anything. */
+    as: z.string().min(1).max(100).optional(),
+  }),
   z.strictObject({ type: z.literal("command"), id: z.int().min(0), command: z.unknown() }),
 ]);
 
 export type ServerMessage =
-  | { type: "welcome"; role: Actor["role"] }
+  | { type: "welcome"; role: Actor["role"]; isWatching?: true }
   /** Changes to the view of this person; the first one contains everything. */
   | { type: "patch"; set: Record<string, unknown>; remove: string[] }
   /** Something to show once. Whoever is not there misses it. */
   | { type: "cue"; cue: Cue }
+  | { type: "signal"; signal: Signal }
   | { type: "result"; id: number; ok: true; result: unknown }
   | { type: "result"; id: number; ok: false; error: { code: string; message: string } };
 
@@ -74,6 +81,9 @@ export async function startLiveServer(
   const uncue = table.onCue((cue) => {
     for (const connection of connections) connection.show(cue);
   });
+  const unsignal = table.onSignal((signal) => {
+    for (const connection of connections) connection.point(signal);
+  });
   const heartbeat = setInterval(() => {
     for (const connection of connections) connection.checkAlive();
   }, HEARTBEAT);
@@ -85,6 +95,7 @@ export async function startLiveServer(
       clearInterval(heartbeat);
       unsubscribe();
       uncue();
+      unsignal();
       for (const socket of sockets.clients) socket.terminate();
       await new Promise((resolve) => sockets.close(resolve));
       const closed = new Promise((resolve) => http.close(resolve));
@@ -96,7 +107,7 @@ export async function startLiveServer(
 }
 
 class Connection {
-  private session: { key: string; actor: Actor } | undefined;
+  private session: { key: string; as?: string | undefined; actor: Actor } | undefined;
   /** What the client already has, serialized, to send only the differences. */
   private sent = new Map<string, string>();
   private alive = true;
@@ -128,7 +139,7 @@ class Connection {
   refresh(): void {
     if (!this.session || this.socket.readyState !== this.socket.OPEN) return;
     // The key may have been replaced, or the player removed, since the last change.
-    const actor = this.authenticate(this.session.key);
+    const actor = this.whoIs(this.session);
     if (!actor) {
       this.reject();
       return;
@@ -162,18 +173,42 @@ class Connection {
     if (cue) this.send({ type: "cue", cue });
   }
 
+  point(staged: Signal): void {
+    if (!this.session) return;
+    const signal = signalFor(this.table, this.session.actor, staged);
+    if (signal) this.send({ type: "signal", signal });
+  }
+
+  /** Only the GM can look at the table as somebody else. */
+  private whoIs({ key, as }: { key: string; as?: string | undefined }): Actor | undefined {
+    const actor = this.authenticate(key);
+    if (as === undefined || !actor) return actor;
+    const isThere = actor.role === "gm" && this.table.store.get("player", as) !== undefined;
+    return isThere ? { role: "player", playerId: as } : undefined;
+  }
+
   private receive(text: string): void {
     const message = parseMessage(text);
     if (!this.session) {
-      const actor = message?.type === "hello" ? this.authenticate(message.key) : undefined;
+      const actor = message?.type === "hello" ? this.whoIs(message) : undefined;
       if (message?.type !== "hello" || !actor) {
         this.reject();
         return;
       }
       clearTimeout(this.helloTimer);
-      this.session = { key: message.key, actor };
-      this.send({ type: "welcome", role: actor.role });
+      const { key, as } = message;
+      this.session = { key, as, actor };
+      this.send({
+        type: "welcome",
+        role: actor.role,
+        ...(as === undefined ? {} : { isWatching: true }),
+      });
       this.refresh();
+      return;
+    }
+    if (message?.type === "command" && this.session.as !== undefined) {
+      const error = { code: "forbidden", message: "Whoever only looks changes nothing" };
+      this.send({ type: "result", id: message.id, ok: false, error });
       return;
     }
     if (message?.type === "command") {

@@ -62,6 +62,7 @@ export const CampaignSchema = z.strictObject({
   story: longText,
   gmNotes: longText,
   shows: ShowsSchema.optional().describe("What players see of the tokens that do not say it"),
+  paused: z.boolean().optional().describe("Players cannot move or act on the map meanwhile"),
 });
 
 export const JournalSchema = z.strictObject({
@@ -187,6 +188,10 @@ export const CombatSchema = z.strictObject({
   turn: z.int().min(0).default(0),
   /** Tokens that used a legendary action since the last change of turn. */
   acted: z.array(IdSchema).optional(),
+  skipsFallen: z
+    .boolean()
+    .optional()
+    .describe("Creatures without hit points lose their turn. Characters never do"),
   entries: z
     .array(z.strictObject({ tokenId: IdSchema, total: z.int(), dexterity: z.int().default(0) }))
     .default([]),

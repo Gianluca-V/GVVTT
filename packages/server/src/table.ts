@@ -30,6 +30,7 @@ import {
   pathLength,
   type Position,
   placeWall,
+  previousTurn,
   powerOf,
   prepareSpell,
   type PreparedSpell,
@@ -45,7 +46,6 @@ import {
   type Sides,
   sidesOf,
   shownFacts,
-  sortInitiative,
   strikeOf,
   SPANISH_SRD,
   withoutHiddenSources,
@@ -77,6 +77,9 @@ import {
 import { TableError, toTableError } from "./errors";
 import type { Author, Store, StoredRoll, Transaction } from "./store";
 import { buildView, isTokenVisible } from "./view";
+import { numbered } from "./copies";
+import { idOfActor, type Signal } from "./signals";
+import { inOrder, withEntries, withPlace } from "./turns";
 import { seesAlone, Watch } from "./vision";
 import { Walks } from "./walks";
 
@@ -103,6 +106,16 @@ export interface RollRecord {
 }
 
 const ROLL_LOG_SIZE = 100;
+/** What players cannot do while the game is paused. Their sheets stay open to them. */
+const STOPPED_BY_PAUSE: ReadonlySet<ParsedCommand["type"]> = new Set([
+  "token.move",
+  "token.move-many",
+  "token.light",
+  "spell.cast",
+  "ability.use",
+  "roll.attack",
+  "combat.next",
+]);
 const SRD_PACK = createSrdPack(SPANISH_SRD);
 const SRD_ITEM_IDS: ReadonlySet<string> = new Set(SRD_PACK.items?.map(({ id }) => id));
 const SRD_SPELL_IDS: ReadonlySet<string> = new Set(SRD_PACK.spells?.map(({ id }) => id));
@@ -162,6 +175,7 @@ export class Table {
   private readonly listeners = new Set<() => void>();
   private readonly sheets = new WeakMap<object, { content: Content; sheet: Sheet }>();
   private readonly watchers = new Set<(cue: StagedCue) => void>();
+  private readonly signalled = new Set<(signal: Signal) => void>();
   /** What the command that is running shows on the map. */
   private staged: StagedCue[] = [];
   /** The last spell that each character cast. */
@@ -197,6 +211,12 @@ export class Table {
   onCue(watcher: (cue: StagedCue) => void): () => void {
     this.watchers.add(watcher);
     return () => this.watchers.delete(watcher);
+  }
+
+  /** Tells what somebody points at. Returns a function that stops it. */
+  onSignal(watcher: (signal: Signal) => void): () => void {
+    this.signalled.add(watcher);
+    return () => this.signalled.delete(watcher);
   }
 
   authenticate(key: string): Actor | undefined {
@@ -244,6 +264,9 @@ export class Table {
       this.authorize(actor, command);
       // Reading changes nothing, so nobody needs a new view.
       if (command.type === "log.query") return this.readLog(command);
+      if (command.type === "signal.ping" || command.type === "signal.ruler") {
+        return this.signal(actor, command);
+      }
       this.staged = [];
       const result = this.run(actor, command);
       this.look();
@@ -258,6 +281,29 @@ export class Table {
   private look(): void {
     this.tryToRemember(() => this.watch.remember());
     this.notify();
+  }
+
+  private signal(
+    actor: Actor,
+    { type: _, ...command }: CommandOf<"signal.ping"> | CommandOf<"signal.ruler">,
+  ): object {
+    const scene = this.find("scene", command.sceneId);
+    // A scene that players do not see must look the same as one that does not exist.
+    if (actor.role === "player" && !scene.visible) throw notFound("scene", scene.id);
+    const { sceneId } = command;
+    const base = { sceneId, by: { id: idOfActor(actor), name: this.nameOf(actor) } };
+    const signal: Signal =
+      "points" in command
+        ? { ...base, kind: "ruler", points: command.points }
+        : { ...base, kind: "ping", at: command.at, ...(command.pull ? { pull: true } : {}) };
+    for (const watcher of this.signalled) {
+      try {
+        watcher(signal);
+      } catch (error) {
+        console.error("A signal cannot be shown", error);
+      }
+    }
+    return {};
   }
 
   private readLog({ type: _, ...filter }: CommandOf<"log.query">) {
@@ -306,8 +352,14 @@ export class Table {
     if ("tokenId" in command && command.tokenId !== undefined) {
       this.findVisibleToken(actor, command.tokenId);
     }
+    if (command.type === "token.move-many") {
+      for (const { tokenId } of command.moves) this.findVisibleToken(actor, tokenId);
+    }
     const allowed = this.isAllowed(actor.playerId, command);
     if (!allowed) throw new TableError("forbidden", `Players cannot run ${command.type} here`);
+    if (STOPPED_BY_PAUSE.has(command.type) && this.store.get("campaign", "main")?.paused) {
+      throw new TableError("paused", "The game is paused");
+    }
   }
 
   private isAllowed(playerId: string, command: ParsedCommand): boolean {
@@ -344,7 +396,17 @@ export class Table {
           (command.tokenId === undefined || this.ownsToken(playerId, command.tokenId))
         );
       case "roll.formula":
+      case "signal.ruler":
         return true;
+      case "signal.ping":
+        return !command.pull;
+      case "token.move-many":
+        return command.moves.every(({ tokenId }) => this.ownsToken(playerId, tokenId));
+      case "combat.next": {
+        const combat = this.store.get("combat", command.sceneId);
+        const acting = combat?.entries[combat.turn]?.tokenId;
+        return acting !== undefined && this.ownsToken(playerId, acting);
+      }
       default:
         return false;
     }
@@ -361,7 +423,7 @@ export class Table {
 
   private run(
     actor: Actor,
-    command: Exclude<ParsedCommand, { type: "log.query" }>,
+    command: Exclude<ParsedCommand, { type: "log.query" | "signal.ping" | "signal.ruler" }>,
   ): unknown {
     switch (command.type) {
       case "entity.create":
@@ -382,6 +444,12 @@ export class Table {
           tx.delete(command.kind, command.id);
           return { id: command.id };
         });
+      case "entity.update-many":
+        return this.updateEntities(actor, command.updates);
+      case "entity.delete-many":
+        return this.deleteEntities(actor, command);
+      case "entity.copy":
+        return this.copyEntity(actor, command);
       case "entity.restore":
         return this.restoreEntity(actor, command.kind, command.id);
       case "history.undo":
@@ -401,6 +469,10 @@ export class Table {
         });
       case "token.move":
         return this.moveToken(actor, command);
+      case "token.move-many":
+        return this.moveTokens(actor, command.moves);
+      case "token.copy":
+        return this.copyTokens(actor, command);
       case "token.light":
         return this.lightToken(actor, command);
       case "fog.set":
@@ -422,10 +494,35 @@ export class Table {
       case "combat.next":
         return this.change(actor, "next turn", (tx) => {
           const combat = this.find("combat", command.sceneId);
-          const next = { ...combat, ...nextTurn(combat, combat.entries.length), acted: [] };
-          const acting = next.entries[next.turn]?.tokenId;
-          if (acting !== undefined) this.recoverLegendary(tx, [acting]);
-          return tx.put("combat", next);
+          const turn = nextTurn(combat, combat.entries.length, this.skipsIn(combat));
+          return this.beginTurn(tx, { ...combat, ...turn });
+        });
+      case "combat.previous":
+        return this.change(actor, "previous turn", (tx) => {
+          const combat = this.find("combat", command.sceneId);
+          const turn = previousTurn(combat, combat.entries.length, this.skipsIn(combat));
+          return tx.put("combat", { ...combat, ...turn, acted: [] });
+        });
+      case "combat.turn":
+        return this.change(actor, "give turn", (tx) => {
+          const combat = this.find("combat", command.sceneId);
+          const turn = this.placeIn(combat, command.tokenId);
+          return this.beginTurn(tx, { ...combat, turn });
+        });
+      case "combat.join":
+        return this.joinCombat(actor, command);
+      case "combat.leave":
+        return this.change(actor, "leave combat", (tx) => {
+          const combat = this.find("combat", command.sceneId);
+          this.placeIn(combat, command.tokenId);
+          const left = combat.entries.filter(({ tokenId }) => tokenId !== command.tokenId);
+          return tx.put("combat", withEntries(combat, left));
+        });
+      case "combat.place":
+        return this.change(actor, "change initiative", (tx) => {
+          const combat = this.find("combat", command.sceneId);
+          this.placeIn(combat, command.tokenId);
+          return tx.put("combat", withPlace(combat, command.tokenId, command));
         });
       case "condition.set":
         return this.setConditions(actor, command);
@@ -535,23 +632,11 @@ export class Table {
   }
 
   private updateEntity(actor: Actor, command: CommandOf<"entity.update">) {
-    const { kind, id, patch, unset } = command;
-    if (patch.id !== undefined && patch.id !== id) {
-      throw new TableError("invalid", "The id of an entity cannot change");
-    }
+    const { kind, id } = command;
     const previous = this.find(kind, id);
-    const { changeId, warnings } = this.transact(actor, `update ${kind} ${id}`, (tx) => {
-      const next: Record<string, unknown> = { ...previous, ...patch };
-      for (const field of unset ?? []) delete next[field];
-      const entity = this.putTidy(tx, kind, { ...next, id });
-      this.checkReferences(tx, kind, entity, previous);
-      if (kind === "character" || kind === "npc") {
-        this.dressTokens(tx, kind, previous as Dressed, entity as Dressed);
-      }
-      if (actor.role === "player") {
-        this.assertKnownItems(entity as EntityOf<"character">, this.find("character", id).inventory);
-      }
-    });
+    const { changeId, warnings } = this.transact(actor, `update ${kind} ${id}`, (tx) =>
+      this.patchEntity(tx, actor, command),
+    );
     if (kind === "character") this.stageChanges(actor, previous as EntityOf<"character">);
     return {
       kind,
@@ -559,6 +644,120 @@ export class Table {
       ...(changeId === undefined ? {} : { changeId }),
       warnings: warningsFor(warnings, { kind, id }),
     };
+  }
+
+  private patchEntity(
+    tx: Transaction,
+    actor: Actor,
+    { kind, id, patch, unset }: Omit<CommandOf<"entity.update">, "type">,
+  ): void {
+    if (patch.id !== undefined && patch.id !== id) {
+      throw new TableError("invalid", "The id of an entity cannot change");
+    }
+    const previous = tx.get(kind, id);
+    if (!previous) throw notFound(kind, id);
+    const next: Record<string, unknown> = { ...previous, ...patch };
+    for (const field of unset ?? []) delete next[field];
+    const entity = this.putTidy(tx, kind, { ...next, id });
+    this.checkReferences(tx, kind, entity, previous);
+    if (kind === "character" || kind === "npc") {
+      this.dressTokens(tx, kind, previous as Dressed, entity as Dressed);
+    }
+    if (actor.role === "player") {
+      this.assertKnownItems(entity as EntityOf<"character">, this.find("character", id).inventory);
+    }
+  }
+
+  private updateEntities(actor: Actor, updates: CommandOf<"entity.update-many">["updates"]) {
+    return this.change(actor, `update ${updates.length} entities`, (tx) => {
+      for (const update of updates) this.patchEntity(tx, actor, update);
+      return { count: updates.length };
+    });
+  }
+
+  private deleteEntities(
+    actor: Actor,
+    { entities, related }: CommandOf<"entity.delete-many">,
+  ) {
+    return this.change(actor, `delete ${entities.length} entities`, (tx) => {
+      for (const { kind, id } of entities) {
+        if (kind === "campaign") {
+          throw new TableError("invalid", "The campaign itself cannot be deleted");
+        }
+        // Something related to a previous one may already be gone.
+        this.find(kind, id);
+        const others = related ? this.relatedTo(kind, id, tx) : [];
+        if (tx.get(kind, id)) tx.delete(kind, id);
+        for (const other of others) if (tx.get(other.kind, other.id)) tx.delete(other.kind, other.id);
+      }
+      return { count: entities.length };
+    });
+  }
+
+  private copyEntity(actor: Actor, { kind, id, name }: CommandOf<"entity.copy">) {
+    if (kind === "campaign" || kind === "combat" || kind === "token") {
+      throw new TableError("invalid", `A ${kind} is not copied like this`);
+    }
+    const original = this.find(kind, id) as { id: string; name?: string; title?: string };
+    const label = kind === "journal" ? "title" : "name";
+    const named = name ?? original[label] ?? id;
+    return this.change(actor, `copy ${kind} ${id}`, (tx) => {
+      const copy = tx.put(kind, {
+        ...original,
+        id: this.freeId(tx, kind, named),
+        [label]: named,
+        ...(kind === "scene" ? { visible: false } : {}),
+      });
+      if (kind === "scene") {
+        // Characters are one of a kind: they stay where they are.
+        const there = this.store
+          .list("token")
+          .filter(({ sceneId, actor }) => sceneId === id && actor?.kind !== "character");
+        for (const token of there) this.copyToken(tx, token, { sceneId: copy.id });
+      }
+      return { kind, id: copy.id };
+    });
+  }
+
+  /** The copy of a creature has hit points of its own, so it is a creature of its own. */
+  private copyToken(tx: Transaction, token: Token, changes: Partial<Token>): Token {
+    const npc = token.actor?.kind === "npc" ? this.store.get("npc", token.actor.id) : undefined;
+    const creature = npc && tx.put("npc", { ...npc, id: this.freeId(tx, "npc", npc.name) });
+    const name = changes.name ?? token.name;
+    return tx.put("token", {
+      ...token,
+      ...changes,
+      ...(creature ? { actor: { kind: "npc", id: creature.id } } : {}),
+      id: this.freeId(tx, "token", name),
+    });
+  }
+
+  private copyTokens(actor: Actor, { tokenIds, sceneId, at }: CommandOf<"token.copy">) {
+    const scene = this.find("scene", sceneId);
+    const tokens = [...new Set(tokenIds)].map((id) => this.find("token", id));
+    const corner = (axis: "x" | "y") => Math.min(...tokens.map(({ position }) => position[axis]));
+    const [left, top] = [corner("x"), corner("y")];
+    return this.change(actor, `copy ${tokens.length} tokens`, (tx) => {
+      const copies = tokens.map((token) => {
+        const { columns, rows } = sidesOf(token);
+        const inside = (value: number, most: number) => Math.max(0, Math.min(most, value));
+        const { position } = token;
+        const names = tx.list("token").filter((other) => other.sceneId === sceneId);
+        return this.copyToken(tx, token, {
+          sceneId,
+          position: {
+            ...position,
+            x: inside(at.x + position.x - left, scene.columns - columns),
+            y: inside(at.y + position.y - top, scene.rows - rows),
+          },
+          // Only creatures are told apart by their name. There is no second Aria.
+          ...(token.actor?.kind === "npc"
+            ? { name: numbered(token.name, names.map(({ name }) => name)) }
+            : {}),
+        });
+      });
+      return { tokenIds: copies.map(({ id }) => id) };
+    });
   }
 
   /** What a character starts using by hand on its sheet, such as Rage. */
@@ -603,8 +802,12 @@ export class Table {
   }
 
   /** What makes no sense without it: the tokens of a creature, or the creature of its last token. */
-  private relatedTo(kind: EditableKind, id: string): { kind: "token" | "npc"; id: string }[] {
-    const tokens = this.store.list("token");
+  private relatedTo(
+    kind: EditableKind,
+    id: string,
+    among: Pick<Transaction, "list"> = this.store,
+  ): { kind: "token" | "npc"; id: string }[] {
+    const tokens = among.list("token");
     if (kind === "character" || kind === "npc") {
       return tokens
         .filter(({ actor }) => actor?.kind === kind && actor.id === id)
@@ -788,8 +991,29 @@ export class Table {
       tx.put("token", { ...token, position: path[path.length - 1] });
       return { distance: pathLength([token.position, ...path]) };
     });
-    const way = walks(token) ? wayThrough(scene, sidesOf(token), [from, ...path]) : [];
-    this.walks.begin(this.find("token", tokenId), way);
+    this.walk(scene, token, [from, ...path]);
+    return result;
+  }
+
+  private walk(scene: Scene, token: Token, places: readonly Position[]): void {
+    const way = walks(token) ? wayThrough(scene, sidesOf(token), places) : [];
+    this.walks.begin(this.find("token", token.id), way);
+  }
+
+  private moveTokens(actor: Actor, moves: CommandOf<"token.move-many">["moves"]) {
+    const going = moves.map(({ tokenId, path }) => {
+      const token = this.find("token", tokenId);
+      const scene = this.find("scene", token.sceneId);
+      for (const position of path) this.assertInside(scene, position);
+      return { token, scene, path, from: this.walks.placed(token).position };
+    });
+    const result = this.change(actor, `move ${moves.length} tokens`, (tx) => {
+      for (const { token, path } of going) {
+        tx.put("token", { ...token, position: path[path.length - 1] });
+      }
+      return { count: moves.length };
+    });
+    for (const { scene, token, from, path } of going) this.walk(scene, token, [from, ...path]);
     return result;
   }
 
@@ -995,9 +1219,45 @@ export class Table {
     }
   }
 
-  private startCombat(actor: Actor, { sceneId, tokenIds }: CommandOf<"combat.start">) {
-    this.find("scene", sceneId);
-    const rolled = [...new Set(tokenIds)].map((tokenId) => {
+  /** Creatures that fell, and tokens that are no longer there. Characters still roll against death. */
+  private skipsIn({ entries, skipsFallen }: EntityOf<"combat">): (turn: number) => boolean {
+    return (turn) => {
+      const token = this.store.get("token", entries[turn]?.tokenId ?? "");
+      if (!token) return true;
+      if (!skipsFallen || token.actor?.kind !== "npc") return false;
+      const sheet = this.trySheet(token);
+      return sheet !== undefined && sheet.currentHp <= 0;
+    };
+  }
+
+  private placeIn({ entries, id }: EntityOf<"combat">, tokenId: string): number {
+    const place = entries.findIndex((entry) => entry.tokenId === tokenId);
+    if (place < 0) throw new TableError("invalid", `Token "${tokenId}" does not fight in "${id}"`);
+    return place;
+  }
+
+  private beginTurn(tx: Transaction, combat: EntityOf<"combat">): EntityOf<"combat"> {
+    const acting = combat.entries[combat.turn]?.tokenId;
+    if (acting !== undefined) this.recoverLegendary(tx, [acting]);
+    return tx.put("combat", { ...combat, acted: [] });
+  }
+
+  private joinCombat(actor: Actor, { sceneId, tokenIds }: CommandOf<"combat.join">) {
+    const combat = this.find("combat", sceneId);
+    const isIn = (id: string) => combat.entries.some(({ tokenId }) => tokenId === id);
+    const joining = tokenIds.filter((id) => !isIn(id));
+    const rolled = this.rollInitiative(sceneId, joining);
+    const result = this.change(actor, "join combat", (tx) => {
+      this.recoverLegendary(tx, joining);
+      const entries = inOrder([...combat.entries, ...rolled.map(({ entry }) => entry)]);
+      return tx.put("combat", withEntries(combat, entries));
+    });
+    this.logInitiative(rolled);
+    return result;
+  }
+
+  private rollInitiative(sceneId: string, tokenIds: readonly string[]) {
+    return [...new Set(tokenIds)].map((tokenId) => {
       const token = this.find("token", tokenId);
       if (token.sceneId !== sceneId) {
         throw new TableError("invalid", `Token "${tokenId}" is not in scene "${sceneId}"`);
@@ -1009,20 +1269,30 @@ export class Table {
       const test = { kind: "initiative" } as const;
       const roll = rollTest(sheet, test, {}, this.rng);
       const entry = {
-        id: tokenId,
+        tokenId,
         total: roll.d20.total,
         dexterity: sheet.abilities.dex.modifier,
       };
       return { entry, token, result: { kind: "test", test, ...roll } as const };
     });
-    const entries = sortInitiative(rolled.map(({ entry }) => entry)).map(({ id, ...rest }) => ({
-      tokenId: id,
-      ...rest,
-    }));
+  }
+
+  private startCombat(
+    actor: Actor,
+    { sceneId, tokenIds, skipsFallen }: CommandOf<"combat.start">,
+  ) {
+    this.find("scene", sceneId);
+    const rolled = this.rollInitiative(sceneId, tokenIds);
+    const entries = inOrder(rolled.map(({ entry }) => entry));
     const combat = this.change(actor, "start combat", (tx) => {
       this.recoverLegendary(tx, tokenIds);
-      return tx.put("combat", { id: sceneId, entries });
+      return tx.put("combat", { id: sceneId, entries, ...(skipsFallen ? { skipsFallen } : {}) });
     });
+    this.logInitiative(rolled);
+    return combat;
+  }
+
+  private logInitiative(rolled: ReturnType<Table["rollInitiative"]>): void {
     for (const { token, result } of rolled) {
       this.log({
         ...(token.actor ? { actor: token.actor } : {}),
@@ -1032,7 +1302,6 @@ export class Table {
         result,
       });
     }
-    return combat;
   }
 
   private rollAttack(actor: Actor, command: CommandOf<"roll.attack">) {

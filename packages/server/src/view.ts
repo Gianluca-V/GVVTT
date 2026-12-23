@@ -88,8 +88,8 @@ function playerView(table: Table, playerId: string): View {
 
   const campaign = store.get("campaign", "main");
   if (campaign) {
-    const { id, name, synopsis } = campaign;
-    view.set("campaign:main", { id, name, synopsis });
+    const { id, name, synopsis, paused } = campaign;
+    view.set("campaign:main", { id, name, synopsis, ...(paused ? { paused } : {}) });
   }
   for (const { id, title, content, visibility, order } of store.list("journal")) {
     if (visibility === "players") view.set(`journal:${id}`, { id, title, content, order });

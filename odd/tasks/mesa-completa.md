@@ -1,0 +1,47 @@
+# Mesa completa (what other virtual tabletops have)
+Objective: GVVTT does what Foundry and Roll20 do and it did not. Branch `feat/mesa-completa` (goes on from 6dd18d2).
+Delivery: ask-on-risk; push and PR belong to the user. Test runner: `npx vitest run`; typecheck: `npm run typecheck`.
+
+## Specs
+The user accepted the list of missing features of the previous answer with "implemetalo todo." Its items, in the words of that list:
+
+- S1 Pings: "Pings, incluido el que lleva la cámara de todos a un punto."
+- S2 Ruler: "Regla compartida y con puntos intermedios."
+- S3 Turns: "Editar o reordenar la iniciativa, y sumar o sacar combatientes ya empezado el combate. Volver al turno anterior. Saltear a los caídos. Que el jugador termine su propio turno."
+- S4 Copies: "Copiar, pegar y duplicar tokens, NPCs y escenas."
+- S5 Undo: "Ctrl+Z: el deshacer existe, pero está en un panel."
+- S6 Groups: "Selección múltiple: mover, ocultar o borrar en grupo."
+- S7 Table: "Barra rápida y macros"; "Barras de vida configurables sobre el token"; "Ver como jugador"; "Carpetas para escenas, NPCs y diario"; "Pausa y ventanas separables para un segundo monitor"; "Personalizar los dados 3D".
+- S8 Templates: "conos, esferas, líneas y emanaciones que se puedan fijar a un token."
+- S9 Requests: "el GM pide una salvación a varios y ve los resultados juntos."
+- S10 Damage: "Aplicar daño con un botón: a uno o varios objetivos, con mitad y resistencias"; "Varios objetivos a la vez".
+- S11 Effects: "Concentración"; "Efectos con duración: que venzan solos, y buffs como Bless aplicados a otro. 'En llamas' tampoco tira su daño."
+- S12 Rules: "NPCs lanzadores"; "Invocaciones y transformaciones, como Forma salvaje"; "Consumo de munición y cobertura"; "Velocidad y terreno difícil"; "Dados avanzados: explosivos, repetir, contar éxitos"; "Tirada ciega".
+- S13 Map: "Niveles"; "Regiones con disparadores: trampas, teletransporte, cambio de luz o mensajes al pisar"; "Paredes: ventanas, puertas secretas o con llave, y paredes que frenen el movimiento o el sonido"; "Visión verdadera, sentido sísmico y ver lo invisible"; "Luces: en cono, animadas o de oscuridad mágica"; "Dibujo y texto sobre el mapa"; "Imágenes en capas: techos que se desvanecen y mapas en video"; "Grilla: hexagonal, sin grilla o con otra escala"; "Pines en el mapa que abren una nota"; "Transiciones entre escenas"; "Importar mapas con sus paredes y luces (Universal VTT)".
+- S14 Talk and sound: "Chat, susurros, emotes y hablar como personaje"; "Audio: listas de música, efectos y sonido ubicado en el mapa"; "Voz y video".
+- S15 Story: "Diario: formato, imágenes, PDF, enlaces entre entradas, búsqueda y secretos revelables"; "Mostrar algo a todos en el momento"; "Permisos por jugador en cada entrada"; "Notas compartidas escritas por los jugadores"; "Tablas aleatorias y mazos de cartas"; "Hoja de grupo: pasivas, tesoro común y reparto de oro y XP"; "Botín, tiendas y contenedores"; "Encuentros preparados con cálculo de dificultad"; "Calendario y paso del tiempo".
+- S16 Platform: "Exportar e importar personajes, escenas o la campaña entera, y copias de seguridad desde la página"; "Varias campañas por servidor"; "Roles intermedios, como asistente del GM"; "Módulos y otros sistemas de juego, además de una tienda de contenido oficial"; "Interfaz en otros idiomas"; "Buscador de grupos y app móvil".
+
+Assumptions, for the whole feature:
+- "usaría botones que proponen y el GM confirma" (the same answer): nothing changes hit points or decides a hit by itself.
+- What a player must not know is never sent. The ruler of the GM is only shared when the GM asks for it.
+- An official content store and a public group finder need licences and a service that this project does not have. They are not code of this repository, and are reported as not done.
+
+## Tasks
+- [ ] T1 (S1, S2, S3, S4, S5) signals, turns, copies and undo · inline
+- [ ] T2 (S6) groups of tokens · inline
+- [ ] T3 (S7) quick bar, bars, view as player, folders, pause, windows, dice · inline
+- [ ] T4 (S8, S9, S10, S11) templates, requests, damage and effects · inline
+- [ ] T5 (S14) chat, sound, voice · inline
+- [ ] T6 (S15) journal, show, tables, decks, party, loot, encounters, calendar · inline
+- [ ] T7 (S13) walls, sight, lights, regions, levels, grids, drawings, pins, import · inline
+- [ ] T8 (S12) rules · inline
+- [ ] T9 (S16) export, backups, campaigns, roles, languages, modules · inline
+- [ ] T10 full suite, browser check, docs · inline
+
+## Log
+- L1 (2026-12-23), request, verbatim:
+  > que funciones tienen VTTs preexistentes en el mercado como Roll20 o especialmente Foundry que no tenga GVVTT? analiza estos sistemas y lista las funciones, caracteristicas, QoL, etc que no esten implementadas.
+- L2 (2026-12-23), after the list, verbatim:
+  > implemetalo todo.
+- Baseline: 58 files, 1990 tests passed; typecheck clean.

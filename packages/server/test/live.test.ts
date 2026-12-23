@@ -239,4 +239,23 @@ describe("live server", () => {
     await again.until(() => again.closeCode !== undefined);
     expect(again.closeCode).toBe(4001);
   });
+
+  it("lets the GM look at the table as a player, without touching anything", async () => {
+    const watcher = connect();
+    await watcher.send({ type: "hello", key: "gm-key", as: "ana" });
+    await watcher.until(() => watcher.state.size > 0);
+    expect(watcher.received[0]).toEqual({ type: "welcome", role: "player", isWatching: true });
+    expect(watcher.state.has("npc:goblin")).toBe(false);
+    expect(watcher.state.has("sheet:character:aria")).toBe(true);
+    const moved = await watcher.run({ type: "token.move", tokenId: "t-aria", path: [{ x: 1, y: 1 }] });
+    expect(moved).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  });
+
+  it("does not let a player look as another", async () => {
+    const spy = connect();
+    await spy.send({ type: "hello", key: context.invite.key, as: "beto" });
+    await spy.until(() => spy.closeCode !== undefined);
+    expect(spy.closeCode).toBe(4001);
+  });
+
 });
