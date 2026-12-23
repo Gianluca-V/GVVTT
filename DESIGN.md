@@ -158,6 +158,10 @@ A warm near-black. Covered squares are opaque for players and at 50% for the GM;
 ### Props
 A model is geometry made in code, never a downloaded file, and the 2D map draws the same one from above: both views always agree. Wood, stone, cloth and metal come from one palette in `packages/client/src/models`, and only what burns or is magic glows. Colors stay a little dull, so tokens are the brightest thing on the table. Floors, rugs, walls and doors are part of the place: a drag moves the map, not them.
 
+The color of the token is the color of what its model shows the most: cloth where there is some, then wood, stone, water or fire. Dyeing keeps the light and dark of each board, so a blue table is still made of boards, and the usual color looks exactly as it was painted. Iron, bones and smoke keep theirs.
+
+A floor is one rectangle, drawn from corner to corner with its size in the middle. It never shows a seam between its tiles, and turning it turns its boards, not its shape. A smaller floor goes over a bigger one.
+
 ### Creatures and people
 A creature is a model in code too. In 3D it stands on the map; in 2D it is a round token with the picture of that model, because the ring, the health and the states live there. An uploaded image wins in 2D and an uploaded GLB in 3D.
 

@@ -194,6 +194,13 @@ describe("campaign MCP server", () => {
       light: { bright: 20 },
     });
     expect(store.get("token", trap.id)).toMatchObject({ hidden: true });
+    const [floor] = await json("add_props", {
+      sceneId: "inn",
+      props: [{ propId: "floor-stone", x: 0, y: 0, columns: 9, rows: 3 }],
+    });
+    expect(store.get("token", floor.id)).toMatchObject({ area: { columns: 9, rows: 3 }, fixed: true });
+    const table = { propId: "table", x: 0, y: 0, columns: 3, rows: 3 };
+    expect(await call("add_props", { sceneId: "inn", props: [table] })).toMatchObject({ isError: true });
 
     for (const wrong of [
       { sceneId: "inn", prefabId: "tavern", x: 10 },

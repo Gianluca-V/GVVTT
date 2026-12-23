@@ -1,10 +1,10 @@
-import { matchesSearch, tokenOfProp } from "@gvvtt/rules";
+import { isFloor, matchesSearch, squaresOf, tokenOfProp } from "@gvvtt/rules";
 import { npcFromMonster, SPANISH_BESTIARY } from "@gvvtt/rules/bestiary";
 import {
   CREATURE_VARIANTS,
   ORIGINAL_CREATURES,
   PREFABS,
-  PROP_CATEGORIES,
+  SHELVES,
   PROPS,
   prefabArea,
   prefabAt,
@@ -290,13 +290,13 @@ export function createCampaignMcpServer(table: Table): McpServer {
           ...{ name, description, columns, rows },
         }));
         if (!query.trim()) {
-          const categories = PROP_CATEGORIES.map(({ id, name, props }) => ({
+          const categories = SHELVES.map(({ id, name, props }) => ({
             ...{ id, name },
             props: props.length,
           }));
           return { categories, prefabs };
         }
-        const props = PROP_CATEGORIES.flatMap((category) =>
+        const props = SHELVES.flatMap((category) =>
           category.props
             .filter(({ id, name }) =>
               matchesSearch(`${id} ${name} ${category.id} ${category.name}`, query),
@@ -311,6 +311,7 @@ export function createCampaignMcpServer(table: Table): McpServer {
   );
 
   const Square = z.int().min(0);
+  const Side = z.int().min(1).max(200);
   const sceneOf = (id: string) => {
     const scene = table.view(AGENT).get(`scene:${id}`) as { columns: number; rows: number } | undefined;
     if (!scene) throw new TableError("not-found", `There is no scene "${id}"`);
@@ -325,8 +326,9 @@ export function createCampaignMcpServer(table: Table): McpServer {
         "that update_entity can change. x and y are the top left square, from 0. At rotation 0 " +
         "the front looks south, and walls, doors and shelves have their back against the north " +
         "side of their squares; 90 is against the east, 180 the south and 270 the west. Small " +
-        "things on the squares of a table stand on top of it. The drawing of a wall does not " +
-        'block sight: add it to the "walls" of the scene too.',
+        "things on the squares of a table stand on top of it. A floor covers any " +
+        "rectangle: give it columns and rows, and use one for each room instead of many small " +
+        "ones. The drawing of a wall does not block sight: add it to the \"walls\" of the scene too.",
       inputSchema: z.object({
         sceneId: Id,
         props: z
@@ -336,6 +338,8 @@ export function createCampaignMcpServer(table: Table): McpServer {
               x: Square,
               y: Square,
               rotation: z.int().min(0).max(359).default(0),
+              columns: Side.optional().describe("Only for floors: squares to the east. Goes with rows"),
+              rows: Side.optional().describe("Only for floors: squares to the south"),
               name: z.string().min(1).max(120).optional(),
               hidden: z.boolean().optional().describe("If missing, only traps are hidden"),
             }),
@@ -347,12 +351,19 @@ export function createCampaignMcpServer(table: Table): McpServer {
     },
     async ({ sceneId, props }) =>
       reply(() => {
-        const entities = props.map(({ propId, x, y, rotation, name, hidden }) => {
+        const entities = props.map(({ propId, x, y, rotation, columns, rows, name, hidden }) => {
           const prop = PROPS.find(({ id }) => id === propId);
           if (!prop) throw new TableError("not-found", `There is no prop "${propId}"`);
+          const isSized = columns !== undefined || rows !== undefined;
+          if (isSized && !isFloor(propId)) {
+            throw new TableError("invalid", `Only floors have columns and rows, and "${propId}" is not one`);
+          }
+          const usual = squaresOf(prop.size);
+          const area = { columns: columns ?? usual, rows: rows ?? usual };
           const data = {
             sceneId,
             ...tokenOfProp(prop),
+            ...(isSized ? { area } : {}),
             position: { x, y, elevation: 0 },
             ...(rotation ? { rotation } : {}),
             ...(name ? { name } : {}),

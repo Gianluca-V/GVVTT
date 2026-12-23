@@ -84,7 +84,10 @@ rarities of the manual are public and are part of what a browser downloads.
 - **Props**: hundreds of pieces of furniture, lights, plants, traps, people, floors, walls and doors, by
   category and with a search. Each has a model that the 2D and the 3D map share, takes the light of
   the lamps around it and casts a shadow. They go to the map with one touch, or where they are
-  dropped, and `R` turns the selected one.
+  dropped, and `R` turns the selected one. The color of a token dyes its wood, stone, cloth, fire or
+  particles, and the light of a fire follows it.
+- **Floors**: any rectangle, drawn from the square where it begins to the one where it ends, by
+  dragging or with two touches. Its corners stretch it afterwards.
 - **Whole places**: a tavern, shops, a camp, a crypt and more, with or without their floor and in
   any of four directions. Everything in them is a prop of its own, and their walls and doors also
   block what players see. Touching a door opens it.
