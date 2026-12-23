@@ -1,4 +1,4 @@
-import { TriangleAlert, X } from "lucide-react";
+import { Eye, Pause, TriangleAlert, X } from "lucide-react";
 import { Details } from "../catalog/Details";
 import { Editor } from "../editors/Editor";
 import { t } from "../i18n";
@@ -10,11 +10,15 @@ import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
 import { Confirmation } from "./Confirmation";
 import { Panel } from "./Panel";
+import { listOf, type SeenPlayer } from "./model";
 import { useTable } from "./session";
+import { useShortcuts } from "./shortcuts";
 import { Welcome } from "./Welcome";
 
 export function TableScreen() {
-  const { status, failure, clearFailure, editing, edit, inspected, inspect } = useTable();
+  const { status, failure, clearFailure, editing, edit, inspected, inspect, entries, isWatching, isPaused } =
+    useTable();
+  useShortcuts();
   if (status === "unauthorized") return <Welcome rejected />;
   if (status === "connecting") {
     return (
@@ -43,6 +47,18 @@ export function TableScreen() {
           </Guard>
         </div>
         <div className="notices">
+          {isWatching ? (
+            <p className="notice" role="status">
+              <Eye aria-hidden />
+              {t.watching(listOf<SeenPlayer>(entries, "player").find(({ self }) => self)?.name ?? "")}
+            </p>
+          ) : null}
+          {isPaused ? (
+            <p className="notice" role="status">
+              <Pause aria-hidden />
+              {t.pause.on}
+            </p>
+          ) : null}
           {status === "reconnecting" ? (
             <p className="notice" role="status">
               {t.connection.reconnecting}

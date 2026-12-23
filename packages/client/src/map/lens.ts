@@ -12,6 +12,8 @@ export interface Lens {
   pan(from: Point, to: Point): void;
   zoom(point: Point, factor: number): void;
   whole(): void;
+  /** Puts a place of the grid in the middle. */
+  look(at: Point): void;
   /** A step on the screen as a step on the grid. */
   step(x: number, y: number): [number, number];
 }
@@ -45,6 +47,12 @@ export function useFlatLens(scene: SeenScene, box: Box, focus: Point): Lens & { 
     pan: (from, to) => change((current) => moveBy(current, to.x - from.x, to.y - from.y)),
     zoom: (point, factor) => change((current) => zoomAt(current, point, factor)),
     whole: () => setChosen("whole"),
+    look: ({ x, y }) =>
+      change(({ zoom }) => ({
+        zoom,
+        x: box.width / 2 - x * SQUARE * zoom,
+        y: box.height / 2 - y * SQUARE * zoom,
+      })),
     step: (x, y) => [x, y],
   };
 }
@@ -67,6 +75,7 @@ export function useOrbitLens(scene: SeenScene, box: Box, focus: Point): OrbitLen
     zoom: (point, factor) => change((current) => zoom(current, box, scene, point, factor)),
     turn: (around, over) => change((current) => turn(current, around, over)),
     whole: () => setChosen("whole"),
+    look: ({ x, y }) => change((current) => ({ ...current, x, y })),
     step: (x, y) => quarter(orbit, x, y),
   };
 }

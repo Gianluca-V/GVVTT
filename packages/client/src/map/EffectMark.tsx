@@ -8,14 +8,14 @@ import { SQUARE } from "./camera";
 
 /** Where the GM grabs something that is only particles. Players only see the particles. */
 export function EffectMark({ token, moving }: { token: SeenToken; moving: boolean }) {
-  const { selected, select } = useTable();
+  const { chosenIds, select } = useTable();
   const { id, name, position, size, color, hidden, emblem } = token;
   const Icon = EMBLEMS[emblem ?? ""] ?? Sparkles;
   const side = squaresOf(size) * SQUARE;
   const classes = [
     "effect-mark",
     hidden ? "effect-mark-hidden" : "",
-    selected?.id === id ? "effect-mark-selected" : "",
+    chosenIds.has(id) ? "effect-mark-selected" : "",
     moving ? "token-moving" : "",
   ];
   return (
@@ -28,7 +28,7 @@ export function EffectMark({ token, moving }: { token: SeenToken; moving: boolea
         ["--token" as string]: color,
       }}
       aria-label={[name, ...(hidden ? [t.map.hidden] : [])].join(", ")}
-      aria-pressed={selected?.id === id}
+      aria-pressed={chosenIds.has(id)}
       onClick={(event) => {
         // The map handles the pointer; only the keyboard arrives here without a press.
         if (event.detail === 0) select(id);

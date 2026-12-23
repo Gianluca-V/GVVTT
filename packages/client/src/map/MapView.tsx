@@ -3,12 +3,15 @@ import { backOf, distanceBetween, fogStyleOf, isFloor, isOnAnEdge, joins, pathLe
 import {
   Box as BoxIcon,
   BrickWall,
+  BoxSelect,
   ChevronDown,
   ChevronUp,
   CloudFog,
   DoorOpen,
   Eraser,
   Lamp,
+  LocateFixed,
+  MapPinned,
   Maximize,
   Minus,
   MousePointer2,
@@ -16,11 +19,13 @@ import {
   Plus,
   RotateCw,
   Ruler,
+  Share2,
   Square,
   Trash2,
 } from "lucide-react";
 import {
   type DragEvent,
+  Fragment,
   type KeyboardEvent,
   lazy,
   type PointerEvent,
@@ -47,18 +52,23 @@ import {
 import { combatOf, type Entries, isFigure, isParticles, listOf, type Position, type SeenScene, type SeenToken, visionOf, walks } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
+import { isWriting } from "../table/shortcuts";
 import { assetUrl, Button, IconButton } from "../ui/controls";
 import { type Point, SQUARE } from "./camera";
 import { type Area, areaBetween, areaFrom, coverOf, shadesOf } from "./fog";
 import { EffectMark } from "./EffectMark";
 import { FogLayer } from "./FogLayer";
+import { movedTogether, toggled, tokensIn } from "./group";
 import { type Lens, useFlatLens, useOrbitLens } from "./lens";
 import type { Standing } from "./furnish";
 import { useMotion } from "./motion";
 import type { Place, Seen } from "./orbit";
 import { glowsOf, lightingOf } from "./lighting";
 import { LightLayer } from "./LightLayer";
+import { Pointers, useSignals } from "./Pointers";
 import { hullOf, PropMarks } from "./PropMarks";
+import { measure, withTurn } from "./ruler";
+import { SelectedGroup } from "./SelectedGroup";
 import { SelectedToken } from "./SelectedToken";
 import { TokenMark } from "./TokenMark";
 import { nearestWall, type Stroke, stretchesOf } from "./walls";
@@ -89,7 +99,7 @@ function useModels(isNeeded: boolean, entries: Entries) {
   return { models, figures, failed, fail: () => setFailed(true) };
 }
 
-type Tool = "move" | "measure" | "reveal" | "cover" | Stroke | "erase" | "light" | "floor";
+type Tool = "move" | "group" | "measure" | "ping" | "pull" | "reveal" | "cover" | Stroke | "erase" | "light" | "floor";
 
 const isStroke = (tool: Tool): tool is Stroke =>
   tool === "wall" || tool === "room" || tool === "door";
@@ -98,7 +108,11 @@ type Gesture =
   | { kind: "pan"; last: Point; moved: boolean }
   | { kind: "turn"; last: Point }
   | { kind: "token"; token: SeenToken; grabbed: Point; moved: boolean }
-  | { kind: "measure"; from: Point }
+  /** A drag measures while it lasts. A press begins a route that goes on with the next ones. */
+  | { kind: "measure"; isFirst: boolean; moved: boolean }
+  /** Chooses what is inside. A press on something that stands there aims at it instead. */
+  | { kind: "box"; from: Point; token?: SeenToken | undefined; moved: boolean }
+  | { kind: "ping" }
   | { kind: "fog"; from: Point; revealed: boolean }
   | { kind: "stroke"; from: Point; stroke: Stroke }
   | { kind: "erase" }
@@ -121,6 +135,13 @@ const NAMES_FIT = 26;
 /** Radians that the 3D view turns for each pixel. */
 const TURN = 0.008;
 const FEET_PER_SQUARE = 5;
+/** Milliseconds that a press on the ground takes to point at it. */
+const LONG_PRESS = 550;
+/** Milliseconds between two messages about a ruler that moves. */
+const RULER_PACE = 80;
+/** Milliseconds during which a scene that opens still goes to where the GM called everybody. */
+const CALL_LASTS = 5000;
+const NOBODY: ReadonlyMap<string, Position> = new Map();
 /** What can be dropped from the computer. */
 const PICTURES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
@@ -171,7 +192,7 @@ function SceneMap({
 }) {
   const { isGm, entries, tokens, selected, select, target, aim, controls, run, center } =
     useTable();
-  const { upload, warn, floor, drawFloor } = useTable();
+  const { upload, warn, floor, drawFloor, group, choose, chosenIds, point: signal, called } = useTable();
   const viewport = useRef<HTMLDivElement>(null);
   const [chosen, setTool] = useState<Tool>("move");
   const tool = isGm && floor ? "floor" : chosen;
@@ -181,8 +202,12 @@ function SceneMap({
   };
   const gesture = useRef<Gesture>(undefined);
   const pointers = useRef(new Map<number, Point>());
-  const [drag, setDrag] = useState<{ token: SeenToken; to: Position }>();
-  const [ruler, setRuler] = useState<{ from: Point; to: Point }>();
+  /** Who somebody grabs, and everybody that goes along. */
+  const [drag, setDrag] = useState<{ token: SeenToken; to: Position; moves: Move[] }>();
+  /** Where a ruler turns, and where it ends for now. */
+  const [route, setRoute] = useState<{ turns: Point[]; tip: Point }>();
+  const [isShared, setShared] = useState(!isGm);
+  const press = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [area, setArea] = useState<Marked>();
   /** Where the floor that somebody draws with two presses begins. */
   const [begun, setBegun] = useState<Point>();
@@ -232,15 +257,23 @@ function SceneMap({
   const lens: Lens = solid ? orbit : flat;
 
   // Things follow the pointer. Whoever walks stays, and a ghost of them shows where they will go.
-  const ghost = drag && walks(drag.token) ? { ...drag.token, position: drag.to } : undefined;
-  const carriedId = ghost ? undefined : drag?.token.id;
+  const ghosts = (drag?.moves ?? [])
+    .filter(({ token }) => walks(token))
+    .map(({ token, to }) => ({ ...token, position: to }));
+  const carriedTo = useMemo(() => {
+    const things = drag?.moves.filter(({ token }) => !walks(token)) ?? [];
+    return things.length ? new Map(things.map(({ token, to }) => [token.id, to])) : NOBODY;
+  }, [drag]);
   const shown = useMemo(
     () =>
       placed
-        .map((token) => (carriedId === token.id && drag ? { ...token, position: drag.to } : token))
+        .map((token) => {
+          const position = carriedTo.get(token.id);
+          return position ? { ...token, position } : token;
+        })
         // The small ones on top: a candle on a table must stay within reach.
         .sort((a, b) => sidesOf(b).columns * sidesOf(b).rows - sidesOf(a).columns * sidesOf(a).rows),
-    [placed, carriedId, carriedId && drag],
+    [placed, carriedTo],
   );
   const { models, figures, failed: noModels, fail: dropModels } = useModels(
     shown.some((token) => (isFigure(token) ? solid : token.model && !isParticles(token.model))),
@@ -310,16 +343,30 @@ function SceneMap({
     return { x: position.x + wide / 2, y: position.y + deep / 2, z };
   };
 
-  const clampFor = (token: SeenToken, { x, y }: Point): Position => {
-    const sides = sidesOf(token);
-    return {
-      x: Math.min(Math.max(0, columns - sides.columns), Math.max(0, x)),
-      y: Math.min(Math.max(0, rows - sides.rows), Math.max(0, y)),
-      elevation: token.position.elevation,
-    };
+  const move = (moves: readonly Move[]) => {
+    const going = moves.filter(
+      ({ token: { position }, to }) => to.x !== position.x || to.y !== position.y,
+    );
+    const [first] = going;
+    if (!first) return undefined;
+    return going.length === 1
+      ? run({ type: "token.move", tokenId: first.token.id, path: [first.to] })
+      : run({
+          type: "token.move-many",
+          moves: going.map(({ token, to }) => ({ tokenId: token.id, path: [to] })),
+        });
   };
-  const moveToken = (token: SeenToken, to: Position) =>
-    run({ type: "token.move", tokenId: token.id, path: [to] });
+  /** Everybody that goes along with somebody, who may be alone. */
+  const companyOf = (token: SeenToken) =>
+    chosenIds.has(token.id) && group.length > 1
+      ? group.filter(({ actor, fixed }) => controls(actor) && !fixed)
+      : [token];
+
+  const ping = (point: Point, pull = false) => {
+    const at = lens.at(point);
+    if (!at || at.x < 0 || at.y < 0 || at.x > columns || at.y > rows) return;
+    signal({ type: "signal.ping", sceneId: scene.id, at, ...(pull ? { pull } : {}) });
+  };
 
   const closestTo = (point: Point) => {
     const reach = (token: SeenToken) => {
@@ -332,8 +379,9 @@ function SceneMap({
 
   const cancelGesture = () => {
     gesture.current = undefined;
+    clearTimeout(press.current);
     setDrag(undefined);
-    setRuler(undefined);
+    setRoute(undefined);
     setArea(undefined);
     setStroke(undefined);
     setBegun(undefined);
@@ -391,6 +439,17 @@ function SceneMap({
   const swing = ({ from, to, door }: Wall) =>
     run({ type: "door.set", sceneId: scene.id, from, to, open: door === "closed" });
 
+  /** Holding a press on the ground points at it. */
+  const pointLater = (point: Point) => {
+    clearTimeout(press.current);
+    press.current = setTimeout(() => {
+      const { current } = gesture;
+      if ((current?.kind !== "pan" && current?.kind !== "token") || current.moved) return;
+      gesture.current = { kind: "ping" };
+      ping(point);
+    }, LONG_PRESS);
+  };
+
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button > (solid ? 2 : 1)) return;
     const point = pointIn(event.currentTarget, event);
@@ -415,12 +474,24 @@ function SceneMap({
     const token =
       tokens.find((candidate) => candidate.id === id) ??
       (event.pointerType === "touch" ? closestTo(point) : undefined);
-    if (event.button === 1 || (tool === "move" && !token)) {
+    const isPlace = !token || token.fixed === true;
+    const isBoxing = tool === "group" || (tool === "move" && event.shiftKey);
+    if (event.button === 0 && (tool === "ping" || tool === "pull" || (tool === "move" && event.altKey))) {
+      gesture.current = { kind: "ping" };
+      ping(point, tool === "pull" || (isGm && event.shiftKey));
+    } else if (event.button === 0 && isBoxing && isPlace && square) {
+      event.currentTarget.focus({ preventScroll: true });
+      gesture.current = { kind: "box", from: square, token, moved: false };
+    } else if (event.button === 1 || ((tool === "move" || tool === "group") && !token)) {
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
       gesture.current = { kind: "pan", last: point, moved: false };
+      if (event.button === 0) pointLater(point);
+    } else if (tool === "group" && token) {
+      gesture.current = { kind: "token", token, grabbed: point, moved: false };
     } else if (tool === "move" && token) {
       gesture.current = { kind: "token", token, grabbed: point, moved: false };
+      if (isPlace) pointLater(point);
     } else if (isStroke(tool)) {
       const from = cornerAt(point);
       if (!from) return;
@@ -435,8 +506,8 @@ function SceneMap({
       gesture.current = { kind: "floor", from, isSecond: begun !== undefined };
       markFloor(from, square);
     } else if (tool === "measure") {
-      gesture.current = { kind: "measure", from: square };
-      setRuler({ from: square, to: square });
+      gesture.current = { kind: "measure", isFirst: !route, moved: false };
+      setRoute({ turns: route?.turns ?? [square], tip: square });
     } else if (tool === "light") {
       gesture.current = { kind: "light", square };
     } else {
@@ -447,12 +518,18 @@ function SceneMap({
     }
   };
 
+  const aimRuler = (tip: Point) =>
+    setRoute((now) =>
+      !now || (now.tip.x === tip.x && now.tip.y === tip.y) ? now : { ...now, tip },
+    );
+
   const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const before = pointers.current.get(event.pointerId);
     const point = pointIn(event.currentTarget, event);
     if (!before) {
-      const to = begun && squareUnder(lens, point);
-      if (to) markFloor(begun, to);
+      const to = begun || route ? squareUnder(lens, point) : undefined;
+      if (to && begun) markFloor(begun, to);
+      if (to && route) aimRuler(to);
       return;
     }
     pointers.current.set(event.pointerId, point);
@@ -505,16 +582,24 @@ function SceneMap({
         const { z } = faceOf(token);
         const [from, to] = [lens.at(grabbed, z), lens.at(point, z)];
         if (!from || !to) return;
-        const { x, y } = token.position;
-        setDrag({
-          token,
-          to: clampFor(token, { x: x + Math.round(to.x - from.x), y: y + Math.round(to.y - from.y) }),
-        });
+        const by = { x: Math.round(to.x - from.x), y: Math.round(to.y - from.y) };
+        const moves = movedTogether(scene, companyOf(token), by);
+        const own = moves.find((one) => one.token.id === token.id);
+        if (own) setDrag({ ...own, moves });
         return;
       }
       case "measure":
-        if (square) setRuler({ from: current.from, to: square });
+        if (!square) return;
+        if (square.x !== route?.tip.x || square.y !== route.tip.y) current.moved = true;
+        aimRuler(square);
         return;
+      case "box": {
+        if (!square) return;
+        if (square.x !== current.from.x || square.y !== current.from.y) current.moved = true;
+        const covered = areaBetween(current.from, square, scene);
+        setArea(covered && { area: covered, revealed: true });
+        return;
+      }
       case "fog": {
         if (!square) return;
         const covered = areaBetween(current.from, square, scene);
@@ -541,6 +626,7 @@ function SceneMap({
     pointers.current.delete(event.pointerId);
     const current = gesture.current;
     gesture.current = undefined;
+    clearTimeout(press.current);
     const point = pointIn(event.currentTarget, event);
     const { pointerType } = event;
     switch (current?.kind) {
@@ -555,6 +641,9 @@ function SceneMap({
       case "token": {
         const { token, moved } = current;
         if (!moved) {
+          if (event.ctrlKey || event.metaKey || tool === "group") {
+            return choose(toggled([...chosenIds], token.id));
+          }
           if (event.shiftKey) return aim(target?.id === token.id ? undefined : token.id);
           select(token.id);
           // The model of a door swings with the door of the walls that it stands on, also in
@@ -565,16 +654,37 @@ function SceneMap({
           return;
         }
         if (!drag) return;
-        select(token.id);
-        const { x, y } = drag.to;
-        // The preview stays until the table answers, so the token never jumps back and forth.
-        if (x !== token.position.x || y !== token.position.y) await moveToken(token, drag.to);
+        if (drag.moves.length === 1) select(token.id);
+        // The preview stays until the table answers, so nobody ever jumps back and forth.
+        await move(drag.moves);
         setDrag((latest) => (latest === drag ? undefined : latest));
         return;
       }
       case "measure":
-        setRuler(undefined);
+        if (!route) return;
+        // A drag measures from one end to the other, and that is all.
+        if (current.isFirst) {
+          if (current.moved) setRoute(undefined);
+          return;
+        }
+        {
+          const turns = withTurn(route.turns, route.tip);
+          setRoute(turns && { turns, tip: route.tip });
+        }
         return;
+      case "box": {
+        const { token, moved } = current;
+        setArea(undefined);
+        if (!moved) {
+          if (token && tool === "group") return choose(toggled([...chosenIds], token.id));
+          if (token) return aim(target?.id === token.id ? undefined : token.id);
+          return choose([]);
+        }
+        if (!area) return;
+        const inside = tokensIn(tokens, area.area).filter(({ actor }) => controls(actor));
+        const before = event.ctrlKey || event.metaKey ? [...chosenIds] : [];
+        return choose([...new Set([...before, ...inside.map(({ id }) => id)])]);
+      }
       case "fog":
         if (area) {
           await run({
@@ -646,10 +756,9 @@ function SceneMap({
       event.preventDefault();
       if (solid && event.shiftKey) return orbit.turn(-step[0] * 0.2, -step[1] * 0.1);
       const [x, y] = lens.step(...step);
-      if (selected && controls(selected.actor) && !selected.fixed) {
-        const { position } = selected;
-        const to = clampFor(selected, { x: position.x + x, y: position.y + y });
-        if (to.x !== position.x || to.y !== position.y) void moveToken(selected, to);
+      const [first] = group.length ? group : selected ? [selected] : [];
+      if (first && controls(first.actor) && (group.length || !first.fixed)) {
+        void move(movedTogether(scene, companyOf(first), { x, y }));
       } else {
         const to = { x: middle.x - step[0] * SQUARE, y: middle.y - step[1] * SQUARE };
         lens.pan(middle, to);
@@ -724,6 +833,42 @@ function SceneMap({
     return () => document.removeEventListener("keydown", press);
   });
 
+  const signals = useSignals(scene.id);
+  const elevationAt = (square: Point) => tokenAt(tokens, square)?.position.elevation ?? 0;
+  const own = route && (route.turns.length > 1 || !isSame(route.turns[0], route.tip))
+    ? measure(isSame(route.turns.at(-1), route.tip) ? route.turns : [...route.turns, route.tip], elevationAt)
+    : undefined;
+  useEffect(() => {
+    if (tool !== "measure") setRoute(undefined);
+  }, [tool]);
+  // Many moves of the pointer become a few messages, and the last one always arrives.
+  const told = useRef({ at: 0, isShown: false });
+  const drawn = route && isShared && own ? JSON.stringify([...route.turns, route.tip].map(middleOf)) : undefined;
+  useEffect(() => {
+    if (!drawn && !told.current.isShown) return;
+    const tell = () => {
+      told.current = { at: Date.now(), isShown: drawn !== undefined };
+      signal({ type: "signal.ruler", sceneId: scene.id, points: drawn ? JSON.parse(drawn).slice(-50) : [] });
+    };
+    const timer = setTimeout(tell, Math.max(0, told.current.at + RULER_PACE - Date.now()));
+    return () => clearTimeout(timer);
+  }, [drawn, signal, scene.id]);
+  // Whoever leaves the scene while measuring takes the ruler along.
+  useEffect(
+    () => () => {
+      clearTimeout(press.current);
+      if (told.current.isShown) signal({ type: "signal.ruler", sceneId: scene.id, points: [] });
+    },
+    [signal, scene.id],
+  );
+  const answered = useRef(0);
+  useEffect(() => {
+    if (!called || called.sceneId !== scene.id || box.width === 0) return;
+    if (called.time === answered.current || Date.now() - called.time > CALL_LASTS) return;
+    answered.current = called.time;
+    lens.look(called.at);
+  }, [called, scene.id, box.width]);
+
   const line = lineFor();
   /** What stands still, which is the same list while only creatures move. */
   const things = useMemo(
@@ -765,7 +910,7 @@ function SceneMap({
       }));
   }
 
-  /** At most one distance shows at a time: a drag, then the ruler, then the target. */
+  /** At most one of these distances shows at a time: a drag, then the target. */
   function lineFor(): Line | undefined {
     const end = (token: Placed) => {
       const { x, y } = faceOf(token);
@@ -780,14 +925,7 @@ function SceneMap({
         feet: pathLength([token.position, to]),
       };
     }
-    if (ruler) {
-      const [from, to] = [ruler.from, ruler.to].map((point) => ({
-        size: "medium" as const,
-        position: { ...point, elevation: tokenAt(tokens, point)?.position.elevation ?? 0 },
-      })) as [Pick<SeenToken, "position" | "size">, Pick<SeenToken, "position" | "size">];
-      return { from: end(from), to: end(to), feet: distanceBetween(from, to) };
-    }
-    if (selected && target && selected !== target) {
+    if (!own && selected && target && selected !== target) {
       return {
         from: end(selected),
         to: end(target),
@@ -853,7 +991,7 @@ function SceneMap({
               />
             </Suspense>
             {standings.length ? (
-              <PropMarks shapes={shapes} {...box} movingId={carriedId} />
+              <PropMarks shapes={shapes} {...box} movingIds={carriedTo} />
             ) : null}
             {walls ? <WallsLayer walls={walls} place={lens.seen} {...box} /> : null}
             {stroke ? (
@@ -873,16 +1011,16 @@ function SceneMap({
                 key={token.id}
                 place={lens.seen(faceOf(token))}
                 token={token}
-                moving={carriedId === token.id}
+                moving={carriedTo.has(token.id)}
                 isStanding={standing.has(token.id)}
               />
             ))}
-            {ghost ? (
-              <>
+            {ghosts.map((ghost) => (
+              <Fragment key={ghost.id}>
                 <AreaOutline area={{ ...ghost.position, ...asArea(sidesOf(ghost)) }} revealed lens={lens} box={box} />
                 <SolidMark place={lens.seen(faceOf(ghost))} token={ghost} isGhost />
-              </>
-            ) : null}
+              </Fragment>
+            ))}
             {handles.map((token) => {
               const { x, y, square } = lens.seen({ ...faceOf(token), z: heightOf(token.position) + 0.3 });
               const half = (squaresOf(token.size) * SQUARE) / 2;
@@ -898,7 +1036,7 @@ function SceneMap({
                 >
                   <EffectMark
                     token={{ ...token, position: { ...token.position, x: 0, y: 0 } }}
-                    moving={carriedId === token.id}
+                    moving={carriedTo.has(token.id)}
                   />
                 </div>
               );
@@ -948,7 +1086,7 @@ function SceneMap({
               />
             ) : null}
             {standings.length ? (
-              <PropMarks shapes={shapes} width={width} height={height} movingId={carriedId} />
+              <PropMarks shapes={shapes} width={width} height={height} movingIds={carriedTo} />
             ) : null}
             {walls ? (
               <WallsLayer walls={walls} place={onSheet} width={width} height={height} />
@@ -964,9 +1102,11 @@ function SceneMap({
             ) : null}
             {line ? <DistanceLine {...line} place={onSheet} width={width} height={height} /> : null}
             {faces.map((token) => (
-              <TokenMark key={token.id} token={token} moving={carriedId === token.id} />
+              <TokenMark key={token.id} token={token} moving={carriedTo.has(token.id)} />
             ))}
-            {ghost ? <TokenMark token={ghost} isGhost /> : null}
+            {ghosts.map((ghost) => (
+              <TokenMark key={ghost.id} token={ghost} isGhost />
+            ))}
             <Suspense>
               <FlatLayer
                 scene={scene}
@@ -980,7 +1120,7 @@ function SceneMap({
               />
             </Suspense>
             {handles.map((token) => (
-              <EffectMark key={token.id} token={token} moving={carriedId === token.id} />
+              <EffectMark key={token.id} token={token} moving={carriedTo.has(token.id)} />
             ))}
             {area ? <FlatArea {...area} /> : null}
             {stretched ? <Handles token={stretched} place={onSheet} z={0} /> : null}
@@ -988,6 +1128,7 @@ function SceneMap({
             {line ? <DistanceLabel {...line} place={onSheet} /> : null}
           </div>
         )}
+        <Pointers lens={lens} box={box} signals={signals} own={own} elevationAt={elevationAt} />
       </div>
 
       <div
@@ -1006,9 +1147,29 @@ function SceneMap({
         <ToolButton tool="move" current={tool} onChoose={chooseTool} label={t.tools.move}>
           <MousePointer2 aria-hidden />
         </ToolButton>
+        <ToolButton tool="group" current={tool} onChoose={chooseTool} label={t.tools.group}>
+          <BoxSelect aria-hidden />
+        </ToolButton>
         <ToolButton tool="measure" current={tool} onChoose={chooseTool} label={t.tools.measure}>
           <Ruler aria-hidden />
         </ToolButton>
+        {isGm && tool === "measure" ? (
+          <IconButton
+            label={t.tools.share}
+            aria-pressed={isShared}
+            onClick={() => setShared(!isShared)}
+          >
+            <Share2 aria-hidden />
+          </IconButton>
+        ) : null}
+        <ToolButton tool="ping" current={tool} onChoose={chooseTool} label={t.tools.ping}>
+          <LocateFixed aria-hidden />
+        </ToolButton>
+        {isGm ? (
+          <ToolButton tool="pull" current={tool} onChoose={chooseTool} label={t.tools.pull}>
+            <MapPinned aria-hidden />
+          </ToolButton>
+        ) : null}
         {isGm && scene.fog ? (
           <>
             <ToolButton tool="reveal" current={tool} onChoose={chooseTool} label={t.tools.reveal}>
@@ -1086,11 +1247,22 @@ function SceneMap({
           </div>
         </section>
       ) : (
-        <SelectedToken />
+        <>
+          <SelectedToken />
+          <SelectedGroup />
+        </>
       )}
     </div>
   );
 }
+
+interface Move {
+  token: SeenToken;
+  to: Position;
+}
+
+const middleOf = ({ x, y }: Point): Point => ({ x: Math.max(0, x + 0.5), y: Math.max(0, y + 0.5) });
+const isSame = (a: Point | undefined, b: Point) => a?.x === b.x && a.y === b.y;
 
 type Placed = Pick<SeenToken, "position" | "size" | "model" | "area">;
 
@@ -1276,11 +1448,6 @@ function AreaOutline({
     </>
   );
 }
-
-/** Whether a key goes to a field, where it erases text. */
-const isWriting = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || target.matches("input:not([type=checkbox]), textarea, select"));
 
 const needsWalls = (tool: Tool) => isStroke(tool) || tool === "erase" || tool === "light";
 

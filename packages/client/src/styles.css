@@ -935,6 +935,9 @@ button.turn:hover {
 }
 
 .map-tool-measure,
+.map-tool-group,
+.map-tool-ping,
+.map-tool-pull,
 .map-tool-reveal,
 .map-tool-cover,
 .map-tool-wall,
@@ -1475,6 +1478,112 @@ button.turn:hover {
   white-space: nowrap;
   transform: translate(-50%, -50%) scale(var(--unzoom));
   pointer-events: none;
+}
+
+/* What people point at */
+
+.pointers {
+  --unzoom: 1;
+  position: absolute;
+  inset: 0;
+  /* Over the tokens of the 3D view, which are piled up by how near they are. */
+  z-index: 100001;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.route line + line {
+  stroke: var(--route, var(--gv-hueso));
+}
+
+.route circle {
+  fill: var(--route, var(--gv-hueso));
+  stroke: var(--gv-obsidiana);
+  stroke-width: 2px;
+}
+
+.pointers .distance-label {
+  transform: translate(-50%, -50%);
+}
+
+.ping {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.ping::before,
+.ping::after {
+  position: absolute;
+  top: -1.75rem;
+  left: -1.75rem;
+  width: 3.5rem;
+  height: 3.5rem;
+  border: 3px solid var(--ping);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px var(--gv-obsidiana),
+    inset 0 0 0 1px var(--gv-obsidiana);
+  animation: ping 1.05s var(--ease) 3 both;
+  content: "";
+}
+
+.ping::after {
+  animation-delay: 0.18s;
+}
+
+/* Out of sight: a mark on the edge that tells which way it is. */
+.ping-away::before {
+  border-style: dashed;
+}
+
+.ping-name {
+  position: absolute;
+  top: 0.75rem;
+  left: 0;
+  padding: 0 0.375rem;
+  border: 1px solid var(--ping);
+  border-radius: 3px;
+  background: var(--gv-obsidiana);
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+@keyframes ping {
+  from {
+    opacity: 1;
+    transform: scale(0.2);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ping::before,
+  .ping::after {
+    animation: none;
+  }
+}
+
+.selected-names {
+  overflow: hidden;
+  max-width: 22rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order .cell {
+  flex: none;
+  width: 4rem;
+  margin-right: 0.625rem;
+}
+
+.order li[aria-current] .row-name {
+  color: var(--gv-llama);
 }
 
 .tools {

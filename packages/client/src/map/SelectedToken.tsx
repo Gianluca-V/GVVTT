@@ -3,6 +3,7 @@ import {
   Activity,
   ChevronDown,
   ChevronUp,
+  Copy,
   Crosshair,
   Eye,
   EyeOff,
@@ -11,13 +12,14 @@ import {
   NotebookPen,
   Pencil,
   RotateCw,
+  Swords,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { type OwnStates, StatePicker } from "../sheet/States";
 import { turnCommand } from "../prep/place";
-import type { SeenToken } from "../table/model";
+import { combatOf, type SeenToken } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { Button, IconButton } from "../ui/controls";
@@ -34,7 +36,7 @@ const sidesText = (token: SeenToken): [columns: number, rows: number] => {
 
 /** Who the chosen token is, as far as this person knows, and what can be done with it. */
 export function SelectedToken() {
-  const { scene, selected, target, aim, controls, isGm, run, openSheet, edit, inspect, entries } =
+  const { scene, selected, target, aim, controls, isGm, run, openSheet, edit, inspect, entries, duplicate } =
     useTable();
   const { remove } = useRemoval();
   const [statesOf, setStatesOf] = useState<string>();
@@ -45,6 +47,8 @@ export function SelectedToken() {
   const mine = actor && controls(actor) ? actor : undefined;
   const states = mine && (entries.get(`${mine.kind}:${mine.id}`) as OwnStates | undefined);
   const about = selected.details?.description ?? selected.description;
+  const combat = scene && combatOf(entries, scene.id);
+  const canJoin = combat && actor && !combat.entries.some(({ tokenId }) => tokenId === id);
   const climb = (feet: number) =>
     run({
       type: "token.move",
@@ -143,6 +147,18 @@ export function SelectedToken() {
                 }
               >
                 {hidden ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+              </IconButton>
+              {canJoin ? (
+                <IconButton
+                  label={t.combat.join}
+                  kind="gm"
+                  onClick={() => run({ type: "combat.join", sceneId: scene.id, tokenIds: [id] })}
+                >
+                  <Swords aria-hidden />
+                </IconButton>
+              ) : null}
+              <IconButton label={`${t.group.copy} (Ctrl+D)`} kind="gm" onClick={duplicate}>
+                <Copy aria-hidden />
               </IconButton>
               <IconButton label={t.edit} kind="gm" onClick={() => edit({ kind: "token", id })}>
                 <Pencil aria-hidden />

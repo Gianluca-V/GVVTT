@@ -26,7 +26,7 @@ export const TokenMark = memo(function TokenMark({
   /** Its model is already there: this is only its name, its states and where to press. */
   isStanding?: boolean;
 }) {
-  const { entries, selected, select, target, aim } = useTable();
+  const { entries, chosenIds, select, target, aim } = useTable();
   const { id, name, position, size, color, health, hidden, conditions } = token;
   const statuses = token.statuses ?? [];
   const more = conditions.length + statuses.length - STATES_SHOWN;
@@ -46,7 +46,7 @@ export const TokenMark = memo(function TokenMark({
     "token",
     `token-${health ?? "healthy"}`,
     hidden ? "token-hidden" : "",
-    selected?.id === id ? "token-selected" : "",
+    chosenIds.has(id) ? "token-selected" : "",
     isTarget ? "token-target" : "",
     isActing ? "token-acting" : "",
     moving ? "token-moving" : "",
@@ -68,7 +68,7 @@ export const TokenMark = memo(function TokenMark({
         ["--token" as string]: color,
       }}
       aria-label={[name, ...facts].join(", ")}
-      aria-pressed={selected?.id === id}
+      aria-pressed={chosenIds.has(id)}
       // The map handles the pointer; only the keyboard arrives here without a press.
       onClick={(event) => {
         if (event.detail !== 0) return;

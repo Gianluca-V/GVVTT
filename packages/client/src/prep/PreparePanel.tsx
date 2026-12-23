@@ -1,6 +1,6 @@
 import type { Item } from "@gvvtt/rules";
 import type { ActorRef, EditableKind } from "@gvvtt/server";
-import { Copy, Eye, EyeOff, MapPin, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Copy, CopyPlus, Eye, EyeOff, MapPin, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { Section } from "../sheet/parts";
@@ -47,6 +47,18 @@ export function PreparePanel() {
   );
 }
 
+function Duplicate({ kind, id, name }: { kind: EditableKind; id: string; name: string }) {
+  const { run } = useTable();
+  return (
+    <IconButton
+      label={`${t.prepare.duplicate}: ${name}`}
+      onClick={() => run({ type: "entity.copy", kind, id, name: t.prepare.copyOf(name) })}
+    >
+      <CopyPlus aria-hidden />
+    </IconButton>
+  );
+}
+
 function Scenes() {
   const { scenes, scene, openScene, edit, run } = useTable();
   return (
@@ -73,6 +85,7 @@ function Scenes() {
               >
                 {visible ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
               </IconButton>
+              <Duplicate kind="scene" id={id} name={name} />
               <IconButton label={`${t.edit}: ${name}`} onClick={() => edit({ kind: "scene", id })}>
                 <Pencil aria-hidden />
               </IconButton>
@@ -124,6 +137,7 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
               >
                 <MapPin aria-hidden />
               </IconButton>
+              <Duplicate kind={kind} id={id} name={name} />
               <IconButton label={`${t.edit}: ${name}`} onClick={() => edit({ kind, id })}>
                 <Pencil aria-hidden />
               </IconButton>
@@ -144,7 +158,7 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
 }
 
 function Players() {
-  const { entries, run } = useTable();
+  const { entries, run, watchLink } = useTable();
   const { confirm } = useRemoval();
   const [name, setName] = useState<string>();
   const [link, setLink] = useState<{ name: string; url: string }>();
@@ -171,6 +185,10 @@ function Players() {
                   />
                 ) : null}
                 <div className="button-row">
+                  <Button onClick={() => window.open(watchLink(player.id), "_blank", "noopener")}>
+                    <Eye aria-hidden />
+                    {t.prepare.watch}
+                  </Button>
                   <Button
                     onClick={async () => {
                       const result = await run<{ key: string }>({
@@ -265,6 +283,7 @@ function Items() {
               >
                 <ItemName item={item} />
               </button>
+              <Duplicate kind="item" id={item.id} name={item.name} />
             </li>
           ))}
         </ul>

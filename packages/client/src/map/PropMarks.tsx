@@ -28,15 +28,15 @@ export const PropMarks = memo(function PropMarks({
   shapes,
   width,
   height,
-  movingId,
+  movingIds,
 }: {
   /** From the farthest to the closest. */
   shapes: readonly { standing: Standing; outline: readonly Point[] }[];
   width: number;
   height: number;
-  movingId?: string | undefined;
+  movingIds: { has(id: string): boolean };
 }) {
-  const { entries, isGm, selected, select, target, aim } = useTable();
+  const { entries, isGm, chosenIds, select, target, aim } = useTable();
   return (
     <svg className="props-layer" width={width} height={height}>
       {shapes.map(({ standing: { token }, outline }) => {
@@ -47,9 +47,9 @@ export const PropMarks = memo(function PropMarks({
         const classes = [
           "prop-mark",
           hidden ? "prop-mark-hidden" : "",
-          selected?.id === id ? "prop-mark-selected" : "",
+          chosenIds.has(id) ? "prop-mark-selected" : "",
           isTarget ? "prop-mark-target" : "",
-          movingId === id ? "prop-mark-moving" : "",
+          movingIds.has(id) ? "prop-mark-moving" : "",
           combatOf(entries, token.sceneId)?.currentTokenId === id ? "prop-mark-acting" : "",
         ];
         const facts = [
@@ -69,7 +69,7 @@ export const PropMarks = memo(function PropMarks({
                   // Walls and floors would be hundreds of stops for whoever uses the keyboard.
                   tabIndex: fixed ? -1 : 0,
                   "aria-label": [name, ...facts].join(", "),
-                  "aria-pressed": selected?.id === id,
+                  "aria-pressed": chosenIds.has(id),
                   onKeyDown: (event) => {
                     if (event.key !== "Enter" && event.key !== " ") return;
                     event.preventDefault();

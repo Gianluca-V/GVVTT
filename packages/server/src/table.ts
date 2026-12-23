@@ -106,6 +106,17 @@ export interface RollRecord {
 }
 
 const ROLL_LOG_SIZE = 100;
+/** A creature as it is before anything happens to it. */
+const UNHARMED = {
+  damageTaken: 0,
+  temporaryHp: 0,
+  conditions: [],
+  activeEffects: [],
+  exhaustion: 0,
+  statuses: [],
+  legendarySpent: 0,
+  resistancesSpent: 0,
+};
 /** What players cannot do while the game is paused. Their sheets stay open to them. */
 const STOPPED_BY_PAUSE: ReadonlySet<ParsedCommand["type"]> = new Set([
   "token.move",
@@ -722,7 +733,10 @@ export class Table {
   /** The copy of a creature has hit points of its own, so it is a creature of its own. */
   private copyToken(tx: Transaction, token: Token, changes: Partial<Token>): Token {
     const npc = token.actor?.kind === "npc" ? this.store.get("npc", token.actor.id) : undefined;
-    const creature = npc && tx.put("npc", { ...npc, id: this.freeId(tx, "npc", npc.name) });
+    const names = npc ? tx.list("npc").map((other) => other.name) : [];
+    const creature =
+      npc &&
+      tx.put("npc", { ...npc, ...UNHARMED, id: this.freeId(tx, "npc", npc.name), name: numbered(npc.name, names) });
     const name = changes.name ?? token.name;
     return tx.put("token", {
       ...token,

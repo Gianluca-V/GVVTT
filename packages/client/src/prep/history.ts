@@ -28,7 +28,17 @@ export function describeChange(
     return found ? nameOf(found, actorId) : actorId;
   };
   const named = nameOf(words[0] ?? "", id);
+  // Several things at once say how many instead of which.
+  if (/^\d+ (entities|tokens)$/.test(rest) && verb !== "create") {
+    const [count = ""] = words;
+    if (verb === "move") return t.history.moveMany(count);
+    if (verb === "copy") return t.history.copyMany(count);
+    if (verb === "update") return t.history.updateMany(count);
+    if (verb === "delete") return t.history.deleteMany(count);
+  }
   switch (verb) {
+    case "copy":
+      return t.history.copy(kind, named);
     case "create":
       return words[1] === "entities" ? t.history.createMany(words[0] ?? "") : t.history.create(kind, id);
     case "update":
@@ -75,6 +85,12 @@ function knownName(entries: Entries, kind: string, id: string): string | undefin
     | { name?: string; title?: string }
     | undefined;
   return found?.name ?? found?.title;
+}
+
+/** What Ctrl+Z took back, until somebody changes something else. */
+export function latestRedoable(entries: Entries): HistoryItem | undefined {
+  const [latest] = listOf<HistoryItem>(entries, "history").sort(newestFirst);
+  return latest && latest.undoes !== null && !latest.undone ? latest : undefined;
 }
 
 export function latestUndoable(entries: Entries): HistoryItem | undefined {

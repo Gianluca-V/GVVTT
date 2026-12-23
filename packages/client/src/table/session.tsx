@@ -19,6 +19,7 @@ import { failureText, t } from "../i18n";
 import { CommandFailure, type LiveConnection, type Snapshot } from "../live/connection";
 import { whenDiceLand } from "../rolls/falling";
 import { buildRoll, isBonus, PLAIN_OPTIONS, type RollOptions, type RollRequest } from "../rolls/request";
+import { linkAs } from "./link";
 import {
   byName,
   createContentReader,
@@ -72,6 +73,21 @@ export interface TableSession {
   select(id: string | undefined): void;
   target: SeenToken | undefined;
   aim(id: string | undefined): void;
+  /** Several tokens at once. While there is a group, no token is chosen alone. */
+  group: SeenToken[];
+  /** One is a token chosen alone, and none forgets what was chosen. */
+  choose(ids: readonly string[]): void;
+  /** Whatever is chosen, alone or in a group. */
+  chosenIds: ReadonlySet<string>;
+  /** For the GM: remembers what is chosen, to put copies of it here or in another scene. */
+  copy(): void;
+  /** Whether there was something to put. */
+  paste(): boolean;
+  duplicate(): void;
+  /** The GM is seeing the table as a player. */
+  isWatching: boolean;
+  /** For the GM: opens the table as that player sees it. */
+  watchLink(playerId: string): string;
   /** Characters that this person controls. The GM controls everything. */
   controls(actor: ActorRef | undefined): boolean;
   ownCharacters: string[];
@@ -109,6 +125,14 @@ export interface TableSession {
   warn(message: string): void;
   /** Listens to what happens on the table, to show it. What some dice decide waits for them. */
   onCue: LiveConnection["onCue"];
+  /** The GM stopped the game for a moment. */
+  isPaused: boolean;
+  /** Points at something for the others. It is not worth a warning when it does not arrive. */
+  point(command: Extract<Command, { type: `signal.${string}` }>): void;
+  /** What the others point at. */
+  onSignal: LiveConnection["onSignal"];
+  /** Where the GM brought everybody. The number changes each time. */
+  called: { sceneId: string; at: { x: number; y: number }; time: number } | undefined;
   /** The floor that the GM is drawing on the map, until they finish. */
   floor: Prop | undefined;
   drawFloor(floor: Prop | undefined): void;
@@ -133,7 +157,7 @@ export function TableProvider({
   accessKey: string;
   children: ReactNode;
 }) {
-  const { status, role, entries } = useSyncExternalStore(
+  const { status, role, entries, isWatching = false } = useSyncExternalStore(
     connection.subscribe,
     connection.getSnapshot,
   );
@@ -143,6 +167,9 @@ export function TableProvider({
 
   const [sceneId, setSceneId] = useState<string>();
   const [selectedId, setSelectedId] = useState<string>();
+  const [groupIds, setGroupIds] = useState<readonly string[]>([]);
+  const [called, setCalled] = useState<TableSession["called"]>();
+  const copied = useRef<{ tokenIds: string[]; sceneId: string } | undefined>(undefined);
   const [targetId, setTargetId] = useState<string>();
   const [openActor, setOpenActor] = useState<ActorRef>();
   const [tab, setTab] = useState<Tab>("sheet");
@@ -172,6 +199,14 @@ export function TableProvider({
   const tokens = useMemo(() => (scene ? tokensOf(entries, scene.id) : []), [entries, scene]);
   const selected = tokens.find(({ id }) => id === selectedId);
   const target = tokens.find(({ id }) => id === targetId);
+  const group = useMemo(
+    () => (groupIds.length ? tokens.filter(({ id }) => groupIds.includes(id)) : []),
+    [tokens, groupIds],
+  );
+  const chosenIds = useMemo(
+    () => new Set([...(selectedId ? [selectedId] : []), ...groupIds]),
+    [selectedId, groupIds],
+  );
 
   const controls = (ref: ActorRef | undefined) =>
     isGm || (ref?.kind === "character" && ownCharacters.includes(ref.id));
@@ -194,6 +229,13 @@ export function TableProvider({
       }
     },
     [connection],
+  );
+
+  const point = useCallback(
+    (command: Command) => {
+      if (!isWatching) connection.execute(command).catch(() => undefined);
+    },
+    [connection, isWatching],
   );
 
   const upload = useCallback(
@@ -286,6 +328,39 @@ export function TableProvider({
     [connection],
   );
 
+  useEffect(
+    () =>
+      connection.onSignal((signal) => {
+        if (signal.kind !== "ping" || !signal.pull) return;
+        setSceneId(signal.sceneId);
+        setCalled({ sceneId: signal.sceneId, at: signal.at, time: Date.now() });
+      }),
+    [connection],
+  );
+
+  const select = (id: string | undefined) => {
+    setGroupIds([]);
+    setSelectedId(id);
+    const chosen = tokens.find((token) => token.id === id)?.actor;
+    if (chosen && controls(chosen)) setOpenActor(chosen);
+  };
+  const choose = (ids: readonly string[]) => {
+    if (ids.length < 2) return select(ids[0]);
+    setSelectedId(undefined);
+    setGroupIds(ids);
+  };
+  const chosenTokens = group.length ? group : selected ? [selected] : [];
+  const cornerOf = (some: readonly SeenToken[]) => ({
+    x: Math.min(...some.map(({ position }) => position.x)),
+    y: Math.min(...some.map(({ position }) => position.y)),
+  });
+  const putCopies = async (tokenIds: string[], at: { x: number; y: number }) => {
+    if (!scene) return;
+    const sceneId = scene.id;
+    const result = await run<{ tokenIds: string[] }>({ type: "token.copy", tokenIds, sceneId, at });
+    if (result) choose(result.tokenIds);
+  };
+
   const session: TableSession = {
     status,
     isGm,
@@ -293,14 +368,36 @@ export function TableProvider({
     content,
     scenes,
     scene,
-    openScene: setSceneId,
+    openScene: (id) => {
+      setGroupIds([]);
+      setSceneId(id);
+    },
     tokens,
     selected,
-    select: (id) => {
-      setSelectedId(id);
-      const chosen = tokens.find((token) => token.id === id)?.actor;
-      if (chosen && controls(chosen)) setOpenActor(chosen);
+    select,
+    group,
+    choose,
+    chosenIds,
+    copy: () => {
+      if (scene) copied.current = { tokenIds: chosenTokens.map(({ id }) => id), sceneId: scene.id };
     },
+    paste: () => {
+      // What was deleted since then cannot be copied any longer.
+      const tokenIds = copied.current?.tokenIds.filter((id) => entries.has(`token:${id}`)) ?? [];
+      if (tokenIds.length === 0) return false;
+      const { x, y } = center.current;
+      void putCopies(tokenIds, { x: Math.max(0, x), y: Math.max(0, y) });
+      return true;
+    },
+    duplicate: () => {
+      if (chosenTokens.length === 0) return;
+      const { x, y } = cornerOf(chosenTokens);
+      void putCopies(chosenTokens.map(({ id }) => id), { x: x + 1, y: y + 1 });
+    },
+    isWatching,
+    isPaused: (entries.get("campaign:main") as { paused?: boolean } | undefined)?.paused === true,
+    point,
+    watchLink: (playerId) => linkAs(accessKey, playerId),
     target,
     aim: setTargetId,
     controls,
@@ -344,11 +441,13 @@ export function TableProvider({
     clearFailure: () => setFailure(undefined),
     warn: setFailure,
     onCue,
+    onSignal: connection.onSignal,
+    called,
     floor,
     drawFloor: (next) => {
       setFloor(next);
       // What is chosen would cover the map with its own buttons and handles.
-      if (next) setSelectedId(undefined);
+      if (next) choose([]);
     },
     center,
   };

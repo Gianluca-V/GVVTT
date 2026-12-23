@@ -150,6 +150,7 @@ describe("turns", () => {
 describe("copies", () => {
   it("copies a token with its own creature, so that each one has its hit points", () => {
     const { gm, store } = createEncounter();
+    gm({ type: "hp.adjust", actor: { kind: "npc", id: "goblin" }, damage: 4 });
     const { tokenIds } = gm({
       type: "token.copy",
       tokenIds: ["t-goblin", "t-aria"],
@@ -162,7 +163,11 @@ describe("copies", () => {
     expect(goblin?.position).toMatchObject({ x: 16, y: 5 });
     expect(goblin?.name).toBe("goblin 2");
     expect(goblin?.actor?.id).not.toBe("goblin");
-    expect(store.get("npc", goblin?.actor?.id ?? "")).toMatchObject({ maxHp: 10, name: "Goblin" });
+    expect(store.get("npc", goblin?.actor?.id ?? "")).toMatchObject({
+      maxHp: 10,
+      name: "Goblin 2",
+      damageTaken: 0,
+    });
     expect(aria).toMatchObject({ name: "aria", actor: { kind: "character", id: "aria" } });
     gm({ type: "history.undo" });
     expect(store.list("token")).toHaveLength(3);

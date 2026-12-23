@@ -1,4 +1,4 @@
-import type { Command, Cue, ServerMessage } from "@gvvtt/server";
+import type { Command, Cue, ServerMessage, Signal } from "@gvvtt/server";
 
 export type ConnectionStatus = "connecting" | "online" | "reconnecting" | "unauthorized";
 
@@ -7,6 +7,8 @@ export interface Snapshot {
   status: ConnectionStatus;
   role: "gm" | "player" | undefined;
   entries: ReadonlyMap<string, unknown>;
+  /** The GM looks at the table as a player, and nothing can be changed. */
+  isWatching?: boolean;
 }
 
 /**
@@ -26,6 +28,8 @@ export class CommandFailure extends Error {
 export interface ConnectionOptions {
   url: string;
   key: string;
+  /** For the GM: the player whose view this is. */
+  as?: string | undefined;
   /** Milliseconds before each retry; the last one repeats. */
   retryDelays?: readonly number[];
 }
@@ -44,6 +48,7 @@ export class LiveConnection {
   private snapshot: Snapshot = { status: "connecting", role: undefined, entries: new Map() };
   private readonly listeners = new Set<() => void>();
   private readonly watchers = new Set<(cue: Cue) => void>();
+  private readonly pointers = new Set<(signal: Signal) => void>();
   private readonly pending = new Map<number, Pending>();
   private socket: WebSocket | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -70,6 +75,12 @@ export class LiveConnection {
     return () => this.watchers.delete(watcher);
   };
 
+  /** Tells what the others point at. */
+  onSignal = (watcher: (signal: Signal) => void): (() => void) => {
+    this.pointers.add(watcher);
+    return () => this.pointers.delete(watcher);
+  };
+
   execute(command: Command): Promise<unknown> {
     const { socket } = this;
     if (this.snapshot.status !== "online" || socket?.readyState !== WebSocket.OPEN) {
@@ -94,7 +105,7 @@ export class LiveConnection {
     this.socket = socket;
     this.expectsFullView = true;
     socket.addEventListener("open", () => {
-      socket.send(JSON.stringify({ type: "hello", key: this.options.key }));
+      socket.send(JSON.stringify({ type: "hello", key: this.options.key, as: this.options.as }));
     });
     socket.addEventListener("message", ({ data }) => {
       if (!this.closed) this.receive(JSON.parse(String(data)) as ServerMessage);
@@ -106,7 +117,7 @@ export class LiveConnection {
   private receive(message: ServerMessage): void {
     switch (message.type) {
       case "welcome":
-        this.publish({ role: message.role });
+        this.publish({ role: message.role, isWatching: message.isWatching ?? false });
         return;
       case "patch": {
         const entries = new Map(this.expectsFullView ? [] : this.snapshot.entries);
@@ -119,6 +130,9 @@ export class LiveConnection {
       }
       case "cue":
         for (const watcher of this.watchers) watcher(message.cue);
+        return;
+      case "signal":
+        for (const watcher of this.pointers) watcher(message.signal);
         return;
       case "result": {
         const pending = this.pending.get(message.id);
