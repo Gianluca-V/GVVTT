@@ -7,6 +7,7 @@ export * from "./dice";
 export * from "./effects";
 export * from "./errors";
 export * from "./fog";
+export * from "./level-up";
 export * from "./npc";
 export * from "./rolls";
 export * from "./srd/es";

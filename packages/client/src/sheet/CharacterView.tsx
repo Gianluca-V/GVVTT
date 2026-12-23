@@ -1,22 +1,26 @@
 import {
   type Character,
   type CharacterSheet,
+  HIGHEST_LEVEL,
   isFormula,
   unarmedAttack,
   weaponAttack,
 } from "@gvvtt/rules";
 import type { ActorRef, AttackSpec } from "@gvvtt/server";
-import { type ReactNode, useState } from "react";
+import { ChevronsUp } from "lucide-react";
+import { useState } from "react";
 import { t } from "../i18n";
 import { explainStat, signed } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { assetUrl, Button, CheckField } from "../ui/controls";
 import { Inventory } from "./Inventory";
+import { LevelUp } from "./LevelUp";
 import {
   Abilities,
   AttackCard,
   Conditions,
   damageFacts,
+  Described,
   HitPoints,
   Section,
   SheetHead,
@@ -33,6 +37,7 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
   const { entries, content, edit, roll } = useTable();
   const character = entries.get(`character:${actor.id}`) as Character;
   const patch = useActorPatch(actor);
+  const [leveling, setLeveling] = useState(false);
 
   const classes = character.classes.map(({ classId, subclassId, level }) => {
     const name = content.classes.get(classId)?.name ?? classId;
@@ -53,6 +58,15 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
         portrait={character.portrait && assetUrl(character.portrait)}
         onEdit={() => edit({ kind: "character", id: character.id })}
       />
+      {sheet.level < HIGHEST_LEVEL ? (
+        <div className="sheet-level">
+          <Button kind="primary" onClick={() => setLeveling(true)}>
+            <ChevronsUp aria-hidden />
+            {t.level.up}
+          </Button>
+        </div>
+      ) : null}
+      {leveling ? <LevelUp character={character} onClose={() => setLeveling(false)} /> : null}
       {sheet.missingContent.length ? (
         <p className="warning">
           {t.sheet.missing} {sheet.missingContent.join(", ")}
@@ -88,7 +102,7 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
         }}
       />
       <Attacks actor={actor} sheet={sheet} />
-      {sheet.spells.length ? <Spells actor={actor} sheet={sheet} character={character} /> : null}
+      {sheet.spells.length || sheet.spellcasting.length ? <Spells actor={actor} sheet={sheet} character={character} /> : null}
       <Conditions
         actor={actor}
         states={character}
@@ -310,31 +324,6 @@ function Features({ character, sheet }: { character: Character; sheet: Character
         ) : null}
       </div>
     </Section>
-  );
-}
-
-/** A name that opens its text, which can be long. */
-function Described({
-  name,
-  description,
-  children,
-}: {
-  name: string;
-  description: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="described">
-      {description ? (
-        <details>
-          <summary>{name}</summary>
-          <p className="prose">{description}</p>
-        </details>
-      ) : (
-        <strong>{name}</strong>
-      )}
-      {children}
-    </div>
   );
 }
 

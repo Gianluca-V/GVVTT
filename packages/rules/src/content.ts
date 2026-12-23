@@ -323,6 +323,8 @@ export const ClassSchema = z.strictObject({
   progression: z
     .array(
       z.strictObject({
+        /** Those with a known id, such as `cantrips`, guide the choices of each level. */
+        id: IdSchema.optional(),
         name: z.string().min(1).max(120),
         values: z.array(z.string().max(20)).length(20),
       }),

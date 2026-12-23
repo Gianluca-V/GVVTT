@@ -40,6 +40,31 @@ export function Section({
   );
 }
 
+/** A name that opens its text, which can be long. */
+export function Described({
+  name,
+  description,
+  children,
+}: {
+  name: string;
+  description: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="described">
+      {description ? (
+        <details>
+          <summary>{name}</summary>
+          <p className="prose">{description}</p>
+        </details>
+      ) : (
+        <strong>{name}</strong>
+      )}
+      {children}
+    </div>
+  );
+}
+
 export function SheetHead({
   name,
   lines,

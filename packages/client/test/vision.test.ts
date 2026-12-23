@@ -19,7 +19,7 @@ describe("shades of the map", () => {
   });
 
   it("tells apart covered, remembered, dim and clear squares", () => {
-    const vision = { id: "cave", explored: ["0111"], sight: ["0012"], edges: [] };
+    const vision = { light: "bright" as const, id: "cave", explored: ["0111"], sight: ["0012"], edges: [] };
     expect([...(shadesOf(scene, vision) ?? [])]).toEqual([0, 1, 2, 3]);
   });
 
