@@ -41,7 +41,7 @@ describe("things ready to use", () => {
     const seen = tokensOf(table.view(ana), "cave");
     expect(seen.length).toBe(PROPS.filter(({ hidden }) => !hidden).length);
     const chest = seen.find(({ name }) => name === "Cofre");
-    expect(chest).toMatchObject({ emblem: "chest", details: { description: expect.any(String) } });
+    expect(chest).toMatchObject({ emblem: "chest", model: "chest", details: { description: expect.any(String) } });
     expect(JSON.stringify([...table.view(ana)])).not.toContain("CD 15");
   });
 

@@ -1,4 +1,4 @@
-import { type Character, type Item, type Npc, type NpcInput, type Size, squaresOf, withoutRarity } from "@gvvtt/rules";
+import { type Character, type Item, type Npc, type NpcInput, type Size, squaresOf, tokenOfProp, withoutRarity } from "@gvvtt/rules";
 import type { Prop } from "@gvvtt/rules/workshop";
 import type { ActorRef, Command } from "@gvvtt/server";
 import {
@@ -11,7 +11,7 @@ import {
   sheetOf,
 } from "../table/model";
 import { newId } from "../ui/ids";
-import type { Cargo } from "./carry";
+import type { Cargo, Placeable } from "./carry";
 
 /** The color of a token tells its side: old copper for the party, blood for its enemies. */
 const COLORS = { character: "#4fa39a", npc: "#e5534b" };
@@ -107,15 +107,31 @@ interface Square {
   y: number;
 }
 
-/** The corner of something of that size whose middle falls on a square, always inside the scene. */
-export function cornerFor(scene: SeenScene, { x, y }: Square, size: Size): Square {
-  const side = squaresOf(size);
-  const back = Math.floor((side - 1) / 2);
-  const within = (at: number, length: number) => Math.min(Math.max(0, length - side), Math.max(0, at));
-  return { x: within(x - back, scene.columns), y: within(y - back, scene.rows) };
+interface Sides {
+  columns: number;
+  rows: number;
 }
 
-export function sizeOf(entries: Entries, cargo: Cargo): Size {
+/** The corner of something of that size whose middle falls on a square, always inside the scene. */
+export function cornerFor(scene: Sides, { x, y }: Square, size: Size | Sides): Square {
+  const { columns, rows } =
+    typeof size === "string" ? { columns: squaresOf(size), rows: squaresOf(size) } : size;
+  const within = (at: number, side: number, length: number) =>
+    Math.min(Math.max(0, length - side), Math.max(0, at - Math.floor((side - 1) / 2)));
+  return { x: within(x, columns, scene.columns), y: within(y, rows, scene.rows) };
+}
+
+export const fits = (scene: Sides, { columns, rows }: Sides): boolean =>
+  columns <= scene.columns && rows <= scene.rows;
+
+/** The squares that something takes on the map. */
+export function areaOf(entries: Entries, cargo: Cargo): Sides {
+  if (cargo.kind === "prefab") return cargo.prefab;
+  const side = squaresOf(sizeOf(entries, cargo));
+  return { columns: side, rows: side };
+}
+
+function sizeOf(entries: Entries, cargo: Exclude<Cargo, { kind: "prefab" }>): Size {
   switch (cargo.kind) {
     case "actor": {
       const sheet = sheetOf(entries, cargo.actor);
@@ -141,6 +157,7 @@ export function dropCommand(
   cargo: Cargo,
   square: Square,
 ): Command {
+  if (cargo.kind === "prefab") return prefabCommand(scene, cargo.prefab, square);
   const size = sizeOf(entries, cargo);
   const corner = cornerFor(scene, square, size);
   switch (cargo.kind) {
@@ -218,16 +235,27 @@ export function propCommand(
   prop: Prop,
   wanted: { x: number; y: number },
 ): Command {
-  const { name, size, color, emblem, light, description, gmNotes, hidden = false } = prop;
+  // What is part of the place only leaves room for its own kind: a table goes on a floor.
+  const others = tokens
+    .filter(({ fixed = false }) => fixed === (prop.fixed ?? false))
+    .map(({ position, size }) => ({ position, size }));
   return {
     type: "entity.create",
     kind: "token",
     data: {
       sceneId: scene.id,
-      position: { ...freeSquare(scene, tokens, wanted, size), elevation: 0 },
-      ...{ name, size, color, emblem, description, hidden },
-      ...(light ? { light } : {}),
-      ...(gmNotes ? { gmNotes } : {}),
+      position: { ...freeSquare(scene, others, wanted, prop.size), elevation: 0 },
+      ...tokenOfProp(prop),
     },
+  };
+}
+
+/** A whole place, as one change. Each thing inside becomes a token of its own. */
+export function prefabCommand(scene: SeenScene, prefab: Placeable, middle: Square): Command {
+  const { tokens, walls } = prefab.build(scene.id, cornerFor(scene, middle, prefab));
+  return {
+    type: "entity.create-many",
+    entities: tokens.map((data) => ({ kind: "token", data })),
+    ...(walls.length ? { walls: { sceneId: scene.id, walls } } : {}),
   };
 }

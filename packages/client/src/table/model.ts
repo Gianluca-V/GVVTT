@@ -215,6 +215,7 @@ function withoutRarities(content: Content): Content {
 
 interface Occupied {
   size: Size;
+  fixed?: boolean | undefined;
   position: { x: number; y: number };
 }
 
@@ -233,6 +234,8 @@ export function freeSquare(
   };
   const isFree = (x: number, y: number) =>
     tokens.every((token) => {
+      // Everything is over some floor.
+      if (token.fixed) return true;
       const other = squaresOf(token.size);
       const { position } = token;
       return (

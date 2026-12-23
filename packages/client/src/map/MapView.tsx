@@ -34,7 +34,7 @@ import {
 } from "react";
 import { t } from "../i18n";
 import { carried } from "../prep/carry";
-import { cornerFor, dropCommand, pictureCommand, sizeOf, turnCommand } from "../prep/place";
+import { areaOf, cornerFor, dropCommand, fits, pictureCommand, turnCommand } from "../prep/place";
 import { combatOf, type Position, type SeenScene, type SeenToken, visionOf } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
@@ -539,11 +539,14 @@ function SceneMap({
     event.dataTransfer.dropEffect = "copy";
     const square = squareUnder(lens, pointIn(event.currentTarget, event));
     if (!square) return setLanding(undefined);
-    const size = cargo ? sizeOf(entries, cargo) : "medium";
-    const side = squaresOf(size);
-    const { x, y } = cornerFor(scene, square, size);
+    const area = cargo ? areaOf(entries, cargo) : { columns: 1, rows: 1 };
+    const { x, y } = cornerFor(scene, square, area);
+    const width = Math.min(area.columns, columns);
+    const height = Math.min(area.rows, rows);
     setLanding((now) =>
-      now?.x === x && now.y === y && now.width === side ? now : { x, y, width: side, height: side },
+      now?.x === x && now.y === y && now.width === width && now.height === height
+        ? now
+        : { x, y, width, height },
     );
   };
 
@@ -561,6 +564,12 @@ function SceneMap({
       const created = Array.isArray(result) ? result.at(-1) : result;
       if (created) select(created.id);
     };
+    if (cargo?.kind === "prefab") {
+      const { prefab } = cargo;
+      if (!fits(scene, prefab)) return warn(t.props.tooBig(prefab.name, prefab.columns, prefab.rows));
+      // So many things at once: none of them is the chosen one.
+      return void (await run(dropCommand(entries, scene, tokens, cargo, square)));
+    }
     if (cargo) return place(dropCommand(entries, scene, tokens, cargo, square));
     const picture = files.find(({ type }) => PICTURES.has(type));
     if (!picture) return warn(t.map.onlyPictures);

@@ -27,10 +27,10 @@ function woodFloor(kit: Kit, side: number, color: string, { gaps = 0, vary = 0.1
     let long = kit.any(0.5, 1.7);
     while (at < side / 2 - 0.001) {
       const size = side / 2 - at - long < 0.4 ? side / 2 - at : long;
-      if (kit.any() >= gaps) {
-        kit.box("wood", color, [size - 0.008, FLOOR * kit.any(0.85, 1), wide - 0.008], [at + size / 2, 0, -side / 2 + wide * (row + 0.5)], { vary, bevel: 0.003, turn: [0, gaps ? kit.any(-0.6, 0.6) : 0, 0] });
-        if (side < 3) nails(kit, [at + 0.05, at + size - 0.05].map((x) => [x, FLOOR, -side / 2 + wide * (row + 0.5)] as Spot), 0.008, PAINT.dark);
-      }
+      // Some old planks lost their end.
+      const left = kit.any() < gaps ? size - kit.any(0.12, 0.3) : size;
+      kit.box("wood", color, [left - 0.008, FLOOR * kit.any(0.85, 1), wide - 0.008], [at + left / 2, 0, -side / 2 + wide * (row + 0.5)], { vary, bevel: 0.003, turn: [0, gaps ? kit.any(-0.6, 0.6) : 0, 0] });
+      if (side < 3) nails(kit, [at + 0.05, at + size - 0.05].map((x) => [x, FLOOR, -side / 2 + wide * (row + 0.5)] as Spot), 0.008, PAINT.dark);
       at += size;
       long = kit.any(1.1, 1.9);
     }
@@ -79,8 +79,11 @@ function dungeonFloor(kit: Kit, side: number) {
   kit.patch("water", "#3f5a60", [side * 0.1, side * 0.075], [side * 0.18, FLOOR, side * 0.2], { thick: 0.004, uneven: 0.35 });
 }
 
+/** Duller than the grass of a plant: it covers whole maps, and what stands on it must show. */
+const TURF = "#7b8f52";
+
 function grassFloor(kit: Kit, isFree: (x: number, z: number) => boolean) {
-  const green = painted(kit, "#5f9a5b", PAINT.grass);
+  const green = painted(kit, "#5f9a5b", TURF);
   for (let index = 0; index < 150; index++) {
     const [x, z] = [kit.any(-1.9, 1.9), kit.any(-1.9, 1.9)];
     if (!isFree(x, z)) continue;
@@ -95,7 +98,7 @@ function grassFloor(kit: Kit, isFree: (x: number, z: number) => boolean) {
 const floors: Models = {
   "floor-wood": (kit) => woodFloor(kit, 4, painted(kit, "#9a6b43", "#7d5c40")),
   "floor-wood-2": (kit) => woodFloor(kit, 2, painted(kit, "#9a6b43", "#7d5c40")),
-  "floor-planks": (kit) => woodFloor(kit, 4, painted(kit, "#9a6b43", PAINT.gray), { gaps: 0.05, vary: 0.22 }),
+  "floor-planks": (kit) => woodFloor(kit, 4, painted(kit, "#9a6b43", PAINT.gray), { gaps: 0.16, vary: 0.22 }),
   "floor-stone": (kit) => stoneFloor(kit, 4),
   "floor-stone-2": (kit) => stoneFloor(kit, 2),
   "floor-cobble": (kit) => {
@@ -117,7 +120,7 @@ const floors: Models = {
     for (let index = 0; index < 9; index++) tuft(kit, [kit.any(-1.85, 1.85), 0.006, kit.any(-1.85, 1.85)], 0.1, 6, 0.05);
   },
   "floor-grass": (kit) => {
-    base(kit, 4, shade(painted(kit, "#5f9a5b", PAINT.grass), 0.86));
+    base(kit, 4, shade(painted(kit, "#5f9a5b", TURF), 0.86));
     grassFloor(kit, () => true);
   },
   "floor-sand": (kit) => {
@@ -127,7 +130,7 @@ const floors: Models = {
   },
   "floor-path": (kit) => {
     const middle = (z: number) => Math.sin((z * Math.PI) / 2) * 0.14;
-    base(kit, 4, shade(PAINT.grass, 0.86));
+    base(kit, 4, shade(TURF, 0.86));
     const line = Array.from({ length: 21 }, (_, index) => -2 + index * 0.2);
     const edge = (z: number, side: number) => middle(z) + side * (Math.abs(z) > 1.99 ? 0.72 : 0.72 + kit.any(-0.07, 0.07));
     // The slab lies down, so its y goes to the back.
@@ -138,7 +141,37 @@ const floors: Models = {
     }
     grassFloor(kit, (x, z) => Math.abs(x - middle(z)) > 0.8);
   },
+  "floor-path-cross": (kit) => {
+    base(kit, 4, shade(TURF, 0.86));
+    // Its four mouths match the ones of a straight path.
+    const edge: [number, number][] = [];
+    for (let arm = 0; arm < 4; arm++) {
+      const turn = ([x, y]: readonly [number, number]): [number, number] => {
+        const [cos, sin] = [Math.round(Math.cos((arm * Math.PI) / 2)), Math.round(Math.sin((arm * Math.PI) / 2))];
+        return [x * cos - y * sin, x * sin + y * cos];
+      };
+      const wide = () => 0.72 + kit.any(-0.06, 0.06);
+      edge.push(turn([2, -0.72]), turn([2, 0.72]), turn([1.6, wide()]), turn([1.25, wide()]), turn([0.95, 0.95]));
+      edge.push(turn([wide(), 1.25]), turn([wide(), 1.6]));
+    }
+    kit.slab("earth", painted(kit, "#9a6b43", PAINT.dirt), edge, 0.005, [0, 0.009, 0], { turn: [-90, 0, 0], bevel: 0, vary: 0 });
+    const onPath = (x: number, z: number, far: number) => Math.min(Math.abs(x), Math.abs(z)) < far;
+    for (let index = 0; index < 60; index++) {
+      const [x, z] = [kit.any(-1.9, 1.9), kit.any(-1.9, 1.9)];
+      if (onPath(x, z, 0.7)) kit.rock("stone", PAINT.stone, [kit.any(0.04, 0.13), 0.035, kit.any(0.04, 0.1)], [x, 0.008, z], { detail: 0, vary: 0.2 });
+    }
+    grassFloor(kit, (x, z) => !onPath(x, z, 0.8) && Math.hypot(Math.abs(x) - 0.7, Math.abs(z) - 0.7) > 0.35);
+  },
+  "floor-water": (kit) => water(kit, 4),
+  "floor-water-2": (kit) => water(kit, 2),
 };
+
+/** Its waves start again every two squares, so that tiles have no seams. */
+function water(kit: Kit, side: number) {
+  floor(kit);
+  const wave = (x: number, z: number) => Math.sin(Math.PI * x + Math.sin(Math.PI * z) * 1.4) + 0.6 * Math.sin(Math.PI * (2 * z - x));
+  kit.sheet("water", mix(kit.tint, "#2f6f86", 0.7), [side, side], (x, z) => 0.012 + 0.0045 * wave(x, z), [0, 0, 0], { pieces: [side * 8, side * 8], vary: 0 });
+}
 
 type Style = "stone" | "plaster" | "wood";
 

@@ -826,6 +826,20 @@ export const es = {
     items: "Objetos originales",
     hint: "Arrastrala al mapa, o tocala y va al centro. Las trampas entran ocultas.",
     noScene: "Primero creá una escena.",
+    search: "Buscar en la utilería",
+    back: "Todas las categorías",
+    count: (count: number) => `${count} modelos`,
+    prefabs: "Escenarios prefab",
+    prefabCount: (count: number) => `${count} lugares armados`,
+    prefabHint:
+      "Arrastralo al mapa, o tocalo y va al centro. Cada cosa queda suelta para moverla o editarla.",
+    prefabGroups: { town: "Poblado", wild: "Al aire libre", dungeon: "Mazmorra y castillo" },
+    squares: (columns: number, rows: number) => `${columns} × ${rows} casillas`,
+    floors: "Con piso",
+    floorsHint: "Sin piso, se apoya sobre la imagen de tu mapa.",
+    turn: "Girar un cuarto",
+    tooBig: (name: string, columns: number, rows: number) =>
+      `${name} ocupa ${columns} × ${rows} casillas y no entra en esta escena.`,
     dragHint: "Arrastrá un nombre al mapa para ponerlo ahí. También una imagen de tu PC.",
     groups: {
       furniture: "Muebles",

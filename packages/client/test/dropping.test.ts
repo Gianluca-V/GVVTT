@@ -1,10 +1,10 @@
 import type { Item } from "@gvvtt/rules";
 import { SPANISH_BESTIARY } from "@gvvtt/rules/bestiary";
-import { PROPS } from "@gvvtt/rules/workshop";
+import { PREFABS, PROPS, prefabArea, prefabAt } from "@gvvtt/rules/workshop";
 import { type Actor, type Command, Store, Table } from "@gvvtt/server";
 import { describe, expect, it } from "vitest";
 import type { Cargo } from "../src/prep/carry";
-import { cornerFor, dropCommand, pictureCommand } from "../src/prep/place";
+import { areaOf, cornerFor, dropCommand, fits, pictureCommand, propCommand } from "../src/prep/place";
 import { type SeenScene, tokensOf } from "../src/table/model";
 
 const GM: Actor = { role: "gm", name: "GM" };
@@ -31,6 +31,62 @@ const propOf = (id: string): Cargo => {
   if (!prop) throw new Error(id);
   return { kind: "prop", prop };
 };
+
+/** A place with its turn chosen, as the panel gives it. */
+const placeOf = (id: string, turns = 0): Extract<Cargo, { kind: "prefab" }> => {
+  const prefab = PREFABS.find((one) => one.id === id);
+  if (!prefab) throw new Error(id);
+  const build = (sceneId: string, corner: { x: number; y: number }) =>
+    prefabAt(prefab, sceneId, corner, { turns });
+  return { kind: "prefab", prefab: { name: prefab.name, ...prefabArea(prefab, { turns }), build } };
+};
+
+describe("whole places", () => {
+  it("come with their walls and leave as one change", () => {
+    const { table, gm, drop, tokens } = createTable();
+    drop(placeOf("shop"), 10, 5);
+    const scene = () => table.view(GM).get("scene:cave") as SeenScene;
+    expect(tokens().length).toBeGreaterThan(30);
+    expect(tokens().find(({ model }) => model === "display-case")).toMatchObject({
+      name: "Vitrina",
+      position: { x: 10, y: 6 },
+    });
+    expect(scene().walls?.some(({ door }) => door === "closed")).toBe(true);
+    const history = [...table.view(GM).values()].filter(
+      (entry) => (entry as { label?: string }).label?.startsWith("create"),
+    ) as { id: number; label: string }[];
+    const latest = history.reduce((one, other) => (one.id > other.id ? one : other));
+    gm({ type: "history.undo", changeId: latest.id });
+    expect(tokens()).toEqual([]);
+    expect(scene().walls ?? []).toEqual([]);
+  });
+
+  it("stay inside the scene, and say when they do not fit", () => {
+    const { table, scene, drop, tokens } = createTable();
+    const area = (cargo: Cargo) => areaOf(table.view(GM), cargo);
+    expect(area(placeOf("shop", 1))).toMatchObject({ columns: 8, rows: 10 });
+    expect(fits(scene, area(placeOf("shop", 1)))).toBe(true);
+    expect(fits(scene, area(placeOf("tavern")))).toBe(false);
+    drop(placeOf("shop", 1), 0, 0);
+    expect(Math.min(...tokens().map(({ position }) => position.x))).toBe(0);
+    expect(Math.min(...tokens().map(({ position }) => position.y))).toBe(0);
+  });
+
+  it("leave their floors free for whatever comes later", () => {
+    const { gm, scene, tokens } = createTable();
+    const put = (id: string) => {
+      const cargo = propOf(id);
+      if (cargo.kind !== "prop") throw new Error(id);
+      const { id: made } = gm(propCommand(scene, tokens(), cargo.prop, { x: 4, y: 4 })) as { id: string };
+      return tokens().find((token) => token.id === made)?.position;
+    };
+    expect(put("floor-wood")).toMatchObject({ x: 4, y: 4 });
+    expect(put("table")).toMatchObject({ x: 4, y: 4 });
+    // The next of each kind goes beside the one of its kind.
+    expect(put("floor-wood")).not.toMatchObject({ x: 4, y: 4 });
+    expect(put("chair")).not.toMatchObject({ x: 4, y: 4 });
+  });
+});
 
 describe("what is dropped on the map", () => {
   it("leaves things right there, even on top of others", () => {
