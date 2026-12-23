@@ -1,9 +1,16 @@
 import { useTable } from "../table/session";
-import { CampaignEditor, ItemEditor, JournalEditor, SceneEditor, TokenEditor } from "./SmallEditors";
+import { CampaignEditor, ItemEditor, SceneEditor, TokenEditor } from "./SmallEditors";
 import { CharacterEditor } from "./CharacterEditor";
 import { FeatEditor, SpellEditor } from "./EntryEditor";
 import { NpcEditor } from "./NpcEditor";
 import { PlaylistEditor } from "../sound/PlaylistEditor";
+import { JournalEditor } from "../story/JournalEditor";
+import {
+  ContainerEditor,
+  DeckEditor,
+  EncounterEditor,
+  RandomTableEditor,
+} from "../story/StoryEditors";
 
 /** The form that is open, if any. */
 export function Editor() {
@@ -20,6 +27,14 @@ export function Editor() {
       return <CampaignEditor key={key} {...props} />;
     case "character":
       return <CharacterEditor key={key} {...props} />;
+    case "container":
+      return <ContainerEditor key={key} {...props} />;
+    case "deck":
+      return <DeckEditor key={key} {...props} />;
+    case "encounter":
+      return <EncounterEditor key={key} {...props} />;
+    case "random-table":
+      return <RandomTableEditor key={key} {...props} />;
     case "feat":
       return <FeatEditor key={key} {...props} />;
     case "spell":

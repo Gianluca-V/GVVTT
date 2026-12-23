@@ -35,11 +35,27 @@ import {
   tokensOf,
 } from "./model";
 
-export type Tab = "sheet" | "rolls" | "journal" | "catalog" | "prepare" | "log";
+export type Tab = "sheet" | "rolls" | "journal" | "group" | "catalog" | "prepare" | "log";
 
 /** The form that is open. Without an id it creates something new. */
 export interface Editing {
-  kind: Extract<EditableKind, "campaign" | "character" | "feat" | "item" | "journal" | "npc" | "playlist" | "scene" | "spell" | "token">;
+  kind: Extract<
+    EditableKind,
+    | "campaign"
+    | "character"
+    | "container"
+    | "deck"
+    | "encounter"
+    | "feat"
+    | "item"
+    | "journal"
+    | "npc"
+    | "playlist"
+    | "random-table"
+    | "scene"
+    | "spell"
+    | "token"
+  >;
   id?: string | undefined;
   /** What something new starts from, such as an entry of the manual. */
   template?: object | undefined;
@@ -118,6 +134,9 @@ export interface TableSession {
   setPanelOpen(open: boolean): void;
   editing: Editing | undefined;
   edit(editing: Editing | undefined): void;
+  /** The entry of the journal that somebody asked for, until it is open. */
+  reading: string | undefined;
+  read(journalId: string | undefined): void;
   inspected: Subject | undefined;
   inspect(subject: Subject | undefined): void;
 
@@ -216,6 +235,7 @@ export function TableProvider({
   const [tab, setTab] = useState<Tab>("sheet");
   const [panelOpen, setPanelOpen] = useState(true);
   const [editing, setEditing] = useState<Editing>();
+  const [reading, setReading] = useState<string>();
   const [inspected, setInspected] = useState<Subject>();
   const [rollOptions, setOptions] = useState(PLAIN_OPTIONS);
   const [failure, setFailure] = useState<string>();
@@ -487,6 +507,11 @@ export function TableProvider({
     edit: (next) => {
       setEditing(next);
       setInspected(undefined);
+    },
+    reading,
+    read: (journalId) => {
+      setReading(journalId);
+      if (journalId) openTab("journal");
     },
     inspected,
     inspect: setInspected,

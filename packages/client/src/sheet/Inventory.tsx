@@ -118,7 +118,7 @@ export function Inventory({
 }
 
 /** Saves when leaving the cell, so that each digit is not a separate change in the history. */
-function NumberCell({
+export function NumberCell({
   label,
   value,
   onSave,

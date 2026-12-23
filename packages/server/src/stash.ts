@@ -23,7 +23,7 @@ interface Moved {
 const RESALE = 0.5;
 const copperOf = (gold: number) => Math.round(gold * 100);
 
-const refuse = (message: string) => new TableError("rule", message);
+const refuse = (message: string) => new TableError("not-enough", message);
 
 /** What somebody has of one thing, or an error that says how many there are. */
 function entryIn<Entry extends { id: string; quantity: number }>(

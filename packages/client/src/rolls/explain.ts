@@ -14,6 +14,8 @@ export interface ExplainedRoll {
   total: number;
   lines: RollLine[];
   notes: string[];
+  /** What the result means, when it comes from a table. */
+  text?: string;
   /** Something that the GM has to decide about, such as an attack out of range. */
   warning?: string;
   mark?: "critical" | "miss";
@@ -158,6 +160,7 @@ export function explainRoll(result: RollResult): ExplainedRoll {
         lines: result.healing.parts.map(partLine),
         notes: [],
       };
+    case "table":
     case "formula":
       return {
         title: result.name || t.rolls.free,
@@ -168,6 +171,7 @@ export function explainRoll(result: RollResult): ExplainedRoll {
           ...(rolls.length > 1 ? { detail: rolls.join(" · ") } : {}),
         })),
         notes: [],
+        ...(result.kind === "table" ? { text: result.text || t.story.noResult } : {}),
       };
   }
 }

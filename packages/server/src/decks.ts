@@ -22,10 +22,12 @@ export function shuffled(deck: Deck, rng: Rng): Deck {
   return { ...deck, pile, hands: {}, discard: [] };
 }
 
-export function drawn(deck: Deck, holder: string, count: number): Deck {
+export function drawn(before: Deck, holder: string, count: number, rng: Rng): Deck {
+  // Whoever wrote the cards knows their order, so the first time they are shuffled.
+  const deck = before.pile ? before : shuffled(before, rng);
   const pile = pileOf(deck);
   if (pile.length < count) {
-    throw new TableError("rule", `The deck has only ${pile.length} cards left`);
+    throw new TableError("not-enough", `The deck has only ${pile.length} cards left`);
   }
   const hand = [...(deck.hands[holder] ?? []), ...pile.slice(0, count)];
   return { ...deck, pile: pile.slice(count), hands: { ...deck.hands, [holder]: hand } };

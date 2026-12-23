@@ -8,17 +8,19 @@ import {
   PanelRightOpen,
   PictureInPicture2,
   ScrollText,
+  Tent,
 } from "lucide-react";
 import type { SeenMessage } from "@gvvtt/server";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../i18n";
 import { CatalogPanel } from "../catalog/CatalogPanel";
-import { JournalPanel } from "../prep/JournalPanel";
 import { LogPanel } from "../prep/LogPanel";
 import { PreparePanel } from "../prep/PreparePanel";
 import { NextRoll } from "../rolls/NextRoll";
 import { RollPanel } from "../rolls/RollPanel";
 import { SheetPanel } from "../sheet/SheetPanel";
+import { GroupPanel } from "../story/GroupPanel";
+import { JournalPanel } from "../story/JournalPanel";
 import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
 import { GM_ID } from "../talk/chat";
@@ -29,6 +31,7 @@ const ICONS = {
   sheet: ScrollText,
   rolls: Dices,
   journal: BookOpen,
+  group: Tent,
   catalog: LibraryBig,
   prepare: Hammer,
   log: History,
@@ -57,7 +60,7 @@ export function Panel({ only }: { only?: string | undefined }) {
   });
   const unread = useUnread(panelOpen && tab === "rolls");
   const tabs: Tab[] = [
-    ...(["sheet", "rolls", "journal", "catalog"] as const),
+    ...(["sheet", "rolls", "journal", "group", "catalog"] as const),
     ...(isGm ? (["prepare", "log"] as const) : []),
   ];
 
@@ -128,6 +131,7 @@ export function Panel({ only }: { only?: string | undefined }) {
           {tab === "sheet" ? <SheetPanel /> : null}
           {tab === "rolls" ? <RollPanel /> : null}
           {tab === "journal" ? <JournalPanel /> : null}
+          {tab === "group" ? <GroupPanel /> : null}
           {tab === "catalog" ? <CatalogPanel /> : null}
           {tab === "log" && isGm ? <LogPanel /> : null}
           {tab === "prepare" ? <PreparePanel /> : null}

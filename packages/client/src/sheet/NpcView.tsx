@@ -1,10 +1,11 @@
 import { npcActionDamage, npcAttack, type Npc, type NpcSheet } from "@gvvtt/rules";
 import type { ActorRef } from "@gvvtt/server";
+import { PackageOpen } from "lucide-react";
 import { t } from "../i18n";
 import { LegendaryActions } from "../map/LegendaryBar";
 import { explainStat } from "../rolls/explain";
 import { useTable } from "../table/session";
-import { assetUrl } from "../ui/controls";
+import { assetUrl, Button } from "../ui/controls";
 import { AreaButtons } from "./AreaButtons";
 import { Effects } from "./Effects";
 import {
@@ -120,6 +121,28 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
             );
           })}
         </Section>
+      ) : null}
+      {npc.inventory.length ? (
+        <div className="button-row">
+          <Button
+            onClick={() =>
+              edit({
+                kind: "container",
+                template: {
+                  name: t.story.lootOf(npc.name).slice(0, 120),
+                  items: npc.inventory.map(({ id, itemId, quantity }) => ({
+                    id,
+                    itemId,
+                    quantity: Math.max(1, quantity),
+                  })),
+                },
+              })
+            }
+          >
+            <PackageOpen aria-hidden />
+            {t.story.makeLoot}
+          </Button>
+        </div>
       ) : null}
       <Conditions actor={actor} states={npc} />
       <Effects actor={actor} states={npc} />

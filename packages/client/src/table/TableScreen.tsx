@@ -10,6 +10,7 @@ import { LatestRoll } from "../rolls/LatestRoll";
 import { Requests } from "../rolls/Requests";
 import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
+import { Shown } from "../story/ShowDialog";
 import { Sounds } from "../sound/Sounds";
 import { Faces } from "../voice/Faces";
 import { Confirmation } from "./Confirmation";
@@ -100,6 +101,7 @@ export function TableScreen({ only }: { only?: string | undefined }) {
         <Editor />
       </Guard>
       <ApplyDialog />
+      {only === undefined && !isWatching ? <Shown /> : null}
       <Confirmation />
     </div>
   );

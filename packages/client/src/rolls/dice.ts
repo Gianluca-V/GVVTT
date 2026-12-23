@@ -40,6 +40,7 @@ function everyDie(result: NonNullable<SeenRoll["result"]>): Die[] {
     case "healing":
       return result.healing.parts.flatMap(partDice);
     case "formula":
+    case "table":
       return result.roll.terms.flatMap(({ term, rolls }) =>
         term.kind === "dice" ? termDice(term, rolls) : [],
       );

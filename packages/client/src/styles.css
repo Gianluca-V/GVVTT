@@ -4094,7 +4094,23 @@ button.row-name:hover {
 }
 
 .tabs-many button {
+  padding-inline: 0;
   font-size: 0.8125rem;
+}
+
+/* So many tabs need the room of the two buttons, which go one over the other. */
+.panel:not(.panel-folded) .panel-head:has(.tabs-many) {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.panel:not(.panel-folded) .tabs-many {
+  grid-row: 1 / 3;
+}
+
+.panel:not(.panel-folded) .tabs-many ~ .panel-fold {
+  margin: 0 0.25rem;
 }
 
 .tabs-many {
@@ -4561,4 +4577,374 @@ button.row-name:hover {
   padding: 0.125rem 0.5rem;
   font-size: 0.875rem;
   font-weight: 700;
+}
+
+/* The story of the group: formatted texts, days, loot and cards */
+
+.text {
+  display: grid;
+  gap: 0.625rem;
+  white-space: normal;
+}
+
+.text p,
+.text blockquote {
+  white-space: pre-line;
+}
+
+.text :is(ul, ol) {
+  display: grid;
+  gap: 0.25rem;
+  padding-left: 1.375rem;
+  list-style: disc;
+}
+
+.text ol {
+  list-style: decimal;
+}
+
+.text blockquote {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--gv-obsidiana);
+  color: var(--gv-ceniza);
+  font-style: italic;
+}
+
+.text hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--gv-hierro);
+}
+
+.text-table {
+  overflow-x: auto;
+}
+
+.text-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.text-table :is(th, td) {
+  padding: 0.375rem 0.5rem 0.375rem 0;
+  border-bottom: 1px solid var(--gv-hierro);
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.party :is(th, td):not(:first-child) {
+  text-align: right;
+}
+
+.text-link,
+.text-dice {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--gv-llama);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.text-dice {
+  font-weight: 700;
+  text-decoration-style: dotted;
+}
+
+.text a {
+  color: var(--gv-llama);
+}
+
+.link-lost {
+  color: var(--gv-ceniza);
+  text-decoration: underline dotted;
+}
+
+.text-image {
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 0 auto;
+  border: 1px solid var(--gv-hierro);
+}
+
+.secret-out {
+  border-color: var(--gv-filo);
+}
+
+.secret > .button {
+  justify-self: start;
+}
+
+.note {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.help > summary {
+  color: var(--gv-ceniza);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.help[open] {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.help pre {
+  margin: 0.5rem 0 0;
+  padding: 0.625rem 0.75rem;
+  overflow-x: auto;
+  background: var(--gv-obsidiana);
+  font: inherit;
+  white-space: pre-wrap;
+}
+
+.attachments {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.attachments li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.attachments a {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+  color: var(--gv-llama);
+  font-weight: 700;
+}
+
+.attachments :is(img, svg) {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  object-fit: cover;
+}
+
+.attachments svg {
+  padding: 0.375rem;
+}
+
+.tracks-short li {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.result-rows,
+.card-rows,
+.goods {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.result-rows li {
+  display: grid;
+  grid-template-columns: 4.5rem 4.5rem minmax(0, 1fr) auto;
+  gap: 0.375rem;
+}
+
+.result-rows textarea {
+  min-height: 2.5rem;
+}
+
+.card-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  gap: 0.375rem;
+}
+
+.goods li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5rem auto;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.goods-shop li {
+  grid-template-columns: minmax(0, 1fr) 5rem 6rem auto;
+}
+
+.goods .row-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  align-items: baseline;
+}
+
+.row-name svg.row-icon {
+  display: inline;
+  width: 1rem;
+  height: 1rem;
+  vertical-align: -0.125em;
+}
+
+.coin-form {
+  flex-wrap: wrap;
+}
+
+.note .row-name small {
+  margin-left: 0.5rem;
+}
+
+.note .rows li {
+  gap: 0.375rem;
+  padding-block: 0.25rem;
+}
+
+.deck .section-head {
+  gap: 0.125rem;
+}
+
+.deck .section-head h3 {
+  flex: 1;
+}
+
+.deck {
+  display: grid;
+  gap: 0.5rem;
+  padding-block: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--gv-hierro);
+}
+
+.hand {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.5rem;
+}
+
+.hand li {
+  display: grid;
+  gap: 0.375rem;
+  align-content: start;
+  padding: 0.625rem;
+  border: 1px solid var(--gv-filo);
+  border-radius: 4px;
+  background: var(--gv-obsidiana);
+}
+
+.hand img,
+.said-card img {
+  width: 100%;
+  max-height: 14rem;
+  object-fit: contain;
+}
+
+.said-card {
+  display: grid;
+  gap: 0.375rem;
+  max-width: 14rem;
+  margin: 0.25rem 0 0;
+  padding: 0.625rem;
+  border: 1px solid var(--gv-filo);
+  border-radius: 4px;
+  background: var(--gv-obsidiana);
+}
+
+.said-card figcaption {
+  display: grid;
+}
+
+.difficulty-trivial,
+.difficulty-low {
+  color: var(--gv-hueso);
+}
+
+.difficulty-moderate {
+  color: var(--gv-oro);
+}
+
+.difficulty-high {
+  color: var(--gv-llama);
+}
+
+.difficulty-deadly {
+  color: var(--gv-sangre-txt);
+}
+
+.calendar {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.calendar-days {
+  display: grid;
+  gap: 0.125rem;
+  text-align: center;
+}
+
+.calendar-name {
+  color: var(--gv-ceniza);
+  font-weight: 700;
+  font-size: 0.875rem;
+}
+
+.calendar-day {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+}
+
+.calendar-full {
+  border-color: var(--gv-filo);
+  color: var(--gv-llama);
+  font-weight: 700;
+}
+
+.calendar-today {
+  background: var(--gv-brasa);
+  color: var(--gv-brasa-txt);
+  font-weight: 700;
+}
+
+.calendar-events {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.experience {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1.25rem;
+}
+
+.experience .cell {
+  width: 6.5rem;
+}
+
+.experience progress {
+  flex: 1;
+  min-width: 5rem;
+  height: 0.375rem;
+}
+
+.roll-means {
+  padding: 0 0.75rem 0.625rem;
+}
+
+.slip-means {
+  white-space: pre-line;
 }

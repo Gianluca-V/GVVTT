@@ -52,7 +52,7 @@ export function LatestRoll() {
 }
 
 function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
-  const { title, total, mark, warning, lines, notes } = summarize(roll);
+  const { title, total, mark, warning, lines, notes, text } = summarize(roll);
   return (
     <div className={`slip plate ${mark ? `slip-${mark}` : ""} ${roll.secret ? "slip-secret" : ""}`}>
       {mark === "critical" ? <Embers count={14} /> : null}
@@ -65,6 +65,7 @@ function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
         {roll.secret ? <em> · {t.rolls.secret}</em> : null}
       </p>
       <p className="slip-total">{total}</p>
+      {text ? <p className="slip-means">{text}</p> : null}
       {mark ? <p className="slip-mark">{t.rolls[mark]}</p> : null}
       {warning ? <p className="slip-warning">{warning}</p> : null}
       {lines.length ? <p className="slip-sum">{shortSum(lines)}</p> : null}

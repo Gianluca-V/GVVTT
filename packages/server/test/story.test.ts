@@ -153,6 +153,18 @@ describe("decks", () => {
     expect(hand.map(({ id }) => id).sort()).toEqual(["cuatro", "dos", "tres", "uno"]);
   });
 
+  it("are never in the order in which somebody wrote them", () => {
+    const context = withDeck();
+    // The die always takes the first of those left, unless nobody shuffled.
+    context.table.execute(context.ana, { type: "deck.draw", deckId: "destino", count: 1 });
+    expect(context.store.get("deck", "destino")?.pile).toHaveLength(3);
+    const loaded = createEncounter(3);
+    const cards = ["uno", "dos", "tres"].map((id) => ({ id, name: id }));
+    create(loaded, "deck", { id: "d", name: "D", cards });
+    as(loaded, GM)({ type: "deck.draw", deckId: "d" });
+    expect(loaded.store.get("deck", "d")?.hands).toEqual({ ":gm": ["tres"] });
+  });
+
   it("stay closed until the GM opens them", () => {
     const context = withDeck({ open: false });
     expect(get(context, context.ana, "deck:destino")).toBeUndefined();
@@ -224,6 +236,7 @@ describe("containers", () => {
     const { ana } = context;
     const buy = { type: "container.take", containerId: "cofre", entryId: "g", characterId: "aria" };
     expect(() => as(context, ana)(buy)).toThrow(/40/);
+    expect(get(context, ana, "container:cofre")).toMatchObject({ items: [{ price: 40 }] });
     as(context, GM)({ type: "entity.update", kind: "character", id: "aria", patch: { currency: { gp: 45 } } });
     as(context, ana)(buy);
     expect(inventoryOf(context)?.currency).toEqual({ ...NONE, gp: 5 });

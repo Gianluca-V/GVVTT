@@ -822,7 +822,9 @@ export class Table {
       case "deck.draw": {
         const { to = idOfActor(actor), count } = command;
         if (to !== GM_ID) this.find("player", to);
-        return this.changeDeck(actor, "draw", command.deckId, (deck) => drawn(deck, to, count));
+        return this.changeDeck(actor, "draw", command.deckId, (deck) =>
+          drawn(deck, to, count, this.rng),
+        );
       }
       case "deck.play":
         return this.playCard(actor, command);

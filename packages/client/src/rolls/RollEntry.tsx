@@ -15,13 +15,14 @@ export function summarize(roll: SeenRoll): ExplainedRoll {
     damage: t.rolls.damage(""),
     healing: t.rolls.healing(""),
     formula: t.rolls.free,
+    table: t.rolls.free,
   };
   return { title: titles[roll.kind ?? "formula"], total: roll.total ?? 0, lines: [], notes: [] };
 }
 
 export function RollEntry({ roll }: { roll: SeenRoll }) {
   const [open, setOpen] = useState(false);
-  const { title, total, mark, warning, lines, notes } = summarize(roll);
+  const { title, total, mark, warning, lines, notes, text } = summarize(roll);
   const explained = lines.length > 0;
   const content = (
     <>
@@ -55,6 +56,7 @@ export function RollEntry({ roll }: { roll: SeenRoll }) {
       ) : (
         <div className="roll-main">{content}</div>
       )}
+      {text ? <p className="roll-means prose">{text}</p> : null}
       {open && explained ? <Breakdown lines={lines} notes={notes} /> : null}
       {open ? <ApplyButton roll={roll} /> : null}
     </li>

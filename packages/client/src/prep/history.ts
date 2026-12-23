@@ -50,6 +50,7 @@ export function describeChange(
     case "restore":
       return t.history.restore(kind, named);
     case "give": {
+      if (rest.endsWith(" experience")) return t.history.experience(words[0] ?? "");
       const [, what = "", whom = ""] = /^(.*) to (.*)$/.exec(rest) ?? [];
       return t.history.give(what, whom.split(", ").map(actorName).join(", "));
     }
@@ -68,6 +69,18 @@ export function describeChange(
       return t.history.cast(rest);
     case "use":
       return t.history.use(rest);
+    case "shuffle":
+      return t.history.shuffle(named);
+    case "draw":
+      return t.history.draw(named);
+    case "play":
+      return t.history.playCard(named);
+    case "exchange":
+      return t.history.exchange(actorName(words[1] ?? ""), nameOf("container", words[0] ?? ""));
+    case "share":
+      return t.history.share(nameOf("container", words.at(-1) ?? ""));
+    case "advance":
+      return Number(words[1]) < 0 ? t.history.timeBack : t.history.time;
     case "adjust": {
       const actor = rest.replace(/^hit points of /, "");
       if (/^\d+ creatures$/.test(actor)) return t.history.adjustMany(actor.split(" ")[0] ?? "");

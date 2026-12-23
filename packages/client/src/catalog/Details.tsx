@@ -9,6 +9,7 @@ import { TokenFace } from "../map/TokenFace";
 import { Turntable } from "../prep/Picture";
 import { newCreatureCommand } from "../prep/place";
 import { challengeText } from "../sheet/NpcView";
+import { ContainerView, type SeenContainer } from "../story/ContainerView";
 import { byName, type Campaign, isFigure, listOf } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, SelectField, ToggleSet } from "../ui/controls";
@@ -348,6 +349,14 @@ function TokenDialog({ id, onClose }: { id: string; onClose(): void }) {
         {text ? <p className="prose">{text}</p> : null}
         {!text && !isGm && !details ? <p className="empty">{t.details.nothing}</p> : null}
         {details ? <KnownFacts details={details} /> : null}
+        {listOf<SeenContainer>(entries, "container")
+          .filter(({ tokenId }) => tokenId === id)
+          .map((container) => (
+            <section key={container.id}>
+              <h3>{container.name}</h3>
+              <ContainerView container={container} />
+            </section>
+          ))}
         {isGm ? (
           <>
             {token.gmNotes ? <Secret text={token.gmNotes} /> : null}

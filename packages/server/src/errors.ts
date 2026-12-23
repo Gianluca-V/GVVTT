@@ -8,6 +8,8 @@ export type TableErrorCode =
   | "invalid"
   | "no-spell-slots"
   | "not-found"
+  /** There is less of something than what somebody asks for, such as coins or cards. */
+  | "not-enough"
   | "nothing-to-undo"
   /** The GM stopped the game for a moment. */
   | "paused"

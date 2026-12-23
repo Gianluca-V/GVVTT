@@ -240,6 +240,17 @@ describe("web server", () => {
     expect((await upload(PNG, playerKey)).status).toBe(201);
   });
 
+  it("keeps the PDF that goes with an entry of the journal", async () => {
+    const pdf = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF");
+    const response = await upload(pdf);
+    expect(response.status).toBe(201);
+    const { assetId } = (await response.json()) as { assetId: string };
+    expect(assetId).toMatch(/^[0-9a-f]{64}\.pdf$/);
+    const file = await fetch(url(`/assets/${assetId}`));
+    expect(file.headers.get("content-type")).toBe("application/pdf");
+    expect(Buffer.from(await file.arrayBuffer())).toEqual(pdf);
+  });
+
   it("rejects files that are not images and files that are too big", async () => {
     expect((await upload("<svg onload='x()'/>")).status).toBe(415);
     const big = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]);

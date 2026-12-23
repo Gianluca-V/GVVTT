@@ -53,7 +53,15 @@ export function FolderField({
   value,
   onChange,
 }: {
-  kind: "scene" | "npc" | "journal" | "playlist";
+  kind:
+    | "container"
+    | "deck"
+    | "encounter"
+    | "journal"
+    | "npc"
+    | "playlist"
+    | "random-table"
+    | "scene";
   value: string | undefined;
   onChange(folder: string | undefined): void;
 }) {

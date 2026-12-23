@@ -3,6 +3,7 @@ import {
   type CharacterSheet,
   HIGHEST_LEVEL,
   isFormula,
+  LEVEL_EXPERIENCE,
   unarmedAttack,
   weaponAttack,
 } from "@gvvtt/rules";
@@ -15,7 +16,7 @@ import { explainStat, signed } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { assetUrl, Button, CheckField } from "../ui/controls";
 import { Effects } from "./Effects";
-import { Inventory } from "./Inventory";
+import { Inventory, NumberCell } from "./Inventory";
 import { LevelUp } from "./LevelUp";
 import {
   Abilities,
@@ -69,6 +70,7 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
           </Button>
         </div>
       ) : null}
+      <Experience character={character} level={sheet.level} />
       {leveling ? <LevelUp character={character} onClose={() => setLeveling(false)} /> : null}
       {sheet.missingContent.length ? (
         <p className="warning">
@@ -333,6 +335,29 @@ function Features({ character, sheet }: { character: Character; sheet: Character
         ) : null}
       </div>
     </Section>
+  );
+}
+
+/** What it has, and what it takes to go up. Tables that count milestones leave it alone. */
+function Experience({ character, level }: { character: Character; level: number }) {
+  const patch = useActorPatch({ kind: "character", id: character.id });
+  const { experience } = character;
+  const next = LEVEL_EXPERIENCE[level];
+  return (
+    <div className="experience">
+      <span>{t.sheet.experience}</span>
+      <NumberCell
+        label={t.sheet.experience}
+        value={experience}
+        onSave={(value) => patch({ experience: value })}
+      />
+      {next === undefined ? null : (
+        <>
+          <progress value={Math.min(experience, next)} max={next} aria-hidden />
+          <small>{experience >= next ? t.sheet.canRise : t.sheet.nextLevel(next)}</small>
+        </>
+      )}
+    </div>
   );
 }
 

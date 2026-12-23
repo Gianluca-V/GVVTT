@@ -18,7 +18,7 @@ const minutes = (seconds: number) =>
 
 export function PlaylistEditor({ id, saved }: EditorProps<Playlist>) {
   const { upload } = useTable();
-  const { draft, set, changes } = useDraft<Playlist>({ use: "music", loop: true, ...saved });
+  const { draft, set, changes } = useDraft<Playlist>(saved, { use: "music", loop: true });
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(0);
   const fileId = useId();

@@ -26,7 +26,12 @@ export type SeenScene = Omit<
 > &
   Partial<Scene>;
 export type Journal = Omit<EntityOf<"journal">, "visibility"> &
-  Partial<Pick<EntityOf<"journal">, "visibility">>;
+  Partial<Pick<EntityOf<"journal">, "visibility">> & {
+    /** For players: who wrote it, and what they can do with it. */
+    by?: string;
+    own?: boolean;
+    canWrite?: boolean;
+  };
 export type Campaign = Pick<EntityOf<"campaign">, "id" | "name" | "synopsis"> &
   Partial<EntityOf<"campaign">>;
 export type SeenPlayer = EntityOf<"player"> & { self?: boolean };

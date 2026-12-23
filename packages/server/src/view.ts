@@ -21,6 +21,7 @@ import { type ActorRef, type EntityOf, KINDS, type Token } from "./entities";
 import { publicRequest } from "./requests";
 import { noisesFor } from "./sound";
 import type { StoredRoll } from "./store";
+import { priceOf } from "./stash";
 import { accessTo } from "./story";
 import type { Actor, RollRecord, RollResult, Table } from "./table";
 import { seesAlone } from "./vision";
@@ -172,7 +173,11 @@ function playerView(table: Table, playerId: string): View {
   for (const { notes: _, folder: __, open, tokenId, ...container } of store.list("container")) {
     if (!open) continue;
     const isSeen = tokenId !== undefined && isTokenSeen(table, playerId, tokenId);
-    view.set(`container:${container.id}`, { ...container, ...(isSeen ? { tokenId } : {}) });
+    // A shop tells its prices, even those that the text of an item keeps to itself.
+    const items = container.items.map((entry) =>
+      container.use === "shop" ? { ...entry, price: priceOf(entry, table.content()) } : entry,
+    );
+    view.set(`container:${container.id}`, { ...container, items, ...(isSeen ? { tokenId } : {}) });
     for (const { itemId } of container.items) carried.add(itemId);
   }
   for (const item of store.list("item")) {

@@ -20,6 +20,7 @@ import { useTable } from "../table/session";
 import { Button, IconButton, TextField, ToggleSet } from "../ui/controls";
 import { Folders } from "../ui/folders";
 import { ItemName } from "../ui/ItemName";
+import { Encounters } from "../story/Encounters";
 import { Bestiary } from "./Bestiary";
 import { draggable } from "./carry";
 import { describeChange, latestUndoable } from "./history";
@@ -39,6 +40,7 @@ export function PreparePanel() {
       <Scenes />
       <Actors kind="character" />
       <Actors kind="npc" />
+      <Encounters />
       <Players />
       <Bestiary />
       <Props />

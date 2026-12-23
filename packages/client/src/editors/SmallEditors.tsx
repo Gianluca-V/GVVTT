@@ -22,6 +22,7 @@ import { FolderField } from "../ui/folders";
 import { ItemName } from "../ui/ItemName";
 import { type EditorProps, EntityForm } from "./EntityForm";
 import { SoundFields } from "../sound/SoundFields";
+import { CalendarFields } from "../story/CalendarFields";
 import { LightFields } from "./LightFields";
 import { LookField } from "./LookField";
 import { FogFields } from "./FogFields";
@@ -71,38 +72,7 @@ export function CampaignEditor({ id, saved }: EditorProps<EntityOf<"campaign">>)
         hint={t.bars.hint}
         required
       />
-    </EntityForm>
-  );
-}
-
-export function JournalEditor({ id, saved }: EditorProps<EntityOf<"journal">>) {
-  const { draft, set, changes } = useDraft(saved);
-  return (
-    <EntityForm
-      kind="journal"
-      id={id}
-      title={id ? t.journal.entry : t.journal.newEntry}
-      changes={changes}
-    >
-      <TextField
-        label={t.journal.entryTitle}
-        value={draft.title}
-        onChange={(title) => set({ title })}
-        maxLength={120}
-        required
-      />
-      <FolderField kind="journal" value={draft.folder} onChange={(folder) => set({ folder })} />
-      <AreaField
-        label={t.journal.text}
-        value={draft.content}
-        onChange={(content) => set({ content })}
-        rows={14}
-      />
-      <CheckField
-        label={t.journal.shared}
-        checked={draft.visibility === "players"}
-        onChange={(shared) => set({ visibility: shared ? "players" : "gm" })}
-      />
+      <CalendarFields value={draft.calendar} onChange={(calendar) => set({ calendar })} />
     </EntityForm>
   );
 }

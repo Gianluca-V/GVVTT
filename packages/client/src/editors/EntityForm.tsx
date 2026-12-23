@@ -20,6 +20,7 @@ export function EntityForm({
   changes,
   children,
   narrow = false,
+  canDelete = false,
   onCreated,
 }: {
   kind: Editing["kind"];
@@ -28,6 +29,8 @@ export function EntityForm({
   changes(): Changes | undefined;
   children: ReactNode;
   narrow?: boolean;
+  /** For players, who only delete what they made. */
+  canDelete?: boolean | undefined;
   onCreated?(id: string): void;
 }) {
   const { run, edit, isGm, failure, editing } = useTable();
@@ -93,7 +96,7 @@ export function EntityForm({
           </footer>
         ) : (
           <footer className="form-foot">
-            {id && isGm && kind !== "campaign" ? (
+            {id && (isGm || canDelete) && kind !== "campaign" ? (
               <Button
                 kind="gm"
                 className="form-delete"

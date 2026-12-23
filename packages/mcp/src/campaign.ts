@@ -40,6 +40,11 @@ To furnish a scene, use search_props: add_prefab builds a whole place, such as a
 walls and doors, and add_props puts single things, people and particles, all with a model in 2D
 and 3D. The "model" of a character, an NPC or a token is how it looks: the id of a prop, or of a
 creature of search_monsters after "creature-".
+The "content" of a journal entry is Markdown: [[Title]] links to another entry or to something with
+that name, [[/r 1d20+3]] is a roll, and what goes between a line ":::secreto" and a line ":::" is
+only for the GM until they reveal it. A "container" holds loot, or sells it with "use" "shop"; an
+"encounter" is a group of NPCs ready for the map. Players see containers, decks and random tables
+only when "open". The "time" of the campaign and of an entry is in minutes since the first day.
 Text for players should be in the language of the campaign.`;
 
 const Kind = z
