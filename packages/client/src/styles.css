@@ -941,7 +941,8 @@ button.turn:hover {
 .map-tool-room,
 .map-tool-door,
 .map-tool-erase,
-.map-tool-light {
+.map-tool-light,
+.map-tool-floor {
   cursor: crosshair;
 }
 
@@ -1095,6 +1096,39 @@ button.turn:hover {
 .fog-area-reveal {
   border-style: dashed;
   background: rgb(243 230 211 / 30%);
+}
+
+.area-sides {
+  top: 50%;
+  left: 50%;
+}
+
+/* The corners of the chosen floor. The space around them is for fingers. */
+.floor-handle {
+  position: absolute;
+  z-index: 3;
+  width: 1.75rem;
+  height: 1.75rem;
+  transform: translate(-50%, -50%) scale(var(--unzoom, 1));
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.floor-handle::after {
+  position: absolute;
+  inset: 0.5rem;
+  border: 2px solid var(--gv-obsidiana);
+  border-radius: 2px;
+  background: var(--gv-oro);
+  content: "";
+}
+
+.floor-handle-odd {
+  cursor: nesw-resize;
+}
+
+.solid .floor-handle {
+  z-index: 100000;
 }
 
 .walls {
@@ -3238,8 +3272,12 @@ button.row-name:hover {
     gap: 0.75rem;
   }
 
-  .selected .button-plain {
+  .selected:not(.selected-drawing) .button-plain {
     display: none;
+  }
+
+  .selected-drawing .selected-who {
+    justify-content: flex-start;
   }
 
   /* A low strip, so the token that rolls stays in sight and can be touched. */

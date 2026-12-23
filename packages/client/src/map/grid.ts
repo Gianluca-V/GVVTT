@@ -11,7 +11,8 @@ export const ON_TABLE = /* glsl */ `
 
 /**
  * The lines of the grid over whatever looks upwards. They keep their width on the screen, and fade
- * where the squares are too small to count. Up to `height`, or everywhere without it.
+ * where the squares are too small to count. Up to `height`, or everywhere without it. The lines are
+ * dark over what is light; on wood and earth, whose veins are close to that limit, they are dark too.
  */
 export const gridUpTo = (height?: number) => /* glsl */ `
   vec2 squareStep = max(fwidth(vTable.xz), vec2(0.00001));
@@ -22,7 +23,7 @@ export const gridUpTo = (height?: number) => /* glsl */ `
   if (outside || abs(surface.y) < 0.7) gridLine = 0.0;
   ${height === undefined ? "" : `if (vTable.y > ${height.toFixed(3)}) gridLine = 0.0;`}
   float brightness = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-  vec3 gridColor = brightness > 0.3 ? vec3(0.078, 0.063, 0.055) : vec3(0.953, 0.902, 0.827);
+  vec3 gridColor = brightness > ${height === undefined ? "0.3" : "0.2"} ? vec3(0.078, 0.063, 0.055) : vec3(0.953, 0.902, 0.827);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, gridColor, gridLine * 0.35);
 `;
 

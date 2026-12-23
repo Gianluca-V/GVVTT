@@ -1,5 +1,6 @@
-import { SIZES, type Size, squaresOf } from "@gvvtt/rules";
+import { isFloor, SIZES, type Sides, type Size, sidesOf } from "@gvvtt/rules";
 import {
+  Box3,
   type BufferGeometry,
   Group,
   InstancedMesh,
@@ -11,7 +12,8 @@ import {
   RGBADepthPacking,
   Vector3,
 } from "three";
-import { boxOf, modelOf, propOf, sideOf } from "../models";
+import { boxOf, modelOf, propOf, sideOf, tileOf } from "../models";
+import { FLOOR, isKnownFloor, tilesOf } from "../models/floors";
 import type { Built, Shelf } from "../models/kit";
 import { createMaterials, GHOST, type Surface } from "../models/surfaces";
 import { isFigure, type SeenToken } from "../table/model";
@@ -36,6 +38,13 @@ export interface Standing extends Place {
   isFigure?: true;
   /** Somebody at 0 hit points, who lies on the floor. */
   isDown?: true;
+  /** What a floor of any size is made of. Its own model is only the space that it takes. */
+  tiles?: readonly Tiled[];
+}
+
+interface Tiled extends Standing {
+  /** The same for the tiles that look the same. */
+  key: string;
 }
 
 /** The height of the base under each figure. */
@@ -70,7 +79,7 @@ function climbs(id: string): boolean {
 
 /** Floors first, then the rest of the place, and at last what is loose, the biggest first. */
 function layerOf({ model, fixed }: SeenToken): number {
-  if (model && propOf(model)?.category === "floors") return 0;
+  if (isFloor(model)) return 0;
   return fixed ? 1 : 2;
 }
 
@@ -84,32 +93,71 @@ export function arrange(tokens: readonly SeenToken[], withFigures = true): Stand
     .filter((token) => (token.model || token.figure) && (withFigures || !isFigure(token)))
     .sort(
       (a, b) =>
-        layerOf(a) - layerOf(b) || SIZES.indexOf(b.size) - SIZES.indexOf(a.size),
+        layerOf(a) - layerOf(b) ||
+        squaresIn(b) - squaresIn(a) ||
+        SIZES.indexOf(b.size) - SIZES.indexOf(a.size),
     );
   for (const token of order) {
-    const { model: id = "", figure, color, position, size, rotation = 0 } = token;
+    const { model: id = "", figure, color, position, size, rotation = 0, area } = token;
     const uploaded = figure && figureOf(figure.assetId);
-    const model = uploaded ?? modelOf(id, color);
+    const isDrawn = !uploaded && area !== undefined && isKnownFloor(id);
+    const { columns, rows } = sidesOf(token);
+    const quarters = Math.round(rotation / 90);
+    // Turning a floor turns its boards, and never the squares that it covers.
+    const own = quarters % 2 ? { columns: rows, rows: columns } : { columns, rows };
+    const model = uploaded ?? (isDrawn ? spaceOf(own) : modelOf(id, color));
     if (!model) continue;
     const somebody = isFigure(token);
     const [turned, grown] = uploaded ? [figure?.turn ?? 0, figure?.scale ?? 1] : [0, 1];
-    const half = squaresOf(size) / 2;
     const standing: Standing = {
       token,
       model,
-      x: position.x + half,
-      y: position.y + half,
+      x: position.x + columns / 2,
+      y: position.y + rows / 2,
       z: position.elevation / FEET_PER_SQUARE,
-      turn: ((rotation + turned) * Math.PI) / 180,
-      scale: somebody ? FIGURE_SCALE[size] * grown : (half * 2) / sideOf(id),
+      turn: ((isDrawn ? quarters * 90 : rotation + turned) * Math.PI) / 180,
+      scale: somebody ? FIGURE_SCALE[size] * grown : isDrawn ? 1 : columns / sideOf(id),
       ...(somebody ? { isFigure: true } : {}),
       ...(somebody && token.health === "down" ? { isDown: true } : {}),
     };
     settle(standing, placed, !somebody && climbs(id));
     if (somebody) standing.z += BASE;
+    if (isDrawn) standing.tiles = lay(standing, id, own);
     placed.push(standing);
   }
   return placed;
+}
+
+const squaresIn = (token: SeenToken) => {
+  const { columns, rows } = sidesOf(token);
+  return columns * rows;
+};
+
+/** A floor as something to stand on, without anything to draw. */
+const spaceOf = ({ columns, rows }: Sides): Built => ({
+  parts: new Map(),
+  box: new Box3(new Vector3(-columns / 2, 0, -rows / 2), new Vector3(columns / 2, FLOOR, rows / 2)),
+  glow: undefined,
+  top: FLOOR,
+});
+
+function lay(floor: Standing, id: string, sides: Sides): Tiled[] {
+  const { token, turn, scale } = floor;
+  return tilesOf(id, sides).map((tile) => ({
+    ...{ token, scale },
+    ...tileOf(tile, token.color),
+    ...standingAt(floor, [tile.x, 0, tile.z]),
+    turn: turn + (tile.turn * Math.PI) / 180,
+  }));
+}
+
+/** Whether two floors share some square, so that one has to go over the other. */
+function overlap(one: SeenToken, other: SeenToken): boolean {
+  const [a, b] = [sidesOf(one), sidesOf(other)];
+  const [p, q] = [one.position, other.position];
+  return (
+    p.x < q.x + b.columns && q.x < p.x + a.columns && p.y < q.y + b.rows && q.y < p.y + a.rows
+  );
 }
 
 const areaOf = (model: Built): Shelf => {
@@ -127,6 +175,10 @@ function settle(standing: Standing, placed: readonly Standing[], isSmall: boolea
     if (under.token.position.elevation !== standing.token.position.elevation) continue;
     const rise = under.model.top * under.scale;
     if (rise === 0 || under.z + rise <= standing.z) continue;
+    if (isFloor(standing.token.model) && isFloor(under.token.model)) {
+      if (overlap(standing.token, under.token)) standing.z = under.z + rise;
+      continue;
+    }
     const isGround = rise <= STEP || (under.token.fixed === true && rise <= PLATFORM);
     if (!isGround && !isSmall) continue;
     const at = within(under, { x, y }, isGround ? 0 : own);
@@ -206,8 +258,9 @@ const CLEAR = new Set<Surface>(["glass", "water", "fire"]);
 export const lookOf = (standings: readonly Standing[]): string =>
   standings
     .map((standing) => {
-      const { x, y, z, turn, scale, isDown } = standing;
-      return [alike(standing), x, y, z, turn, scale, isDown].join();
+      const { x, y, z, turn, scale, isDown, token, tiles } = standing;
+      const { columns, rows } = tiles ? sidesOf(token) : { columns: 0, rows: 0 };
+      return [alike(standing), x, y, z, turn, scale, isDown, columns, rows].join();
     })
     .join(";");
 
@@ -237,7 +290,8 @@ export class Furniture extends Group {
     if (look === this.look) return false;
     this.look = look;
     this.empty();
-    for (const same of Map.groupBy(standings, alike).values()) {
+    const pieces = standings.flatMap((standing): readonly Standing[] => standing.tiles ?? [standing]);
+    for (const same of Map.groupBy(pieces, alike).values()) {
       const [first] = same;
       if (!first) continue;
       const { hidden } = first.token;
@@ -294,7 +348,10 @@ export class Furniture extends Group {
 }
 
 /** The color of a figure is its own, so its token may have any. */
-function alike({ token: { model, figure, color, hidden }, isFigure, model: { own } }: Standing) {
+function alike(standing: Standing) {
+  const { token, isFigure, model: { own } } = standing;
+  const { model, figure, color, hidden } = token;
+  if ("key" in standing) return `${standing.key} ${hidden}`;
   return `${own ? figure?.assetId : model} ${isFigure ? "" : color} ${hidden}`;
 }
 

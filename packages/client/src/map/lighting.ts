@@ -1,4 +1,4 @@
-import { type LightLevel, squaresOf } from "@gvvtt/rules";
+import { type LightLevel, sidesOf } from "@gvvtt/rules";
 import type { SceneVision } from "@gvvtt/server";
 import type { SeenToken } from "../table/model";
 
@@ -28,13 +28,14 @@ export interface Glow {
 }
 
 export function glowsOf(tokens: readonly SeenToken[]): Glow[] {
-  return tokens.flatMap(({ glow, position, size }) => {
+  return tokens.flatMap(({ glow, position, size, model, area }) => {
     if (!glow || glow.bright + glow.dim === 0) return [];
-    const body = squaresOf(size) / 2;
+    const { columns, rows } = sidesOf({ size, model, area });
+    const body = Math.min(columns, rows) / 2;
     return [
       {
-        x: position.x + body,
-        y: position.y + body,
+        x: position.x + columns / 2,
+        y: position.y + rows / 2,
         body,
         bright: glow.bright / FEET_PER_SQUARE,
         dim: glow.dim / FEET_PER_SQUARE,

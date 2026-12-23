@@ -1,3 +1,4 @@
+import { isFloor, sidesOf } from "@gvvtt/rules";
 import {
   Activity,
   ChevronDown,
@@ -16,6 +17,7 @@ import { useState } from "react";
 import { t } from "../i18n";
 import { type OwnStates, StatePicker } from "../sheet/States";
 import { turnCommand } from "../prep/place";
+import type { SeenToken } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { Button, IconButton } from "../ui/controls";
@@ -24,6 +26,11 @@ import { HealthIcon } from "../ui/HealthIcon";
 
 const CLIMB = 5;
 const TORCH = { bright: 20, dim: 20 };
+
+const sidesText = (token: SeenToken): [columns: number, rows: number] => {
+  const { columns, rows } = sidesOf(token);
+  return [columns, rows];
+};
 
 /** Who the chosen token is, as far as this person knows, and what can be done with it. */
 export function SelectedToken() {
@@ -70,6 +77,7 @@ export function SelectedToken() {
           <strong>{name}</strong>
           <span>
             {health ? <HealthIcon health={health} /> : null}
+            {isFloor(selected.model) ? t.map.sides(...sidesText(selected)) : null}
             {hp ? `${hp.current}/${hp.max}` : health ? t.map.health[health] : null}
           </span>
         </div>

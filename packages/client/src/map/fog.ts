@@ -21,6 +21,14 @@ export function areaBetween(
   return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
 }
 
+/** The squares between two corners of the grid. There is always one, on the side where it was. */
+export function areaFrom(still: Point, moving: Point, before: Area): Area {
+  const span = (from: number, to: number, start: number) =>
+    from === to ? { at: from === start ? from : from - 1, long: 1 } : { at: Math.min(from, to), long: Math.abs(to - from) };
+  const [across, down] = [span(still.x, moving.x, before.x), span(still.y, moving.y, before.y)];
+  return { x: across.at, y: down.at, width: across.long, height: down.long };
+}
+
 /** How a square shows, from hidden to clear. A remembered one is out of sight. */
 export const SHADES = { covered: 0, remembered: 1, dim: 2, clear: 3 } as const;
 

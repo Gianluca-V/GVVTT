@@ -1,4 +1,4 @@
-import { type Character, type Item, type Npc, type NpcInput, type Size, squaresOf, tokenOfProp, withoutRarity } from "@gvvtt/rules";
+import { type Character, type Item, type Npc, type NpcInput, type Sides, type Size, squaresOf, tokenOfProp, withoutRarity } from "@gvvtt/rules";
 import type { Prop } from "@gvvtt/rules/workshop";
 import type { ActorRef, Command } from "@gvvtt/server";
 import {
@@ -112,11 +112,6 @@ export function newCreatureCommand(
 interface Square {
   x: number;
   y: number;
-}
-
-interface Sides {
-  columns: number;
-  rows: number;
 }
 
 /** The corner of something of that size whose middle falls on a square, always inside the scene. */
@@ -245,7 +240,7 @@ export function propCommand(
   // What is part of the place only leaves room for its own kind: a table goes on a floor.
   const others = tokens
     .filter(({ fixed = false }) => fixed === (prop.fixed ?? false))
-    .map(({ position, size }) => ({ position, size }));
+    .map(({ position, size, model, area }) => ({ position, size, model, area }));
   return {
     type: "entity.create",
     kind: "token",
@@ -254,6 +249,36 @@ export function propCommand(
       position: { ...freeSquare(scene, others, wanted, prop.size), elevation: 0 },
       ...tokenOfProp(prop),
     },
+  };
+}
+
+interface Rectangle extends Square {
+  width: number;
+  height: number;
+}
+
+/** A floor from one square to another. A path goes along its longest side. */
+export function floorCommand(scene: SeenScene, prop: Prop, { x, y, width, height }: Rectangle): Command {
+  return {
+    type: "entity.create",
+    kind: "token",
+    data: {
+      sceneId: scene.id,
+      position: { x, y, elevation: 0 },
+      area: { columns: width, rows: height },
+      ...(prop.id === "floor-path" && width > height ? { rotation: 90 } : {}),
+      ...tokenOfProp(prop),
+    },
+  };
+}
+
+/** Makes a floor cover other squares. */
+export function stretchCommand({ id, position }: SeenToken, { x, y, width, height }: Rectangle): Command {
+  return {
+    type: "entity.update",
+    kind: "token",
+    id,
+    patch: { position: { ...position, x, y }, area: { columns: width, rows: height } },
   };
 }
 

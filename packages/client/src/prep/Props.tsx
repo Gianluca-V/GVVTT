@@ -1,4 +1,4 @@
-import { isParticles, matchesSearch } from "@gvvtt/rules";
+import { isFloor, isParticles, matchesSearch } from "@gvvtt/rules";
 import type { Prefab, PrefabGroup, Prop, PropCategory, PropGroup } from "@gvvtt/rules/workshop";
 import { ArrowLeft, Castle, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -56,7 +56,7 @@ function Shelves({ workshop }: { workshop: Workshop }) {
   useEffect(() => {
     if (chosen) top.current?.scrollIntoView({ block: "nearest" });
   }, [chosen]);
-  const category = workshop.PROP_CATEGORIES.find(({ id }) => id === chosen);
+  const category = workshop.SHELVES.find(({ id }) => id === chosen);
   const wanted = search?.trim();
 
   return (
@@ -78,7 +78,9 @@ function Shelves({ workshop }: { workshop: Workshop }) {
           {category ? (
             <>
               <h4 className="shelf-title">{category.name}</h4>
-              <p className="field-hint">{t.props.hint}</p>
+              <p className="field-hint">
+                {category.id === "floors" ? t.props.floorHint : t.props.hint}
+              </p>
               <Models props={category.props} />
             </>
           ) : (
@@ -93,7 +95,7 @@ function Shelves({ workshop }: { workshop: Workshop }) {
 }
 
 function Categories({
-  workshop: { PREFABS, PROP_CATEGORIES },
+  workshop: { PREFABS, SHELVES },
   focused,
   onChoose,
 }: {
@@ -132,7 +134,7 @@ function Categories({
       {GROUPS.map(([group, label]) => (
         <fieldset key={group} className="props">
           <legend>{label}</legend>
-          {PROP_CATEGORIES.filter((each) => each.group === group).map(tile)}
+          {SHELVES.filter((each) => each.group === group).map(tile)}
         </fieldset>
       ))}
     </>
@@ -140,7 +142,7 @@ function Categories({
 }
 
 function Results({ workshop, wanted }: { workshop: Workshop; wanted: string }) {
-  const props = workshop.PROP_CATEGORIES.flatMap((category) =>
+  const props = workshop.SHELVES.flatMap((category) =>
     category.props.filter(({ name, description }) =>
       matchesSearch(`${name} ${category.name} ${description}`, wanted),
     ),
@@ -160,9 +162,15 @@ function Results({ workshop, wanted }: { workshop: Workshop; wanted: string }) {
 }
 
 function Models({ props }: { props: readonly Prop[] }) {
-  const { scene, tokens, center, run, select } = useTable();
+  const { scene, tokens, center, run, select, floor, drawFloor, setPanelOpen } = useTable();
   const place = async (prop: Prop) => {
     if (!scene) return;
+    if (isFloor(prop.id)) {
+      drawFloor(floor?.id === prop.id ? undefined : prop);
+      // On a small screen the panel leaves no room for the map.
+      if (matchMedia("(max-width: 48rem)").matches) setPanelOpen(false);
+      return;
+    }
     const command = propCommand(scene, tokens, prop, center.current);
     const created = await run<{ id: string }>(command);
     if (created) select(created.id);
@@ -176,6 +184,7 @@ function Models({ props }: { props: readonly Prop[] }) {
             className="model"
             title={prop.description}
             disabled={!scene}
+            {...(isFloor(prop.id) ? { "aria-pressed": floor?.id === prop.id } : {})}
             onClick={() => place(prop)}
             {...draggable({ kind: "prop", prop })}
           >

@@ -1,5 +1,6 @@
 import type { Content } from "@gvvtt/rules";
 import type { Monster } from "@gvvtt/rules/bestiary";
+import type { Prop } from "@gvvtt/rules/workshop";
 import type { ActorRef, Command, EditableKind } from "@gvvtt/server";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -108,6 +109,9 @@ export interface TableSession {
   warn(message: string): void;
   /** Listens to what happens on the table, to show it. What some dice decide waits for them. */
   onCue: LiveConnection["onCue"];
+  /** The floor that the GM is drawing on the map, until they finish. */
+  floor: Prop | undefined;
+  drawFloor(floor: Prop | undefined): void;
   /** The square in the middle of the map, where new tokens appear. */
   center: RefObject<{ x: number; y: number }>;
 }
@@ -147,6 +151,7 @@ export function TableProvider({
   const [inspected, setInspected] = useState<Subject>();
   const [rollOptions, setOptions] = useState(PLAIN_OPTIONS);
   const [failure, setFailure] = useState<string>();
+  const [floor, setFloor] = useState<Prop>();
   const [question, setQuestion] = useState<Question>();
   const answering = useRef<(answer: Answer) => void>(undefined);
   const center = useRef({ x: 0, y: 0 });
@@ -339,6 +344,12 @@ export function TableProvider({
     clearFailure: () => setFailure(undefined),
     warn: setFailure,
     onCue,
+    floor,
+    drawFloor: (next) => {
+      setFloor(next);
+      // What is chosen would cover the map with its own buttons and handles.
+      if (next) setSelectedId(undefined);
+    },
     center,
   };
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
