@@ -3,6 +3,7 @@ import { Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { t } from "../i18n";
 import { byName } from "../table/model";
+import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import {
   Adder,
@@ -397,8 +398,14 @@ export function ScoreFields({
 }
 
 export function RemoveRow({ label, onRemove }: { label: string; onRemove(): void }) {
+  const { confirm } = useRemoval();
   return (
-    <IconButton label={`${t.remove} ${label}`} onClick={onRemove}>
+    <IconButton
+      label={`${t.remove} ${label}`}
+      onClick={async () => {
+        if (await confirm(label)) onRemove();
+      }}
+    >
       <Trash2 aria-hidden />
     </IconButton>
   );

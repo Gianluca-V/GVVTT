@@ -1,7 +1,9 @@
 import type { Character, CharacterSheet, InventoryEntry } from "@gvvtt/rules";
 import { Trash2 } from "lucide-react";
+import { useRef } from "react";
 import { t } from "../i18n";
 import { byName } from "../table/model";
+import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { Adder, CheckField, IconButton } from "../ui/controls";
 import { newId } from "../ui/ids";
@@ -18,12 +20,18 @@ export function Inventory({
   sheet: CharacterSheet;
 }) {
   const { content, inspect } = useTable();
+  const { confirm } = useRemoval();
   const patch = useActorPatch({ kind: "character", id: character.id });
   const { inventory, currency } = character;
   const change = (id: string, next: Partial<InventoryEntry>) =>
     patch({
       inventory: inventory.map((entry) => (entry.id === id ? { ...entry, ...next } : entry)),
     });
+  // By then somebody else may have given something, so it looks at what there is now.
+  const latest = useRef(inventory);
+  latest.current = inventory;
+  const remove = (id: string) =>
+    patch({ inventory: latest.current.filter((entry) => entry.id !== id) });
   const items = [...content.items.values()].sort(byName);
 
   return (
@@ -56,7 +64,9 @@ export function Inventory({
                 )}
                 <IconButton
                   label={`${t.remove} ${name}`}
-                  onClick={() => patch({ inventory: inventory.filter((entry) => entry.id !== id) })}
+                  onClick={async () => {
+                    if (await confirm(name)) remove(id);
+                  }}
                 >
                   <Trash2 aria-hidden />
                 </IconButton>

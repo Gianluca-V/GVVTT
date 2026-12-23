@@ -270,6 +270,9 @@ export class Table {
             throw new TableError("invalid", "The campaign itself cannot be deleted");
           }
           this.find(command.kind, command.id);
+          if (command.related) {
+            for (const { kind, id } of this.relatedTo(command.kind, command.id)) tx.delete(kind, id);
+          }
           tx.delete(command.kind, command.id);
           return { id: command.id };
         });
@@ -441,6 +444,22 @@ export class Table {
     if (kind !== "scene" || !("walls" in data)) return entity;
     const scene = entity as Scene;
     return tx.put("scene", { ...scene, walls: tidyWalls(scene.walls) });
+  }
+
+  /** What makes no sense without it: the tokens of a creature, or the creature of its last token. */
+  private relatedTo(kind: EditableKind, id: string): { kind: "token" | "npc"; id: string }[] {
+    const tokens = this.store.list("token");
+    if (kind === "character" || kind === "npc") {
+      return tokens
+        .filter(({ actor }) => actor?.kind === kind && actor.id === id)
+        .map((token) => ({ kind: "token", id: token.id }));
+    }
+    const actor = kind === "token" ? this.find("token", id).actor : undefined;
+    if (actor?.kind !== "npc" || !this.store.get("npc", actor.id)) return [];
+    const isUsed = tokens.some(
+      (token) => token.id !== id && token.actor?.kind === "npc" && token.actor.id === actor.id,
+    );
+    return isUsed ? [] : [{ kind: "npc", id: actor.id }];
   }
 
   private restoreEntity(actor: Actor, kind: EditableKind, id: string) {

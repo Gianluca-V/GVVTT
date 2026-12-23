@@ -95,7 +95,16 @@ export const CommandSchema = z.discriminatedUnion("type", [
     /** Optional fields to clear. */
     unset: z.array(z.string()).optional(),
   }),
-  z.strictObject({ type: z.literal("entity.delete"), kind: EditableKindSchema, id: IdSchema }),
+  z.strictObject({
+    type: z.literal("entity.delete"),
+    kind: EditableKindSchema,
+    id: IdSchema,
+    /**
+     * With a token, also its creature when no other token uses it. With a character or a creature,
+     * also its tokens.
+     */
+    related: z.boolean().optional(),
+  }),
   z.strictObject({ type: z.literal("entity.restore"), kind: EditableKindSchema, id: IdSchema }),
   z.strictObject({ type: z.literal("history.undo"), changeId: z.int().positive().optional() }),
 

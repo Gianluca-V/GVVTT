@@ -44,6 +44,18 @@ export type Subject =
   | { kind: "text"; title: string; facts: string; text: string; icon: LucideIcon }
   | { kind: "creature"; creature: Monster };
 
+/** Something to be sure about before it happens. */
+export interface Question {
+  title: string;
+  text?: string;
+  /** The button that goes on. */
+  action: string;
+  /** Something more to do at the same time, chosen from the start. */
+  also?: string;
+}
+/** Nothing when the person did not go on. */
+export type Answer = { also: boolean } | undefined;
+
 export interface TableSession {
   status: Snapshot["status"];
   isGm: boolean;
@@ -73,6 +85,11 @@ export interface TableSession {
   edit(editing: Editing | undefined): void;
   inspected: Subject | undefined;
   inspect(subject: Subject | undefined): void;
+
+  question: Question | undefined;
+  /** Waits until the person goes on or changes their mind. */
+  ask(question: Question): Promise<Answer>;
+  answer(answer: Answer): void;
 
   rollOptions: RollOptions;
   setRollOptions(change: Partial<RollOptions>): void;
@@ -125,6 +142,8 @@ export function TableProvider({
   const [inspected, setInspected] = useState<Subject>();
   const [rollOptions, setOptions] = useState(PLAIN_OPTIONS);
   const [failure, setFailure] = useState<string>();
+  const [question, setQuestion] = useState<Question>();
+  const answering = useRef<(answer: Answer) => void>(undefined);
   const center = useRef({ x: 0, y: 0 });
 
   const scenes = useMemo(() => listOf<SeenScene>(entries, "scene").sort(byName), [entries]);
@@ -264,6 +283,19 @@ export function TableProvider({
     },
     inspected,
     inspect: setInspected,
+    question,
+    ask: (next) => {
+      answering.current?.(undefined);
+      setQuestion(next);
+      return new Promise((resolve) => {
+        answering.current = resolve;
+      });
+    },
+    answer: (answer) => {
+      setQuestion(undefined);
+      answering.current?.(answer);
+      answering.current = undefined;
+    },
     rollOptions,
     setRollOptions: (change) => setOptions((current) => ({ ...current, ...change })),
     roll,

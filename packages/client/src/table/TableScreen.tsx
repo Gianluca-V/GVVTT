@@ -8,6 +8,7 @@ import { LegendaryBar } from "../map/LegendaryBar";
 import { LatestRoll } from "../rolls/LatestRoll";
 import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
+import { Confirmation } from "./Confirmation";
 import { Panel } from "./Panel";
 import { useTable } from "./session";
 import { Welcome } from "./Welcome";
@@ -65,6 +66,7 @@ export function TableScreen() {
       <Guard key={`${editing?.kind}:${editing?.id}`} onRetry={() => edit(undefined)}>
         <Editor />
       </Guard>
+      <Confirmation />
     </div>
   );
 }

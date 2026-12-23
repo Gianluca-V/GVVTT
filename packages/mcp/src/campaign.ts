@@ -277,10 +277,21 @@ export function createCampaignMcpServer(table: Table): McpServer {
     "delete_entity",
     {
       description: "Moves an entity to the trash, from where restore_entity can bring it back.",
-      inputSchema: z.object({ kind: Kind, id: Id }),
+      inputSchema: z.object({
+        kind: Kind,
+        id: Id,
+        related: z
+          .boolean()
+          .optional()
+          .describe(
+            "With a token, also delete its NPC when no other token uses it. With a character or " +
+              "an NPC, also delete its tokens",
+          ),
+      }),
       annotations: reversible,
     },
-    async ({ kind, id }) => execute({ type: "entity.delete", kind, id }),
+    async ({ kind, id, related }) =>
+      execute({ type: "entity.delete", kind, id, ...(related ? { related } : {}) }),
   );
 
   server.registerTool(

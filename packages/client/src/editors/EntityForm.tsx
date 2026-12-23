@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { t } from "../i18n";
+import { useRemoval } from "../table/removal";
 import { type Editing, useTable } from "../table/session";
 import { Button } from "../ui/controls";
 import { Dialog } from "../ui/Dialog";
@@ -30,6 +31,7 @@ export function EntityForm({
   onCreated?(id: string): void;
 }) {
   const { run, edit, isGm, failure, editing } = useTable();
+  const { remove } = useRemoval();
   const template = id ? undefined : (editing?.template as Record<string, unknown> | undefined);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -96,8 +98,7 @@ export function EntityForm({
                 kind="gm"
                 className="form-delete"
                 onClick={async () => {
-                  // Everything deleted stays in the trash, so there is nothing to confirm.
-                  if (await run({ type: "entity.delete", kind, id })) close();
+                  if (await remove(kind, id)) close();
                 }}
               >
                 {t.delete}

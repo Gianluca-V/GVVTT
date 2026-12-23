@@ -9,10 +9,12 @@ import {
   Info,
   NotebookPen,
   Pencil,
+  Trash2,
 } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { type OwnStates, StatePicker } from "../sheet/States";
+import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { Button, IconButton } from "../ui/controls";
 import { CONDITION_ICONS } from "../ui/emblems";
@@ -25,6 +27,7 @@ const TORCH = { bright: 20, dim: 20 };
 export function SelectedToken() {
   const { scene, selected, target, aim, controls, isGm, run, openSheet, edit, inspect, entries } =
     useTable();
+  const { remove } = useRemoval();
   const [statesOf, setStatesOf] = useState<string>();
   if (!selected) return null;
   const { id, name, position, actor, hidden, hp, health, light, conditions } = selected;
@@ -125,6 +128,13 @@ export function SelectedToken() {
               </IconButton>
               <IconButton label={t.edit} kind="gm" onClick={() => edit({ kind: "token", id })}>
                 <Pencil aria-hidden />
+              </IconButton>
+              <IconButton
+                label={`${t.delete} (${t.token.deleteKey})`}
+                kind="gm"
+                onClick={() => remove("token", id)}
+              >
+                <Trash2 aria-hidden />
               </IconButton>
             </>
           ) : null}

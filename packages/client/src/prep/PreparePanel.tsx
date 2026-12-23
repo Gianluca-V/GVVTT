@@ -1,6 +1,6 @@
 import type { Item } from "@gvvtt/rules";
 import type { ActorRef, EditableKind } from "@gvvtt/server";
-import { Copy, Eye, EyeOff, MapPin, Pencil, RotateCcw } from "lucide-react";
+import { Copy, Eye, EyeOff, MapPin, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { Section } from "../sheet/parts";
@@ -15,6 +15,7 @@ import {
   sheetOf,
   type TrashItem,
 } from "../table/model";
+import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { Button, IconButton, TextField, ToggleSet } from "../ui/controls";
 import { ItemName } from "../ui/ItemName";
@@ -85,6 +86,7 @@ function Scenes() {
 
 function Actors({ kind }: { kind: ActorRef["kind"] }) {
   const { entries, scene, tokens, openSheet, edit, run, center, select } = useTable();
+  const { remove } = useRemoval();
   const actors = listOf<Named>(entries, kind).sort(byName);
   const isNpc = kind === "npc";
 
@@ -117,6 +119,9 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
               <IconButton label={`${t.edit}: ${name}`} onClick={() => edit({ kind, id })}>
                 <Pencil aria-hidden />
               </IconButton>
+              <IconButton label={`${t.delete}: ${name}`} onClick={() => remove(kind, id)}>
+                <Trash2 aria-hidden />
+              </IconButton>
             </li>
           ))}
         </ul>
@@ -133,6 +138,7 @@ function Actors({ kind }: { kind: ActorRef["kind"] }) {
 
 function Players() {
   const { entries, run } = useTable();
+  const { confirm } = useRemoval();
   const [name, setName] = useState<string>();
   const [link, setLink] = useState<{ name: string; url: string }>();
   const players = listOf<SeenPlayer>(entries, "player").sort(byName);
@@ -171,7 +177,11 @@ function Players() {
                   </Button>
                   <Button
                     kind="gm"
-                    onClick={() => run({ type: "player.remove", playerId: player.id })}
+                    onClick={async () => {
+                      if (await confirm(player.name, t.removal.player)) {
+                        await run({ type: "player.remove", playerId: player.id });
+                      }
+                    }}
                   >
                     {t.prepare.removePlayer}
                   </Button>

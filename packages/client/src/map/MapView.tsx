@@ -32,6 +32,7 @@ import {
 } from "react";
 import { t } from "../i18n";
 import { combatOf, type Position, type SeenScene, type SeenToken, visionOf } from "../table/model";
+import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { assetUrl, Button, IconButton } from "../ui/controls";
 import { type Point, SQUARE } from "./camera";
@@ -474,6 +475,20 @@ function SceneMap({
     else if (event.key === "-") zoomFromCenter(0.8);
   };
 
+  // Wherever the focus is: a token is often chosen from the panel.
+  const { remove } = useRemoval();
+  useEffect(() => {
+    if (!isGm || !selected) return;
+    const press = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Delete" || event.repeat || isWriting(event.target)) return;
+      if (document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      void remove("token", selected.id);
+    };
+    document.addEventListener("keydown", press);
+    return () => document.removeEventListener("keydown", press);
+  });
+
   const shown = useMemo(
     () =>
       tokens.map((token) =>
@@ -831,6 +846,11 @@ function AreaOutline({
     </svg>
   );
 }
+
+/** Whether a key goes to a field, where it erases text. */
+const isWriting = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || target.matches("input:not([type=checkbox]), textarea, select"));
 
 const needsWalls = (tool: Tool) => isStroke(tool) || tool === "erase" || tool === "light";
 
