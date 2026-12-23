@@ -459,6 +459,10 @@ input[type="color"] {
   line-height: 1.3;
 }
 
+.prepare > .field-hint {
+  padding: 0.75rem 1rem;
+}
+
 .field-error,
 .form-failure {
   color: var(--gv-llama);
@@ -1398,6 +1402,25 @@ button.turn:hover {
 }
 
 /* Latest roll */
+
+.falling-dice {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.falling-dice canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 
 .latest {
   position: absolute;

@@ -44,7 +44,8 @@ which share tokens, distances, fog and turns.
 Each scene chooses what players see: everything, what the GM reveals by hand, or automatic vision.
 With automatic vision each player sees what their own tokens see. The GM draws walls and doors over
 the map, sets the light of the scene and places lights. Darkvision comes from the sheet, and
-whoever controls a token can light its torch. Terrain that was already seen stays drawn, without
+whoever controls a token can light its torch. Anything
+can give off light, with its own color: tokens, and items while somebody has them equipped. Terrain that was already seen stays drawn, without
 the creatures that are there. Walls stop sight and light, not movement, and only the GM opens doors.
 
 Models are GLB files of up to 100 MB. In Blender: File, Export, glTF 2.0, with the glTF Binary
@@ -72,9 +73,15 @@ rarities of the manual are public and are part of what a browser downloads.
   GM. Editing an entry of the manual changes it only in that campaign.
 - **Variants**: templates for items and creatures, such as "+2", "of flames", elite or boss. They
   can be combined, and the result can be edited.
-- **Props**: furniture, lights, traps and other things that go to the map with one touch.
+- **Props**: furniture, lights, traps and other things that go to the map with one touch, or
+  where they are dropped. Characters, NPCs, items, creatures of the catalog and images of the
+  computer can be dragged to the map too.
 - **Log**: everything that happened, for the GM, by person, subject and text.
 - **Legendary actions**: the turn order counts their uses between turns.
+
+The sheet has a button to go up a level, which goes through each choice of the new level, and another
+one to add, remove and prepare spells. Every roll drops its dice on the screen of whoever may see it.
+Deleting always asks first, and `Delete` removes the selected token.
 
 ### Connecting an AI agent
 
