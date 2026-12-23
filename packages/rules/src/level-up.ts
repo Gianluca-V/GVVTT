@@ -102,9 +102,13 @@ export function spellsOfClass(character: Character, content: Content, classId: s
   return character.spells.flatMap((entry) => {
     const spell = content.spells.get(entry.spellId);
     if (!spell) return [];
-    const isOwn =
-      entry.classId === undefined ? spell.classes.includes(classId) : entry.classId === classId;
-    return isOwn ? [spell] : [];
+    // Without a class of its own, it belongs to the first one that has it in its list.
+    const owner =
+      entry.classId ??
+      [...character.classes.map((one) => one.classId), classId].find((id) =>
+        spell.classes.includes(id),
+      );
+    return owner === classId ? [spell] : [];
   });
 }
 
@@ -170,6 +174,10 @@ export function planLevel(
     missing("metamagic", metamagic),
   ].filter((option) => option.count > 0);
 
+  const masteriesOfOthers = character.classes.reduce((sum, other) => {
+    const known = other.classId === classId ? undefined : content.classes.get(other.classId);
+    return sum + ((known && at(known, "weapon-mastery", other.level)) ?? 0);
+  }, 0);
   const spells = spellsFor(character, content, definition, level, subclassId);
   return {
     classId,
@@ -200,7 +208,9 @@ export function planLevel(
       : {}),
     masteries: Math.max(
       0,
-      (at(definition, "weapon-mastery", level) ?? 0) - character.weaponMasteries.length,
+      (at(definition, "weapon-mastery", level) ?? 0) +
+        masteriesOfOthers -
+        character.weaponMasteries.length,
     ),
     options,
     ...(spells ? { spells } : {}),

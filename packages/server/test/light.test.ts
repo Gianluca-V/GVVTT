@@ -56,7 +56,20 @@ describe("where the lamps shine", () => {
     const { table, gm, ana } = createDarkness();
     gm(update("token", "t-goblin", { light: TORCH }));
     expect(visionOf(table, GM).lit?.[0]?.slice(0, 12)).toBe("000002222110");
-    expect(visionOf(table, ana).lit?.join("") ?? "").not.toMatch(/[12]/);
+    // Not even an empty answer, which would tell that there is a lamp somewhere.
+    expect(visionOf(table, ana)).not.toHaveProperty("lit");
+  });
+
+  it("tells whoever cannot see no more than what they do see", () => {
+    const { table, gm, ana } = createDarkness();
+    gm({ type: "condition.set", actor: { kind: "character", id: "aria" }, add: ["blinded"] });
+    gm(update("token", "t-assassin", { light: TORCH, position: { x: 1, y: 1, elevation: 0 } }));
+    const { sight, lit } = visionOf(table, ana);
+    for (const [y, row] of (lit ?? []).entries()) {
+      for (const [x, level] of [...row].entries()) {
+        expect(Number(level)).toBeLessThanOrEqual(Number(sight[y]?.[x]));
+      }
+    }
   });
 
   it("tells nothing about lamps that make no difference", () => {
@@ -75,6 +88,9 @@ describe("an item whose effects nobody knows", () => {
     gm({ type: "entity.create", kind: "item", data: { ...item, hides: ["effects"] } });
     gm(update("character", "aria", { inventory: [{ id: "one", itemId: "orb" }] }));
     expect(table.view(ana).get("item:orb")).not.toHaveProperty("light");
+    gm(update("character", "aria", { inventory: [{ id: "one", itemId: "orb", equipped: true }] }));
+    gm({ type: "entity.delete", kind: "token", id: "t-aria" });
+    expect(table.view(ana).get("sheet:character:aria")).not.toHaveProperty("light");
     gm({ type: "entity.update", kind: "item", id: "orb", patch: { hides: [] } });
     expect(table.view(ana).get("item:orb")).toMatchObject({ light: TORCH });
   });

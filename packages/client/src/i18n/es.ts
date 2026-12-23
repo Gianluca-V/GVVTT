@@ -659,7 +659,7 @@ export const es = {
   light: {
     shines: "Emite luz",
     color: "Color de la luz",
-    itemHint: "Alumbra al arrastrarlo al mapa, y alrededor de quien lo lleve equipado.",
+    itemHint: "Alumbra al arrastrarlo al mapa, y alrededor del personaje que lo tenga equipado.",
   },
   item: {
     title: "Objeto",

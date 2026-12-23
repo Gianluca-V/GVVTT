@@ -1,4 +1,4 @@
-import { parseFormula, type RollPart } from "@gvvtt/rules";
+import { type DiceTerm, parseFormula, type RollPart } from "@gvvtt/rules";
 import type { SeenRoll } from "../table/model";
 
 /** A die to throw on the screen. */
@@ -39,7 +39,7 @@ function everyDie(result: NonNullable<SeenRoll["result"]>): Die[] {
       return result.healing.parts.flatMap(partDice);
     case "formula":
       return result.roll.terms.flatMap(({ term, rolls }) =>
-        term.kind === "dice" ? rolls.flatMap((face) => dieOf(term.sides, face)) : [],
+        term.kind === "dice" ? termDice(term, rolls) : [],
       );
   }
 }
@@ -58,10 +58,23 @@ function partDice({ formula, rolls }: RollPart): Die[] {
   // A critical hit rolls every term twice, one time after the other.
   const times = rolls.length / terms.reduce((sum, { count }) => sum + count, 0);
   let at = 0;
-  return terms.flatMap(({ sides, count }) => {
-    const own = rolls.slice(at, at + count * times);
-    at += count * times;
-    return own.flatMap((face) => dieOf(sides, face));
+  return terms.flatMap((term) => {
+    const own = rolls.slice(at, at + term.count * times);
+    at += term.count * times;
+    return termDice(term, own);
+  });
+}
+
+function termDice({ sides, count, keep }: DiceTerm, rolls: readonly number[]): Die[] {
+  return rolls.flatMap((face, index) => {
+    if (!keep) return dieOf(sides, face);
+    const start = index - (index % count);
+    // How many of its group count before this one; between two equal faces, the first.
+    const before = rolls.slice(start, start + count).filter((other, place) => {
+      if (other === face) return start + place < index;
+      return keep.which === "highest" ? other > face : other < face;
+    });
+    return dieOf(sides, face, before.length >= keep.count);
   });
 }
 

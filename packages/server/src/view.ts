@@ -204,7 +204,8 @@ function publicEffects({ effects, weapons }: CharacterSheet): CharacterSheet["ef
 }
 
 /** The weapons and the spells of a sheet carry their whole definitions. */
-function publicSheet(sheet: CharacterSheet) {
+function publicSheet({ light: _, ...sheet }: CharacterSheet) {
+  // The light goes in the token, where anybody can see it. Here it would tell what an item does.
   return withoutHiddenSources({
     ...sheet,
     effects: publicEffects(sheet),

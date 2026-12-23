@@ -78,14 +78,21 @@ export class Watch {
     const known =
       playerId === undefined || !lit
         ? lit
-        : lit.map((row, y) => row.replace(/[12]/g, (level, x) => (sight[y]?.[x] === "0" ? "0" : level)));
+        : lit.map((row, y) =>
+            row.replace(/[12]/g, (level, x) => {
+              const seen = sight[y]?.[x] ?? "0";
+              return seen < level ? seen : level;
+            }),
+          );
+    // Even an answer full of nothing would tell that there is a lamp out of sight.
+    const isLit = known?.some((row) => /[12]/.test(row));
     return {
       id: scene.id,
       explored: merge(scene, (x, y) => revealed[y]?.[x] === "1" || explored[y]?.[x] === "1"),
       sight,
       edges,
       light: scene.light,
-      ...(known ? { lit: known } : {}),
+      ...(isLit ? { lit: known } : {}),
     };
   }
 

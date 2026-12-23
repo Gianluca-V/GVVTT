@@ -44,15 +44,31 @@ describe("the dice of a roll", () => {
     const parts = [{ source, value: 5, formula: "1d4", rolls: [3] }];
     expect(brief({ kind: "healing", healing: { parts } })).toEqual([[4, 3, false]]);
     const terms = [
-      { term: { kind: "dice", sides: 12 }, rolls: [11] },
+      { term: { kind: "dice", sides: 12, count: 1 }, rolls: [11] },
       { term: { kind: "flat" }, rolls: [] },
     ];
     expect(brief({ kind: "formula", roll: { terms } })).toEqual([[12, 11, false]]);
   });
 
+  it("sets apart those that a formula does not keep, in each half of a critical hit too", () => {
+    const keep = { which: "highest", count: 1 };
+    const terms = [{ term: { kind: "dice", sides: 20, count: 2, keep }, rolls: [5, 17] }];
+    expect(brief({ kind: "formula", roll: { terms } })).toEqual([
+      [20, 5, true],
+      [20, 17, false],
+    ]);
+    const parts = [{ source, value: 5, formula: "2d4kl1", rolls: [3, 1, 2, 4] }];
+    expect(brief({ kind: "healing", healing: { parts } }).map(([, , dropped]) => dropped)).toEqual([
+      true,
+      false,
+      false,
+      true,
+    ]);
+  });
+
   it("throws a hundred as two dice of ten", () => {
     const labels = (face: number) =>
-      diceOf(roll({ kind: "formula", roll: { terms: [{ term: { kind: "dice", sides: 100 }, rolls: [face] }] } }))
+      diceOf(roll({ kind: "formula", roll: { terms: [{ term: { kind: "dice", sides: 100, count: 1 }, rolls: [face] }] } }))
         .map(({ sides, label }) => [sides, label]);
     expect(labels(73)).toEqual([[10, "70"], [10, "3"]]);
     expect(labels(100)).toEqual([[10, "00"], [10, "0"]]);
@@ -66,7 +82,7 @@ describe("the dice of a roll", () => {
   });
 
   it("stops before covering the table with dice", () => {
-    const terms = [{ term: { kind: "dice", sides: 6 }, rolls: Array(100).fill(4) }];
+    const terms = [{ term: { kind: "dice", sides: 6, count: 100 }, rolls: Array(100).fill(4) }];
     expect(diceOf(roll({ kind: "formula", roll: { terms } }))).toHaveLength(MOST_DICE);
   });
 });

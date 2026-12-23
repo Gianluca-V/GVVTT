@@ -82,6 +82,22 @@ describe("what the next level brings", () => {
     expect(plan(inClass("fighter", 3), "fighter").masteries).toBe(4);
   });
 
+  it("adds the masteries of each class that has them", () => {
+    const fighter = hero({
+      classes: [{ classId: "fighter", level: 1 }],
+      weaponMasteries: ["longsword", "dagger", "longbow"],
+    });
+    expect(plan(fighter, "barbarian").masteries).toBe(2);
+    expect(plan(fighter, "fighter").masteries).toBe(0);
+  });
+
+  it("counts a spell without a class only for the first that has it", () => {
+    const spells = ["bless", "cure-wounds", "detect-magic", "healing-word"].map((spellId) => ({ spellId }));
+    const cleric = hero({ classes: [{ classId: "cleric", level: 1 }], spells });
+    expect(plan(cleric, "druid").spells?.newSpells).toBe(4);
+    expect(plan(cleric, "cleric").spells?.newSpells).toBe(1);
+  });
+
   it("offers expertise only where there is training, counting the background", () => {
     const wizard = hero({
       classes: [{ classId: "wizard", level: 1 }],
