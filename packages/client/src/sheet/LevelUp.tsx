@@ -139,7 +139,7 @@ export function LevelUp({ character, onClose }: { character: Character; onClose(
     const training = [
       skills && choices.skills.length < skills.count && t.level.missing.skills,
       expertise &&
-        choices.expertise.length < Math.min(expertise.count, expertise.from.length) &&
+        choices.expertise.length < Math.min(expertise.count, masterable(plan).length) &&
         t.level.missing.expertise,
       choices.masteries.length < masteries && t.level.missing.masteries,
       options.some(({ category, count }) => chosenOf(category).length < count) &&
@@ -200,6 +200,11 @@ export function LevelUp({ character, onClose }: { character: Character; onClose(
       ({ spellId }) => content.spells.get(spellId)?.level === 0,
     ).length;
     return [cantrips, choices.spells.length - cantrips];
+  }
+  function masterable({ skills, expertise }: LevelPlan): Skill[] {
+    return (expertise?.from ?? []).filter(
+      (skill) => !skills?.from.includes(skill) || choices.skills.includes(skill),
+    );
   }
   /** A better score gives two points, and any other feat may give one. */
   function pointsOf(): number {
@@ -375,7 +380,8 @@ export function LevelUp({ character, onClose }: { character: Character; onClose(
     );
   }
 
-  function trainingStep({ skills, expertise, masteries, options }: LevelPlan) {
+  function trainingStep(plan: LevelPlan) {
+    const { skills, expertise, masteries, options } = plan;
     const skillChoices = (from: readonly Skill[]) =>
       from.map((skill) => [skill, t.skills[skill]] as const);
     const weapons = [...content.items.values()].filter(
@@ -388,14 +394,21 @@ export function LevelUp({ character, onClose }: { character: Character; onClose(
             label={`${t.level.newSkills} (${t.level.count(choices.skills.length, skills.count)})`}
             choices={skillChoices(skills.from)}
             chosen={choices.skills}
-            onChange={(next) => next.length <= skills.count && set({ skills: next })}
+            onChange={(next) => 
+              next.length <= skills.count &&
+              set({
+                skills: next,
+                expertise: choices.expertise.filter(
+                  (skill) => next.includes(skill) || !skills.from.includes(skill),
+                ),
+              })
+            }
           />
         ) : null}
         {expertise ? (
           <ToggleSet
             label={`${t.character.expertise} (${t.level.count(choices.expertise.length, expertise.count)})`}
-            // What it has just learned can be mastered at once.
-            choices={skillChoices([...new Set([...expertise.from, ...choices.skills])])}
+            choices={skillChoices(masterable(plan))}
             chosen={choices.expertise}
             onChange={(next) => next.length <= expertise.count && set({ expertise: next })}
           />

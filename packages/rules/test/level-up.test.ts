@@ -116,6 +116,11 @@ describe("what the next level brings", () => {
     expect(plan(inClass("fighter", 1), "wizard").skills).toBeUndefined();
   });
 
+  it("lets the first rogue level master what it has just learned", () => {
+    expect(plan(hero({}), "rogue").expertise?.from).toContain("stealth");
+    expect(plan(inClass("wizard", 1), "wizard").expertise?.from).toEqual([]);
+  });
+
   it("stops at level 20, counting every class", () => {
     expect(planLevel(inClass("wizard", 20), content, "wizard")).toBeUndefined();
     const mixed = hero({ classes: [{ classId: "wizard", level: 10 }, { classId: "cleric", level: 10 }] });

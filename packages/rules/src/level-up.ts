@@ -66,6 +66,7 @@ export interface LevelPlan {
   subclasses: Subclass[];
   boost?: "general" | "epic-boon";
   skills?: SkillChoice;
+  /** It counts those of `skills`, which only qualify once chosen. */
   expertise?: SkillChoice;
   masteries: number;
   /** Fighting styles, invocations and metamagic. */
@@ -153,7 +154,10 @@ export function planLevel(
   const training = trainingOf(character, content);
   const free = (from: readonly Skill[]) => from.filter((skill) => training[skill] === undefined);
   const skills = skillsFor(definition, level, before === 0, subclassId, free);
-  const trained = SKILLS.filter((skill) => training[skill] === "proficient");
+  // What it learns with this very level can be mastered at once.
+  const trained = SKILLS.filter(
+    (skill) => training[skill] === "proficient" || skills?.from.includes(skill),
+  );
   const expertise = EXPERTISE[classId]?.[level];
 
   const known = character.feats.flatMap((id) => content.feats.get(id) ?? []);

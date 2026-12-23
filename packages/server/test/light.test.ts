@@ -65,6 +65,9 @@ describe("where the lamps shine", () => {
     gm({ type: "condition.set", actor: { kind: "character", id: "aria" }, add: ["blinded"] });
     gm(update("token", "t-assassin", { light: TORCH, position: { x: 1, y: 1, elevation: 0 } }));
     const { sight, lit } = visionOf(table, ana);
+    // Blinded, she only makes out her own square, however bright it is.
+    expect(sight[0]?.slice(0, 3)).toBe("100");
+    expect(lit?.[0]?.slice(0, 3)).toBe("100");
     for (const [y, row] of (lit ?? []).entries()) {
       for (const [x, level] of [...row].entries()) {
         expect(Number(level)).toBeLessThanOrEqual(Number(sight[y]?.[x]));

@@ -46,4 +46,5 @@ Delivery: ask-on-risk; push and PR belong to the user. Test runner: `npx vitest 
 - T5: the guide warns about what is missing but lets the table decide. Rules in `packages/rules/src/level-up.ts`, 20 levels of every class tested.
 - T6: the server rolls, the page only shows it. A roll whose dice are not public throws a blank d20. 430 tests pass; dragging, Supr, light, dice and a level up checked in the browser.
 - Verification by an independent reader (item 2): `lit` told of lamps out of sight, and the sheet told the light of an item with hidden effects. Both fixed, with masteries and spells of multiclass characters and the dice that a formula does not keep. 434 tests pass. NPCs give light with their token, not with their inventory.
+- Native review of the server, rules and MCP slice (26a7da2..031007e): approved and acknowledged. The whole range did not fit in one review, so the pages were not reviewed. Its two remarks, expertise in the first level of a rogue and a weak test of light, are fixed.
 - Next: T9, when the user has changed the AI model.
