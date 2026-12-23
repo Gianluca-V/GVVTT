@@ -187,7 +187,7 @@ A label over a value. If it can be rolled, pressing it rolls and it has a dotted
 Llama with a dashed edge and an explanation. Never sangre, which means damage.
 
 ### Motion
-One decelerating curve: 140ms for color, 200ms for arrows, 220ms for a token that moves. With reduced motion all of it stops and the embers are not drawn.
+One decelerating curve: 140ms for color, 200ms for arrows. Whoever walks goes at a steady pace, about 100ms for each square, and the fog and the light follow them without a jump; while they are dragged they stay in their place and a ghost shows where they will go. Things follow the pointer instead. With reduced motion all of it stops and the embers are not drawn.
 
 ## Do's and Don'ts
 

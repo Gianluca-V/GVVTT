@@ -12,11 +12,15 @@ const STATES_SHOWN = 4;
 
 export function TokenMark({
   token,
-  moving,
+  moving = false,
   isStanding = false,
+  isGhost = false,
 }: {
   token: SeenToken;
-  moving: boolean;
+  /** It follows the pointer. */
+  moving?: boolean;
+  /** It only shows where the token will go, and nobody can press it. */
+  isGhost?: boolean;
   /** Its model is already there: this is only its name, its states and where to press. */
   isStanding?: boolean;
 }) {
@@ -32,7 +36,7 @@ export function TokenMark({
     ...(health && health !== "healthy" ? [t.map.health[health]] : []),
     ...conditions.map((condition) => t.conditions[condition].toLowerCase()),
     ...statuses,
-    ...(position.elevation ? [t.map.elevation(position.elevation)] : []),
+    ...(position.elevation ? [t.map.elevation(Math.round(position.elevation))] : []),
     ...(hidden ? [t.map.hidden] : []),
     ...(isTarget ? [t.map.target] : []),
   ];
@@ -45,12 +49,15 @@ export function TokenMark({
     isActing ? "token-acting" : "",
     moving ? "token-moving" : "",
     isStanding ? "token-standing" : "",
+    isGhost ? "token-ghost" : "",
   ];
 
   return (
     <button
       type="button"
-      data-token={id}
+      data-token={isGhost ? undefined : id}
+      aria-hidden={isGhost || undefined}
+      tabIndex={isGhost ? -1 : undefined}
       className={classes.join(" ")}
       style={{
         width: side,
@@ -88,7 +95,7 @@ export function TokenMark({
       {isTarget ? <span className="token-corners" /> : null}
       <span className="token-name">
         {name}
-        {position.elevation ? <b>{t.map.elevation(position.elevation)}</b> : null}
+        {position.elevation ? <b>{t.map.elevation(Math.round(position.elevation))}</b> : null}
       </span>
     </button>
   );

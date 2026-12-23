@@ -1235,12 +1235,16 @@ button.turn:hover {
   border: 0;
   background: none;
   cursor: inherit;
-  transition: transform 220ms var(--ease);
 }
 
 .token-moving {
   z-index: 2;
-  transition: none;
+}
+
+.token-ghost {
+  z-index: 2;
+  opacity: 0.55;
+  pointer-events: none;
 }
 
 .token-face {

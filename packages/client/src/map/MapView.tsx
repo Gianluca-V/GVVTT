@@ -44,7 +44,7 @@ import {
   stretchCommand,
   turnCommand,
 } from "../prep/place";
-import { combatOf, isFigure, isParticles, type Position, type SeenScene, type SeenToken, visionOf } from "../table/model";
+import { combatOf, isFigure, isParticles, type Position, type SeenScene, type SeenToken, visionOf, walks } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { assetUrl, Button, IconButton } from "../ui/controls";
@@ -54,6 +54,7 @@ import { EffectMark } from "./EffectMark";
 import { FogLayer } from "./FogLayer";
 import { type Lens, useFlatLens, useOrbitLens } from "./lens";
 import type { Standing } from "./furnish";
+import { useMotion } from "./motion";
 import type { Place, Seen } from "./orbit";
 import { glowsOf, lightingOf } from "./lighting";
 import { LightLayer } from "./LightLayer";
@@ -192,15 +193,16 @@ function SceneMap({
   const built = JSON.stringify(
     tokens.filter(({ fixed, model }) => fixed && isOnAnEdge(model)).map(backOf),
   );
-  const cover = useMemo(() => {
+  const clearing = useMemo(() => {
     const shades = shadesOf(scene, vision);
     const edges = scene.autoVision ? vision?.edges : undefined;
     return shades && coverOf(scene, shades, edges, fogStyle, JSON.parse(built));
   }, [scene, vision, fogStyle, built]);
-  const lighting = useMemo(
+  const lamplight = useMemo(
     () => lightingOf(scene, glowsOf(tokens), scene.fog && scene.autoVision ? vision : undefined),
     [scene, tokens, vision],
   );
+  const { tokens: placed, cover, lighting } = useMotion(tokens, clearing, lamplight);
   // Walls only matter, and only show, while the scene works out what everybody sees.
   const walls = isGm && scene.fog && scene.autoVision ? (scene.walls ?? []) : undefined;
   const isBuilding = building && walls !== undefined;
@@ -222,13 +224,16 @@ function SceneMap({
   const orbit = useOrbitLens(scene, box, focus);
   const lens: Lens = solid ? orbit : flat;
 
+  // Things follow the pointer. Whoever walks stays, and a ghost of them shows where they will go.
+  const ghost = drag && walks(drag.token) ? { ...drag.token, position: drag.to } : undefined;
+  const carriedId = ghost ? undefined : drag?.token.id;
   const shown = useMemo(
     () =>
-      tokens
-        .map((token) => (drag?.token.id === token.id ? { ...token, position: drag.to } : token))
+      placed
+        .map((token) => (carriedId === token.id && drag ? { ...token, position: drag.to } : token))
         // The small ones on top: a candle on a table must stay within reach.
         .sort((a, b) => sidesOf(b).columns * sidesOf(b).rows - sidesOf(a).columns * sidesOf(a).rows),
-    [tokens, drag],
+    [placed, carriedId, carriedId && drag],
   );
   const { models, figures, failed: noModels, fail: dropModels } = useModels(
     shown.some((token) => (isFigure(token) ? solid : token.model && !isParticles(token.model))),
@@ -833,7 +838,7 @@ function SceneMap({
               />
             </Suspense>
             {standings.length ? (
-              <PropMarks shapes={shapes} {...box} movingId={drag?.token.id} />
+              <PropMarks shapes={shapes} {...box} movingId={carriedId} />
             ) : null}
             {walls ? <WallsLayer walls={walls} place={lens.seen} {...box} /> : null}
             {stroke ? (
@@ -848,29 +853,21 @@ function SceneMap({
             {stretched ? <Handles token={stretched} place={lens.seen} z={heightOf(stretched.position)} /> : null}
             {landing ? <AreaOutline area={landing} revealed lens={lens} box={box} /> : null}
             {line ? <DistanceLine {...line} place={lens.seen} {...box} /> : null}
-            {faces.map((token) => {
-              const { x, y, square } = lens.seen(faceOf(token));
-              const scale = square / SQUARE;
-              const half = (squaresOf(token.size) * square) / 2;
-              return (
-                <div
-                  key={token.id}
-                  className={square < NAMES_FIT ? "mark world-far" : "mark"}
-                  style={{
-                    transform: `translate(${x - half}px, ${y - half}px) scale(${scale})`,
-                    // What is nearer covers what is farther.
-                    zIndex: Math.round(square * 10),
-                    ["--unzoom" as string]: 1 / scale,
-                  }}
-                >
-                  <TokenMark
-                    token={{ ...token, position: { ...token.position, x: 0, y: 0 } }}
-                    moving={drag?.token.id === token.id}
-                    isStanding={standing.has(token.id)}
-                  />
-                </div>
-              );
-            })}
+            {faces.map((token) => (
+              <SolidMark
+                key={token.id}
+                place={lens.seen(faceOf(token))}
+                token={token}
+                moving={carriedId === token.id}
+                isStanding={standing.has(token.id)}
+              />
+            ))}
+            {ghost ? (
+              <>
+                <AreaOutline area={{ ...ghost.position, ...asArea(sidesOf(ghost)) }} revealed lens={lens} box={box} />
+                <SolidMark place={lens.seen(faceOf(ghost))} token={ghost} isGhost />
+              </>
+            ) : null}
             {handles.map((token) => {
               const { x, y, square } = lens.seen({ ...faceOf(token), z: heightOf(token.position) + 0.3 });
               const half = (squaresOf(token.size) * SQUARE) / 2;
@@ -886,7 +883,7 @@ function SceneMap({
                 >
                   <EffectMark
                     token={{ ...token, position: { ...token.position, x: 0, y: 0 } }}
-                    moving={drag?.token.id === token.id}
+                    moving={carriedId === token.id}
                   />
                 </div>
               );
@@ -936,7 +933,7 @@ function SceneMap({
               />
             ) : null}
             {standings.length ? (
-              <PropMarks shapes={shapes} width={width} height={height} movingId={drag?.token.id} />
+              <PropMarks shapes={shapes} width={width} height={height} movingId={carriedId} />
             ) : null}
             {walls ? (
               <WallsLayer walls={walls} place={onSheet} width={width} height={height} />
@@ -952,8 +949,9 @@ function SceneMap({
             ) : null}
             {line ? <DistanceLine {...line} place={onSheet} width={width} height={height} /> : null}
             {faces.map((token) => (
-              <TokenMark key={token.id} token={token} moving={drag?.token.id === token.id} />
+              <TokenMark key={token.id} token={token} moving={carriedId === token.id} />
             ))}
+            {ghost ? <TokenMark token={ghost} isGhost /> : null}
             <Suspense>
               <FlatLayer
                 scene={scene}
@@ -967,7 +965,7 @@ function SceneMap({
               />
             </Suspense>
             {handles.map((token) => (
-              <EffectMark key={token.id} token={token} moving={drag?.token.id === token.id} />
+              <EffectMark key={token.id} token={token} moving={carriedId === token.id} />
             ))}
             {area ? <FlatArea {...area} /> : null}
             {stretched ? <Handles token={stretched} place={onSheet} z={0} /> : null}
@@ -1105,6 +1103,29 @@ function Handles({ token, place, z }: { token: SeenToken; place: Placing; z: num
       />
     );
   });
+}
+
+/** The mark of a token on the 3D view, as big as its distance to the eye makes it. */
+function SolidMark({
+  place: { x, y, square },
+  token,
+  ...look
+}: { place: Seen } & Parameters<typeof TokenMark>[0]) {
+  const scale = square / SQUARE;
+  const half = (squaresOf(token.size) * square) / 2;
+  return (
+    <div
+      className={square < NAMES_FIT ? "mark world-far" : "mark"}
+      style={{
+        transform: `translate(${x - half}px, ${y - half}px) scale(${scale})`,
+        // What is nearer covers what is farther.
+        zIndex: Math.round(square * 10),
+        ["--unzoom" as string]: 1 / scale,
+      }}
+    >
+      <TokenMark token={{ ...token, position: { ...token.position, x: 0, y: 0 } }} {...look} />
+    </div>
+  );
 }
 
 /** Squares closer to the eye than this look so big that they are almost behind it. */
