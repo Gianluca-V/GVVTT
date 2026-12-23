@@ -80,8 +80,6 @@ const taken = new Map<string, string>();
 const waiting = new Map<Shot, (picture: string | undefined) => void>();
 let isWorking = false;
 
-export const takenOf = (key: string): string | undefined => taken.get(key);
-
 /** One at a time, with a rest in between, so that the table keeps moving. */
 function work(): void {
   const [next] = waiting;

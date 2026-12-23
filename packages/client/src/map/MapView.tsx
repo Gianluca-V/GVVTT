@@ -1,5 +1,5 @@
 import type { Command } from "@gvvtt/server";
-import { backOf, distanceBetween, fogStyleOf, joins, pathLength, squaresOf, type Wall } from "@gvvtt/rules";
+import { backOf, distanceBetween, fogStyleOf, isOnAnEdge, joins, pathLength, squaresOf, type Wall } from "@gvvtt/rules";
 import {
   Box as BoxIcon,
   BrickWall,
@@ -164,11 +164,15 @@ function SceneMap({
   const { columns, rows } = scene;
   const vision = visionOf(entries, scene.id);
   const fogStyle = fogStyleOf(scene);
+  // As text, because it takes a while to work out the cover and other tokens move all the time.
+  const built = JSON.stringify(
+    tokens.filter(({ fixed, model }) => fixed && isOnAnEdge(model)).map(backOf),
+  );
   const cover = useMemo(() => {
     const shades = shadesOf(scene, vision);
     const edges = scene.autoVision ? vision?.edges : undefined;
-    return shades && coverOf(scene, shades, edges, fogStyle);
-  }, [scene, vision, fogStyle]);
+    return shades && coverOf(scene, shades, edges, fogStyle, JSON.parse(built));
+  }, [scene, vision, fogStyle, built]);
   const lighting = useMemo(
     () => lightingOf(scene, glowsOf(tokens), scene.fog && scene.autoVision ? vision : undefined),
     [scene, tokens, vision],
@@ -445,9 +449,10 @@ function SceneMap({
         if (!moved) {
           if (event.shiftKey) return aim(target?.id === token.id ? undefined : token.id);
           select(token.id);
-          // The model of a door swings with the door of the walls that it stands on.
+          // The model of a door swings with the door of the walls that it stands on, also in
+          // scenes where the walls do not matter yet. Only the GM knows them.
           const back = token.fixed && token.model ? backOf(token) : undefined;
-          const door = back && walls?.find((wall) => wall.door && joins(wall, back.from, back.to));
+          const door = back && scene.walls?.find((wall) => wall.door && joins(wall, back.from, back.to));
           if (door) await swing(door);
           return;
         }

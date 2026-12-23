@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { backOf, joins, squaresOf, tokenOfProp } from "../src";
-import { PREFAB_GROUPS, PREFABS, prefabArea, prefabAt, PROPS } from "../src/workshop";
+import { backOf, behind, isOnAnEdge, joins, squaresOf, tokenOfProp } from "../src";
+import { PREFAB_GROUPS, PREFABS, prefabArea, prefabAt, PROP_CATEGORIES, PROPS } from "../src/workshop";
 
 const hall = PREFABS.find(({ id }) => id === "stable")!;
 
@@ -65,4 +65,26 @@ it("gives a token the model, the light and the secrets of its prop", () => {
   expect(of("floor-wood")).toMatchObject({ model: "floor-wood", fixed: true });
   expect(of("pit-trap")).toMatchObject({ hidden: true });
   expect(of("table")).not.toHaveProperty("fixed");
+});
+
+describe("what stands between two squares", () => {
+  it("are all the walls and doors, and nothing else", () => {
+    for (const { id: category, props } of PROP_CATEGORIES) {
+      for (const { id } of props) {
+        const expected = (category === "walls" && !id.startsWith("pillar-")) || category === "doors";
+        expect(isOnAnEdge(id), id).toBe(expected);
+      }
+    }
+  });
+
+  it("is seen from the squares behind it, whatever its turn", () => {
+    const wall = { model: "wall-stone", size: "large", position: { x: 4, y: 4 } } as const;
+    const from = (rotation: number) => behind({ ...wall, rotation }).map(({ x, y }) => [x, y]);
+    expect(from(0)).toEqual([[4, 3], [5, 3]]);
+    expect(from(90)).toEqual([[6, 4], [6, 5]]);
+    expect(from(180)).toEqual([[5, 6], [4, 6]]);
+    expect(from(270)).toEqual([[3, 5], [3, 4]]);
+    expect(behind({ ...wall, model: "table" })).toEqual([]);
+    expect(behind({ ...wall, model: "pillar-wood", size: "medium" })).toContainEqual({ x: 3, y: 3 });
+  });
 });

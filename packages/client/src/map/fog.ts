@@ -1,4 +1,4 @@
-import { type FogStyle, PARTS } from "@gvvtt/rules";
+import { type FogStyle, PARTS, type Wall } from "@gvvtt/rules";
 import type { SceneVision } from "@gvvtt/server";
 import type { Point } from "./camera";
 
@@ -68,17 +68,102 @@ const DIM = 0.28;
 
 /**
  * How much of each point of the scene is hidden, from 0 to 255, by rows. A covered square is
- * always whole: the soft edge only falls outwards, on what can already be seen.
+ * always whole: the soft edge only falls outwards, on what can already be seen. The only exception
+ * are the walls that everybody can see built between two squares, which show up to their far side.
  */
 export function coverOf(
   { columns, rows }: { columns: number; rows: number },
   shades: Uint8Array,
   edges: SceneVision["edges"] | undefined,
   { memory, softness }: Pick<FogStyle, "memory" | "softness">,
+  built: readonly Pick<Wall, "from" | "to">[] = [],
+): Uint8Array {
+  const hidden = [1, memory / 100, DIM, 0];
+  const cover = softened({ columns, rows }, shades, edges, hidden, softness);
+  const { beyond, strips } = beyondWalls({ columns, rows }, shades, hidden, built);
+  if (strips.size === 0) return cover;
+  // As if the room went on after its walls, so that no shadow falls on them from outside.
+  const open = softened({ columns, rows }, beyond, edges, hidden, softness);
+  for (let at = 0; at < cover.length; at++) {
+    const [x, y] = [at % (columns * DETAIL), Math.floor(at / (columns * DETAIL))];
+    const square = Math.floor(y / DETAIL) * columns + Math.floor(x / DETAIL);
+    if (beyond[square] !== shades[square] && !strips.has(at)) continue;
+    cover[at] = Math.min(cover[at] ?? 0, open[at] ?? 0);
+  }
+  return cover;
+}
+
+/**
+ * The squares after each wall with the shade of the side that is seen better, and the points of
+ * those squares that the wall takes.
+ */
+function beyondWalls(
+  { columns, rows }: { columns: number; rows: number },
+  shades: Uint8Array,
+  hidden: readonly number[],
+  built: readonly Pick<Wall, "from" | "to">[],
+) {
+  const beyond = Uint8Array.from(shades);
+  const strips = new Set<number>();
+  const squareAt = (x: number, y: number) =>
+    x < 0 || y < 0 || x >= columns || y >= rows ? undefined : y * columns + x;
+  const hides = (shade = 0) => hidden[shade] ?? 1;
+  const point = (x: number, y: number) => y * columns * DETAIL + x;
+  /** Which ways the walls that are seen leave each corner. */
+  const corners = new Map<string, { x: number; y: number; flat: boolean; upright: boolean; shade: number }>();
+
+  for (const { from, to } of built) {
+    const flat = from.y === to.y;
+    const [left, top] = [Math.min(from.x, to.x), Math.min(from.y, to.y)];
+    const length = Math.abs(from.x - to.x) + Math.abs(from.y - to.y);
+    for (let step = 0; step < length; step++) {
+      const [x, y] = flat ? [left + step, top] : [left, top + step];
+      const sides = [squareAt(x, y), flat ? squareAt(x, y - 1) : squareAt(x - 1, y)];
+      const [one, other] = sides.map((square) => (square === undefined ? 0 : (shades[square] ?? 0)));
+      if (one === other) continue;
+      const shade = hides(one) < hides(other) ? (one ?? 0) : (other ?? 0);
+      const far = shade === one ? sides[1] : sides[0];
+      for (const [cornerX, cornerY] of flat ? [[x, y], [x + 1, y]] as const : [[x, y], [x, y + 1]] as const) {
+        const key = `${cornerX},${cornerY}`;
+        const corner = corners.get(key) ?? { x: cornerX, y: cornerY, flat: false, upright: false, shade };
+        corner[flat ? "flat" : "upright"] = true;
+        if (hides(shade) < hides(corner.shade)) corner.shade = shade;
+        corners.set(key, corner);
+      }
+      if (far === undefined) continue;
+      if (hides(shade) < hides(beyond[far])) beyond[far] = shade;
+      for (let part = 0; part < DETAIL; part++) {
+        const across = shade === one ? -1 : 0;
+        strips.add(
+          flat
+            ? point(x * DETAIL + part, y * DETAIL + across)
+            : point(x * DETAIL + across, y * DETAIL + part),
+        );
+      }
+    }
+  }
+  // Where two walls meet, also the square of the other side of the corner.
+  for (const { x, y, flat, upright, shade } of corners.values()) {
+    if (!flat || !upright) continue;
+    for (const [right, down] of [[-1, -1], [0, -1], [-1, 0], [0, 0]] as const) {
+      const square = squareAt(x + right, y + down);
+      if (square === undefined || hides(beyond[square]) <= hides(shade)) continue;
+      beyond[square] = shade;
+      strips.add(point(x * DETAIL + right, y * DETAIL + down));
+    }
+  }
+  return { beyond, strips };
+}
+
+function softened(
+  { columns, rows }: { columns: number; rows: number },
+  shades: Uint8Array,
+  edges: SceneVision["edges"] | undefined,
+  hidden: readonly number[],
+  softness: number,
 ): Uint8Array {
   const [width, height] = [columns * DETAIL, rows * DETAIL];
-  const remembered = memory / 100;
-  const hidden = [1, remembered, DIM, 0];
+  const remembered = hidden[SHADES.remembered] ?? 1;
   const cover = new Float32Array(width * height);
   const paint = (square: number, valueOf: (part: number) => number) => {
     const [left, top] = [(square % columns) * DETAIL, Math.floor(square / columns) * DETAIL];

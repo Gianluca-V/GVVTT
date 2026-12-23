@@ -58,6 +58,28 @@ describe("cover of the map", () => {
     }
   });
 
+  it("shows a wall up to its far side, with no shadow over it nor on its side of the room", () => {
+    const size = { columns: 3, rows: 3 };
+    const shades = new Uint8Array([0, 0, 0, 0, 3, 3, 0, 3, 3]);
+    const soft = { ...style, softness: 60 };
+    const along = { from: { x: 1, y: 1 }, to: { x: 3, y: 1 } };
+    const down = { from: { x: 1, y: 3 }, to: { x: 1, y: 1 } };
+    const cover = coverOf(size, shades, undefined, soft, [along, down]);
+    const points = Array.from({ length: 2 * DETAIL }, (_, part) => DETAIL + part);
+    for (const part of points) {
+      for (const [x, y] of [[part, DETAIL - 1], [part, DETAIL], [DETAIL - 1, part], [DETAIL, part]] as const) {
+        expect(at(cover, 3, x, y)).toBe(0);
+      }
+      // What is farther stays covered.
+      expect(at(cover, 3, part, DETAIL - 2)).toBe(255);
+      expect(at(cover, 3, DETAIL - 2, part)).toBe(255);
+    }
+    expect(at(cover, 3, DETAIL - 1, DETAIL - 1)).toBe(0);
+    // A wall that nobody sees shows nothing.
+    const hidden = coverOf(size, new Uint8Array(9), undefined, soft, [along, down]);
+    expect(hidden.every((value) => value === 255)).toBe(true);
+  });
+
   it("shows the parts in shadow of a square as a remembered place", () => {
     const shades = new Uint8Array([3, 3, 3]);
     const cover = coverOf({ columns: 3, rows: 1 }, shades, [[1, WHOLE & ~1]], style);

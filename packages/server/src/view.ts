@@ -1,4 +1,5 @@
 import {
+  behind,
   type CharacterSheet,
   type FlatPart,
   type NpcSheet,
@@ -179,7 +180,9 @@ export function isTokenVisible(table: Table, playerId: string, token: Token): bo
   if (!scene.fog) return true;
   // The place itself does not go away when nobody looks at it.
   if (token.fixed && !token.actor && seesAlone(scene)) {
-    return occupiesAny(token, (x, y) => table.watch.isKnown(scene, playerId, { x, y }));
+    const isKnown = (x: number, y: number) => table.watch.isKnown(scene, playerId, { x, y });
+    // A house shows its walls to whoever goes around it.
+    return occupiesAny(token, isKnown) || behind(token).some(({ x, y }) => isKnown(x, y));
   }
   return isInSight(table, playerId, token);
 }

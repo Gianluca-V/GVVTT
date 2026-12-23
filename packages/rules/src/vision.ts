@@ -375,6 +375,34 @@ export function backOf({
   return { from, to };
 }
 
+/** Models that stand on the edge between two squares instead of in the middle of theirs. */
+const ON_AN_EDGE = /^(wall|door|window|portcullis|bars|fence|palisade|arch)(-|$)/;
+const ON_A_CORNER = /^pillar-(stone|wood)$/;
+
+export const isOnAnEdge = (model: string | undefined): boolean =>
+  model !== undefined && ON_AN_EDGE.test(model);
+
+/** The squares from which a wall, a door or the pillar of a corner is seen from behind. */
+export function behind(
+  token: Parameters<typeof backOf>[0] & { model?: string | undefined },
+): Corner[] {
+  const { from, to } = backOf(token);
+  if (token.model && ON_A_CORNER.test(token.model)) {
+    return [-1, 0].flatMap((down) => [-1, 0].map((right) => ({ x: from.x + right, y: from.y + down })));
+  }
+  if (!isOnAnEdge(token.model)) return [];
+  // Clockwise around its squares, the outside is always to the left.
+  const [right, down] = [Math.sign(to.x - from.x), Math.sign(to.y - from.y)];
+  const [left, top] = [
+    from.x + Math.min(0, right) - (down < 0 ? 1 : 0),
+    from.y + Math.min(0, down) - (right > 0 ? 1 : 0),
+  ];
+  return Array.from({ length: squaresOf(token.size) }, (_, step) => ({
+    x: left + right * step,
+    y: top + down * step,
+  }));
+}
+
 export function joins(wall: Wall, a: Corner, b: Corner): boolean {
   const same = (one: Corner, other: Corner) => one.x === other.x && one.y === other.y;
   return (same(wall.from, a) && same(wall.to, b)) || (same(wall.from, b) && same(wall.to, a));

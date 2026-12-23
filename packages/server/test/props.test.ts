@@ -57,6 +57,24 @@ describe("props with a model", () => {
     expect(seen("beyond")).toHaveProperty("light");
   });
 
+  it("shows the walls of a room to whoever is outside, but nothing of what it has inside", () => {
+    const { table, gm, ana } = createEncounter();
+    const data = { fog: true, autoVision: true, walls: [wall] };
+    gm({ type: "entity.update", kind: "scene", id: "cave", patch: data });
+    const fixed = { size: "medium", fixed: true };
+    // Both are on the square after the wall, one with its back against it.
+    gm({ type: "entity.create", kind: "token", data: prop("near", 3, { ...fixed, rotation: 270 }) });
+    gm({ type: "entity.create", kind: "token", data: prop("away", 3, { ...fixed, rotation: 90 }) });
+    gm({
+      type: "entity.create",
+      kind: "token",
+      data: prop("floor", 3, { ...fixed, model: "floor-wood-2", rotation: 270 }),
+    });
+    gm(move(0));
+    const seen = ["near", "away", "floor"].filter((id) => table.view(ana).has(`token:${id}`));
+    expect(seen).toEqual(["near"]);
+  });
+
   it("swings the door that stands on a wall that opens, as the same change", () => {
     const { table, gm } = createEncounter();
     const doorway = { from: { x: 4, y: 5 }, to: { x: 4, y: 6 } };
