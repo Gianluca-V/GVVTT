@@ -73,14 +73,17 @@ export const EFFECT_TARGETS = [
   "check",
   "d20",
   "damage",
+  "immunity",
   "initiative",
   "max-hp",
   "off-hand-damage",
+  "resistance",
   "save",
   "skill",
   "speed",
   "spell-attack",
   "spell-dc",
+  "vulnerability",
 ] as const;
 
 /** Every filter that is present must match for the effect to apply. */
@@ -106,7 +109,10 @@ export const EffectSchema = z.strictObject({
   atLeastBonus: z.int().optional(),
   advantage: z.boolean().optional(),
   disadvantage: z.boolean().optional(),
-  /** Damage type for bonus dice; defaults to the type of the attack. */
+  /**
+   * Damage type for bonus dice; defaults to the type of the attack. A resistance, an immunity or a
+   * vulnerability is to this type.
+   */
   damageType: DamageTypeSchema.optional(),
   /** For `ability-score`: which score changes and the value it is raised to. */
   ability: AbilitySchema.optional(),

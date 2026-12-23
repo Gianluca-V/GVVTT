@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
+  type ActiveEffect,
   type Attack,
   applyDamage,
   backOf,
@@ -8,11 +9,13 @@ import {
   type AttackRoll,
   type Condition,
   type CharacterSheet,
+  concentrationDc,
   type Content,
   createContent,
   createSrdPack,
   type DamageComponent,
   type DamageRoll,
+  damageTaken,
   deriveCharacter,
   deriveNpc,
   distanceBetween,
@@ -44,6 +47,7 @@ import {
   routeBetween,
   type Sheet,
   type Sides,
+  SPELL_BUFFS,
   sidesOf,
   shownFacts,
   strikeOf,
@@ -51,6 +55,7 @@ import {
   withoutHiddenSources,
   tidyWalls,
   type TokenFact,
+  type Test,
   type TestRoll,
   unarmedAttack,
   walks,
@@ -76,9 +81,11 @@ import {
   type Token,
 } from "./entities";
 import { invalid, TableError, toTableError } from "./errors";
+import { isSame, type Moment, passed, withoutThoseOf } from "./lasting";
 import type { Author, Store, StoredRoll, Transaction } from "./store";
 import { buildView, isTokenVisible } from "./view";
 import { numbered } from "./copies";
+import type { RollRequest } from "./requests";
 import { idOfActor, type Signal } from "./signals";
 import { inOrder, withEntries, withPlace } from "./turns";
 import { seesAlone, Watch } from "./vision";
@@ -103,10 +110,13 @@ export interface RollRecord {
   /** Players who had the target in sight at that moment. Older rolls do not tell. */
   targetSeenBy?: string[];
   secret: boolean;
+  /** The request whose results tell who takes this damage. */
+  requestId?: string;
   result: RollResult;
 }
 
 const ROLL_LOG_SIZE = 100;
+const MOST_REQUESTS = 20;
 /** A creature as it is before anything happens to it. */
 const UNHARMED = {
   damageTaken: 0,
@@ -117,6 +127,7 @@ const UNHARMED = {
   statuses: [],
   legendarySpent: 0,
   resistancesSpent: 0,
+  concentration: undefined,
 };
 /** What players cannot do while the game is paused. Their sheets stay open to them. */
 const STOPPED_BY_PAUSE: ReadonlySet<ParsedCommand["type"]> = new Set([
@@ -193,6 +204,9 @@ export class Table {
   /** The last spell that each character cast. */
   private readonly castings = new Map<string, { spellId: string; at: number }>();
   private rollLog: StoredRoll[];
+  /** By id, from the oldest. */
+  private readonly asked = new Map<string, RollRequest>();
+  private lastRequest = 0;
   private cachedContent: { revision: number; content: Content } | undefined;
 
   constructor(
@@ -241,6 +255,10 @@ export class Table {
   /** Everything this person may see, by `kind:id`. */
   view(actor: Actor): Map<string, unknown> {
     return buildView(this, actor);
+  }
+
+  requests(): readonly RollRequest[] {
+    return [...this.asked.values()];
   }
 
   rolls(): readonly StoredRoll[] {
@@ -364,9 +382,15 @@ export class Table {
     if ("tokenId" in command && command.tokenId !== undefined) {
       this.findVisibleToken(actor, command.tokenId);
     }
-    if (command.type === "token.move-many") {
-      for (const { tokenId } of command.moves) this.findVisibleToken(actor, tokenId);
-    }
+    const named =
+      command.type === "token.move-many"
+        ? command.moves
+        : command.type === "hp.apply"
+          ? command.targets
+          : "tokenIds" in command
+            ? command.tokenIds.map((tokenId) => ({ tokenId }))
+            : [];
+    for (const { tokenId } of named) this.findVisibleToken(actor, tokenId);
     const allowed = this.isAllowed(actor.playerId, command);
     if (!allowed) throw new TableError("forbidden", `Players cannot run ${command.type} here`);
     if (STOPPED_BY_PAUSE.has(command.type) && this.store.get("campaign", "main")?.paused) {
@@ -415,6 +439,39 @@ export class Table {
         return !command.pull;
       case "token.move-many":
         return command.moves.every(({ tokenId }) => this.ownsToken(playerId, tokenId));
+      case "hp.apply":
+        return command.targets.every(({ tokenId }) => this.ownsToken(playerId, tokenId));
+      case "concentration.set":
+        return command.actor.kind === "character" && owns(command.actor.id);
+      case "effect.apply":
+        return this.canGive(playerId, command);
+      case "effect.remove": {
+        if (command.actor.kind !== "character") return false;
+        const effects = this.store.get("character", command.actor.id)?.activeEffects ?? [];
+        const source = effects.find(({ id }) => id === command.effectId)?.source?.actor;
+        return owns(command.actor.id) || (source?.kind === "character" && owns(source.id));
+      }
+      case "request.open":
+        return (
+          command.from?.actor.kind === "character" &&
+          owns(command.from.actor.id) &&
+          command.test === undefined &&
+          command.dc === undefined
+        );
+      case "request.roll":
+        return command.tokenId !== undefined && this.ownsToken(playerId, command.tokenId);
+      case "request.close":
+        return this.asked.get(command.requestId)?.playerId === playerId;
+      case "template.put": {
+        const { id, tokenId, sceneId, hidden } = command.template;
+        const actor = { role: "player", playerId } as const;
+        if (!this.store.get("scene", sceneId)?.visible) throw notFound("scene", sceneId);
+        if (tokenId !== undefined) this.findVisibleToken(actor, tokenId);
+        const before = id === undefined ? undefined : this.store.get("template", id);
+        return !hidden && (id === undefined || before?.playerId === playerId);
+      }
+      case "template.remove":
+        return this.store.get("template", command.templateId)?.playerId === playerId;
       case "combat.next": {
         const combat = this.store.get("combat", command.sceneId);
         const acting = combat?.entries[combat.turn]?.tokenId;
@@ -423,6 +480,23 @@ export class Table {
       default:
         return false;
     }
+  }
+
+  /** Players change their own characters. On others they only cast what they know. */
+  private canGive(playerId: string, command: CommandOf<"effect.apply">): boolean {
+    const refs = [
+      ...command.actors,
+      ...command.tokenIds.flatMap((id) => this.store.get("token", id)?.actor ?? []),
+    ];
+    if (!refs.every(({ kind }) => kind === "character")) return false;
+    const { source } = command.effect;
+    if (source && !(source.actor.kind === "character" && this.isOwner(playerId, source.actor.id))) {
+      return false;
+    }
+    if (refs.every(({ id }) => this.isOwner(playerId, id))) return true;
+    const { spellId } = command;
+    if (!source || !spellId || !SPELL_BUFFS[spellId]) return false;
+    return this.characterSheet(source.actor.id).spells.some(({ spell }) => spell.id === spellId);
   }
 
   isOwner(playerId: string, characterId: string): boolean {
@@ -504,14 +578,43 @@ export class Table {
         return this.setDoor(actor, command);
       case "hp.adjust":
         return this.adjustHp(actor, command);
+      case "hp.apply":
+        return this.applyHp(actor, command);
+      case "effect.apply":
+        return this.applyEffect(actor, command);
+      case "effect.remove":
+        return this.change(actor, `remove effect of ${command.actor.id}`, (tx) => {
+          const { kind, id } = command.actor;
+          const entity = this.find(kind, id);
+          const activeEffects = entity.activeEffects.filter((one) => one.id !== command.effectId);
+          tx.put(kind, { ...entity, activeEffects });
+          return { left: activeEffects.length };
+        });
+      case "concentration.set":
+        return this.change(actor, `change concentration of ${command.actor.id}`, (tx) => {
+          this.find(command.actor.kind, command.actor.id);
+          this.concentrate(tx, command.actor, command.on);
+          return {};
+        });
+      case "request.open":
+        return this.openRequest(actor, command);
+      case "request.roll":
+        return this.answerRequest(actor, command);
+      case "request.close":
+        if (!this.asked.delete(command.requestId)) throw notFound("request", command.requestId);
+        return {};
+      case "template.put":
+        return this.putTemplate(actor, command);
+      case "template.remove":
+        return this.change(actor, "remove template", (tx) => {
+          this.find("template", command.templateId);
+          tx.delete("template", command.templateId);
+          return { id: command.templateId };
+        });
       case "combat.start":
         return this.startCombat(actor, command);
       case "combat.next":
-        return this.change(actor, "next turn", (tx) => {
-          const combat = this.find("combat", command.sceneId);
-          const turn = nextTurn(combat, combat.entries.length, this.skipsIn(combat));
-          return this.beginTurn(tx, { ...combat, ...turn });
-        });
+        return this.passTurn(actor, command.sceneId);
       case "combat.previous":
         return this.change(actor, "previous turn", (tx) => {
           const combat = this.find("combat", command.sceneId);
@@ -578,7 +681,9 @@ export class Table {
         const roll = rollDamage(damage, options, this.rng);
         this.stageFeatures(actor, command);
         this.stageDamage(actor, command, damage);
-        return this.record(actor, command, { kind: "damage", name, damage: roll });
+        const { requestId } = command;
+        const about = requestId !== undefined && this.asked.has(requestId) ? { requestId } : {};
+        return this.record(actor, command, { kind: "damage", name, damage: roll }, about);
       }
       case "roll.healing": {
         const spell = prepareSpell(
@@ -1151,16 +1256,217 @@ export class Table {
   private adjustHp(actor: Actor, command: CommandOf<"hp.adjust">) {
     const { kind, id } = command.actor;
     const maxHp = this.sheet(command.actor).maxHp.total;
-    return this.change(actor, `adjust hit points of ${id}`, (tx) => {
+    const result = this.change(actor, `adjust hit points of ${id}`, (tx) => {
       const entity = this.find(kind, id);
       let hp = { damageTaken: entity.damageTaken, temporaryHp: entity.temporaryHp };
       if (command.damage) hp = applyDamage(hp, command.damage, maxHp);
       if (command.healing) hp = heal(hp, command.healing);
       if (command.temporary !== undefined) hp = { ...hp, temporaryHp: command.temporary };
       tx.put(kind, { ...entity, ...hp });
+      if (hp.damageTaken >= maxHp) this.concentrate(tx, command.actor, undefined);
       const change = healthChange(entity.damageTaken, hp.damageTaken, maxHp, command);
       if (change) this.stageState(actor, command.actor, { kind: "health", change }, "health");
       return { currentHp: Math.max(0, maxHp - hp.damageTaken), maxHp, ...hp };
+    });
+    this.askConcentration(command.actor, command.damage ?? 0);
+    return result;
+  }
+
+  /** What a roll does to several at once. Each one takes it as its own defenses say. */
+  private applyHp(actor: Actor, { targets, damage, healing }: CommandOf<"hp.apply">) {
+    const hurt: { ref: ActorRef; amount: number }[] = [];
+    const result = this.change(actor, `adjust hit points of ${targets.length} creatures`, (tx) => {
+      const reached = new Set<string>();
+      const changed = targets.flatMap(({ tokenId, part }) => {
+        const token = this.find("token", tokenId);
+        const sheet = this.tokenSheet(token);
+        if (!token.actor || !sheet) {
+          throw new TableError("invalid", `Token "${tokenId}" has no hit points`);
+        }
+        // Two tokens of the same creature share its hit points.
+        const { kind, id } = token.actor;
+        if (reached.has(`${kind}:${id}`)) return [];
+        reached.add(`${kind}:${id}`);
+        const entity = this.find(kind, id);
+        const maxHp = sheet.maxHp.total;
+        const { total } = damageTaken(damage, sheet.defenses, part, sheet.conditions);
+        let hp = { damageTaken: entity.damageTaken, temporaryHp: entity.temporaryHp };
+        if (total) hp = applyDamage(hp, total, maxHp);
+        if (healing) hp = heal(hp, healing);
+        tx.put(kind, { ...entity, ...hp });
+        if (hp.damageTaken >= maxHp) this.concentrate(tx, token.actor, undefined);
+        const change = healthChange(entity.damageTaken, hp.damageTaken, maxHp, { damage: total });
+        if (change) this.stageState(actor, token.actor, { kind: "health", change }, "health");
+        hurt.push({ ref: token.actor, amount: total });
+        const currentHp = Math.max(0, maxHp - hp.damageTaken);
+        return [{ tokenId, amount: healing ? healing : total, currentHp, maxHp }];
+      });
+      return { targets: changed };
+    });
+    for (const { ref, amount } of hurt) this.askConcentration(ref, amount);
+    return result;
+  }
+
+  /** Keeps another spell going, or none. What depended on the one before ends with it. */
+  private concentrate(
+    tx: Transaction,
+    ref: ActorRef,
+    on: EntityOf<"character">["concentration"],
+  ): void {
+    const { concentration: before, ...entity } = tx.get(ref.kind, ref.id) ?? {};
+    if (!("id" in entity) || (!before && !on)) return;
+    tx.put(ref.kind, { ...entity, ...(on ? { concentration: on } : {}) });
+    for (const kind of ["character", "npc"] as const) {
+      for (const one of tx.list(kind)) {
+        const activeEffects = withoutThoseOf(one, ref);
+        if (activeEffects.length < one.activeEffects.length) tx.put(kind, { ...one, activeEffects });
+      }
+    }
+  }
+
+  /** Whoever takes damage while they concentrate owes a saving throw. */
+  private askConcentration(ref: ActorRef, damage: number): void {
+    const entity = this.store.get(ref.kind, ref.id);
+    const [token] = this.tokensOf(ref);
+    if (damage <= 0 || !entity?.concentration || !token) return;
+    this.ask({
+      sceneId: token.sceneId,
+      label: entity.concentration.name,
+      test: { kind: "save", ability: "con" },
+      dc: concentrationDc(damage),
+      ...(ref.kind === "character" ? { showsDc: true } : {}),
+      concentration: true,
+      entries: [{ tokenId: token.id }],
+    });
+  }
+
+  private applyEffect(
+    actor: Actor,
+    { tokenIds, actors, effect: given, spellId }: CommandOf<"effect.apply">,
+  ) {
+    const refs = [...actors];
+    for (const tokenId of tokenIds) {
+      const ref = this.find("token", tokenId).actor;
+      if (!ref) throw new TableError("invalid", `Token "${tokenId}" has no character or NPC`);
+      if (!refs.some((one) => isSame(one, ref))) refs.push(ref);
+    }
+    if (refs.length === 0) throw new TableError("invalid", "An effect needs somebody to have it");
+    const spell = spellId === undefined ? undefined : this.content().spells.get(spellId);
+    const isOwn = (ref: ActorRef) =>
+      actor.role === "gm" || (ref.kind === "character" && this.isOwner(actor.playerId, ref.id));
+    // Players bring to others only what the manual says of the spell.
+    const effect =
+      spell && !refs.every(isOwn)
+        ? { ...given, name: spell.name, turnDamage: undefined, clock: undefined, ...SPELL_BUFFS[spell.id] }
+        : given;
+    const names = refs.map(({ id }) => id).join(", ");
+    return this.change(actor, `give ${effect.name} to ${names}`, (tx) => {
+      for (const { kind, id } of refs) {
+        const entity = this.find(kind, id);
+        // The same thing twice does not count twice: the new one takes its place.
+        const others = entity.activeEffects.filter(({ name }) => name !== effect.name);
+        const taken = new Set(others.map((one) => one.id));
+        let own = 1;
+        while (taken.has(`effect-${own}`)) own++;
+        tx.put(kind, { ...entity, activeEffects: [...others, { ...effect, id: `effect-${own}` }] });
+        const [condition] = effect.conditions ?? [];
+        const happening = { kind: "condition", ...(condition ? { condition } : {}) } as const;
+        this.stageState(actor, { kind, id }, happening, "conditions");
+      }
+      return { actors: refs };
+    });
+  }
+
+  private ask(request: Omit<RollRequest, "id">): RollRequest {
+    const asked = { ...request, id: `r${++this.lastRequest}` };
+    this.asked.set(asked.id, asked);
+    // Nobody waits for the oldest ones any longer.
+    const [oldest] = this.asked.keys();
+    if (this.asked.size > MOST_REQUESTS && oldest !== undefined) this.asked.delete(oldest);
+    return asked;
+  }
+
+  private openRequest(actor: Actor, command: CommandOf<"request.open">) {
+    const { sceneId, from } = command;
+    this.find("scene", sceneId);
+    const entries = [...new Set(command.tokenIds)].map((tokenId) => {
+      const token = this.find("token", tokenId);
+      if (token.sceneId !== sceneId || !this.tokenSheet(token)) {
+        throw new TableError("invalid", `Token "${tokenId}" cannot roll in scene "${sceneId}"`);
+      }
+      return { tokenId };
+    });
+    const told = from ? this.saveOf(from) : undefined;
+    const test: Test | undefined = command.test ?? told?.test;
+    if (!test) throw new TableError("invalid", "A request needs something to roll");
+    const dc = command.dc ?? told?.dc;
+    return this.ask({
+      ...{ sceneId, test, entries },
+      label: command.label || told?.label || "",
+      ...(dc === undefined ? {} : { dc }),
+      ...(command.showsDc ? { showsDc: true } : {}),
+      ...(told ? { onSuccess: told.onSuccess } : {}),
+      ...(from && told?.isHarmful ? { attack: from } : {}),
+      ...(actor.role === "player" ? { playerId: actor.playerId } : {}),
+    });
+  }
+
+  /** The saving throw that a spell or an action asks for. */
+  private saveOf(from: { actor: ActorRef; attack: AttackSpec }) {
+    const { name, damage, spell } = this.attackFor(from);
+    const { attack } = from;
+    const action =
+      attack.kind === "action" && from.actor.kind === "npc"
+        ? this.npcSheet(from.actor.id).actions.find(({ id }) => id === attack.actionId)
+        : undefined;
+    const save = spell?.save ?? action?.save;
+    if (!save) throw new TableError("invalid", "That does not ask for a saving throw");
+    return {
+      label: name,
+      test: { kind: "save", ability: save.ability } as const,
+      dc: typeof save.dc === "number" ? save.dc : save.dc.total,
+      onSuccess: save.onSuccess,
+      isHarmful: damage.length > 0,
+    };
+  }
+
+  private answerRequest(actor: Actor, { requestId, tokenId, options }: CommandOf<"request.roll">) {
+    const request = this.asked.get(requestId);
+    if (!request) throw notFound("request", requestId);
+    const entry = request.entries.find((one) => one.tokenId === tokenId);
+    if (tokenId !== undefined && !entry) throw notFound("token", tokenId);
+    if (entry?.total !== undefined) throw new TableError("invalid", "They have already rolled");
+    const entries = request.entries.map((one) => {
+      if (one.total !== undefined || (tokenId !== undefined && one !== entry)) return one;
+      const token = this.store.get("token", one.tokenId);
+      const sheet = token && this.trySheet(token);
+      if (!token?.actor || !sheet) return one;
+      const roll = rollTest(sheet, request.test, options ?? {}, this.rng);
+      const result = { kind: "test", test: request.test, ...roll } as const;
+      this.record(actor, { actor: token.actor, tokenId: token.id, secret: token.hidden }, result);
+      const { total } = roll.d20;
+      const fails = roll.automaticFailure.length > 0;
+      const { dc } = request;
+      return { ...one, total, ...(dc === undefined ? {} : { success: !fails && total >= dc }) };
+    });
+    this.asked.set(requestId, { ...request, entries });
+    return {};
+  }
+
+  private putTemplate(actor: Actor, { template }: CommandOf<"template.put">) {
+    const { id, sceneId, tokenId } = template;
+    this.find("scene", sceneId);
+    if (tokenId !== undefined && this.find("token", tokenId).sceneId !== sceneId) {
+      throw new TableError("invalid", `Token "${tokenId}" is not in scene "${sceneId}"`);
+    }
+    const before = id === undefined ? undefined : this.find("template", id);
+    return this.change(actor, before ? "move template" : "place template", (tx) => {
+      const owner = before ? before.playerId : actor.role === "player" ? actor.playerId : undefined;
+      return tx.put("template", {
+        ...template,
+        id: id ?? this.freeId(tx, "template", template.shape),
+        ...(owner === undefined ? {} : { playerId: owner }),
+      });
     });
   }
 
@@ -1267,6 +1573,82 @@ export class Table {
       const sheet = this.trySheet(token);
       return sheet !== undefined && sheet.currentHp <= 0;
     };
+  }
+
+  /** The next turn, with what happens at the end of one and at the start of the other. */
+  private passTurn(actor: Actor, sceneId: string) {
+    const combat = this.find("combat", sceneId);
+    const count = combat.entries.length;
+    const next = nextTurn(combat, count, this.skipsIn(combat));
+    const actorOf = (turn: number) =>
+      this.store.get("token", combat.entries[turn % count]?.tokenId ?? "")?.actor;
+    const [leaving, entering] = [actorOf(combat.turn), actorOf(next.turn)];
+    const steps = (next.round - combat.round) * count + next.turn - combat.turn;
+    const result = this.change(actor, "next turn", (tx) => {
+      if (leaving) this.letPass(tx, (clock) => isSame(clock, leaving), "end");
+      // Those who lose their turn, whose time goes by all the same.
+      for (let step = 1; step < steps; step++) {
+        const skipped = actorOf(combat.turn + step);
+        if (skipped) this.letPass(tx, (clock) => isSame(clock, skipped), "both");
+      }
+      if (next.round > combat.round) {
+        const here = new Set(
+          combat.entries.map((_, turn) => {
+            const ref = actorOf(turn);
+            return `${ref?.kind}:${ref?.id}`;
+          }),
+        );
+        const isAway = ({ kind, id }: ActorRef) => !here.has(`${kind}:${id}`);
+        this.letPass(tx, isAway, "both", sceneId);
+      }
+      if (entering) this.letPass(tx, (clock) => isSame(clock, entering), "start");
+      return this.beginTurn(tx, { ...combat, ...next });
+    });
+    // Whoever burns at the end of their turn does it before the next one begins.
+    if (count > 0) {
+      this.rollTurnDamage(combat.entries[combat.turn]?.tokenId, "end");
+      this.rollTurnDamage(combat.entries[next.turn]?.tokenId, "start");
+    }
+    return result;
+  }
+
+  /** One round less for what counts with those turns, on everybody or only in a scene. */
+  private letPass(
+    tx: Transaction,
+    counts: (clock: ActorRef) => boolean,
+    moment: Moment | "both",
+    sceneId?: string,
+  ): void {
+    for (const kind of ["character", "npc"] as const) {
+      for (const entity of tx.list(kind)) {
+        if (entity.activeEffects.length === 0) continue;
+        const ref = { kind, id: entity.id };
+        if (sceneId && !this.tokensOf(ref).some((token) => token.sceneId === sceneId)) continue;
+        const activeEffects = passed(entity, ref, counts, moment);
+        const isAsBefore = activeEffects.every((one, index) => one === entity.activeEffects[index]);
+        if (activeEffects.length === entity.activeEffects.length && isAsBefore) continue;
+        tx.put(kind, { ...entity, activeEffects });
+      }
+    }
+  }
+
+  /** Damage that somebody takes each turn, such as when they burn. The GM applies it. */
+  private rollTurnDamage(tokenId: string | undefined, moment: Moment): void {
+    const token = tokenId === undefined ? undefined : this.store.get("token", tokenId);
+    if (!token?.actor) return;
+    const { kind, id } = token.actor;
+    for (const { name, turnDamage } of this.store.get(kind, id)?.activeEffects ?? []) {
+      if (turnDamage?.at !== moment) continue;
+      const { formula, type } = turnDamage;
+      const source = { kind: "custom", name } as const;
+      const damage = rollDamage([{ source, type, formula, parts: [] }], {}, this.rng);
+      this.log({
+        ...{ actor: token.actor, actorName: token.name, tokenId: token.id },
+        ...this.targetOf(token.id),
+        secret: token.hidden,
+        result: { kind: "damage", name, damage },
+      });
+    }
   }
 
   private placeIn({ entries, id }: EntityOf<"combat">, tokenId: string): number {
@@ -1536,6 +1918,8 @@ export class Table {
     }
     const slotLevel = command.pact ? pactLevel : command.slotLevel;
     const prepared = prepareSpell(sheet, command.spellId, slotOption(slotLevel));
+    const { name, concentration } = prepared.spell;
+    const kept = concentration ? { name, spellId: command.spellId } : undefined;
 
     if (prepared.slotLevel > 0 && !command.free) {
       const spent = [...character.spellSlotsSpent];
@@ -1553,6 +1937,12 @@ export class Table {
           spent[index] = (spent[index] ?? 0) + 1;
           tx.put("character", { ...character, spellSlotsSpent: spent });
         }
+        if (kept) this.concentrate(tx, ref, kept);
+        return {};
+      });
+    } else if (kept) {
+      this.change(actor, `cast ${prepared.spell.name}`, (tx) => {
+        this.concentrate(tx, ref, kept);
         return {};
       });
     } else {
@@ -1696,6 +2086,7 @@ export class Table {
       secret?: boolean | undefined;
     },
     result: RollResult,
+    about: Pick<RollRecord, "requestId"> = {},
   ) {
     const token = command.actor
       ? this.rollToken({ actor: command.actor, tokenId: command.tokenId })
@@ -1711,6 +2102,7 @@ export class Table {
       ...(token ? { tokenId: token.id } : {}),
       ...(command.targetTokenId === undefined ? {} : this.targetOf(command.targetTokenId)),
       secret: isSecret(command),
+      ...about,
       result,
     });
     return { rollId, ...result };
@@ -1761,10 +2153,22 @@ export class Table {
     let warnings: ReadonlyMap<string, string[]> = new Map();
     const outcome = this.store.transact(this.authorOf(actor), label, (tx) => {
       const result = run(tx);
+      this.sweep(tx);
       warnings = this.checkSheets(tx);
       return result;
     });
     return { ...outcome, warnings };
+  }
+
+  /** The areas that belong to a scene or a token leave with it. */
+  private sweep(tx: Transaction): void {
+    const kinds = new Set([...tx.pending.values()].map(({ kind }) => kind));
+    if (!kinds.has("scene") && !kinds.has("token")) return;
+    for (const { id, sceneId, tokenId } of tx.list("template")) {
+      const token = tokenId === undefined ? undefined : tx.get("token", tokenId);
+      const isLost = tokenId !== undefined && token?.sceneId !== sceneId;
+      if (!tx.get("scene", sceneId) || isLost) tx.delete("template", id);
+    }
   }
 
   private change<T extends object>(
@@ -1853,7 +2257,7 @@ function healthChange(
   before: number,
   after: number,
   maxHp: number,
-  { damage = 0, temporary = 0 }: CommandOf<"hp.adjust">,
+  { damage = 0, temporary = 0 }: { damage?: number | undefined; temporary?: number | undefined },
 ): Extract<Happening, { kind: "health" }>["change"] | undefined {
   if (after > before) return after >= maxHp && before < maxHp ? "fall" : "damage";
   if (after < before) return "healing";

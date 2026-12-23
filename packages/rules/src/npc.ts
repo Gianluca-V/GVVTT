@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { AbilityScoresSchema, InventoryEntrySchema, vitalsShape } from "./character";
+import { AbilityScoresSchema, conditionsOf, InventoryEntrySchema, vitalsShape } from "./character";
 import { FormulaSchema, IdSchema, ImageFileSchema, lookShape } from "./content";
 import {
+  defensesOf,
   deriveShared,
   fixed,
   fixedParts,
@@ -192,11 +193,12 @@ export function deriveNpc(npc: Npc): NpcSheet {
     classLevel: level,
   };
   const facts: Sheet["facts"] = { armor: "none", shield: false };
+  const conditions = conditionsOf(npc);
   const effects = [
     ...rawEffects.map(({ effect, name }) =>
       resolveEffect(effect, { kind: "custom", name }, context),
     ),
-    ...conditionEffects(npc.conditions, npc.exhaustion),
+    ...conditionEffects(conditions, npc.exhaustion),
   ];
 
   const shared = deriveShared({
@@ -204,7 +206,7 @@ export function deriveNpc(npc: Npc): NpcSheet {
     proficiencyBonus,
     effects,
     facts,
-    conditions: npc.conditions,
+    conditions,
     saveProficiencies: new Set(),
     skillTraining: {},
   });
@@ -229,7 +231,7 @@ export function deriveNpc(npc: Npc): NpcSheet {
   const maxHp = { ...rawMaxHp, total: Math.max(1, rawMaxHp.total) };
   const speed = speedOf(
     [base(npc.speed), ...fixedParts(effects, "speed", facts)],
-    npc.conditions,
+    conditions,
   );
 
   const legendary = legendaryOf(npc);
@@ -250,7 +252,8 @@ export function deriveNpc(npc: Npc): NpcSheet {
     passivePerception: passive.total,
     passiveParts: passive.parts,
     darkvision: npc.darkvision,
-    conditions: expandConditions(npc.conditions),
+    conditions: expandConditions(conditions),
+    defenses: defensesOf(effects, npc),
     effects,
     facts,
     challengeRating: npc.challengeRating,

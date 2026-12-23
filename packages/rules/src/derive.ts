@@ -1,4 +1,4 @@
-import { type Character, type InventoryEntry, totalLevel } from "./character";
+import { type Character, conditionsOf, type InventoryEntry, totalLevel } from "./character";
 import type {
   Armor,
   ArmorTraining,
@@ -30,6 +30,7 @@ import {
   ABILITIES,
   type Ability,
   type Condition,
+  type DamageType,
   type DicePart,
   type FlatPart,
   SKILL_ABILITY,
@@ -97,6 +98,7 @@ export interface Sheet {
   /** The brightest light among what it has equipped. */
   light?: LightRadius;
   conditions: Condition[];
+  defenses: { resistances: DamageType[]; immunities: DamageType[]; vulnerabilities: DamageType[] };
   effects: ResolvedEffect[];
   facts: Pick<FilterFacts, "armor" | "shield">;
 }
@@ -235,11 +237,12 @@ export function deriveCharacter(
     (bodyCategory !== undefined && !armorTraining.has(bodyCategory)) ||
     (shield !== undefined && !armorTraining.has("shield"));
 
+  const conditions = conditionsOf(character);
   const effects = [
     ...raw.map(({ effect, source, classLevel }) =>
       resolveEffect(effect, source, contextFor(classLevel)),
     ),
-    ...conditionEffects(character.conditions, character.exhaustion),
+    ...conditionEffects(conditions, character.exhaustion),
     ...(untrained ? untrainedArmorEffects() : []),
     ...(body?.armor?.stealthDisadvantage ? [noisyArmorEffect()] : []),
   ];
@@ -256,7 +259,7 @@ export function deriveCharacter(
     proficiencyBonus,
     effects,
     facts,
-    conditions: character.conditions,
+    conditions,
     saveProficiencies,
     skillTraining,
   });
@@ -287,7 +290,7 @@ export function deriveCharacter(
         ? [{ source: { kind: "situation", id: "heavy-armor" } as const, value: -10 }]
         : []),
     ],
-    character.conditions,
+    conditions,
   );
 
   const light = brighterOf(
@@ -320,7 +323,8 @@ export function deriveCharacter(
     speedParts: speed.parts,
     darkvision: species?.darkvision ?? 0,
     ...(light ? { light } : {}),
-    conditions: expandConditions(character.conditions),
+    conditions: expandConditions(conditions),
+    defenses: defensesOf(effects),
     effects,
     facts,
     features: leveled.map(({ feature }) => feature),
@@ -436,6 +440,26 @@ interface SharedInput {
   conditions: readonly Condition[];
   saveProficiencies: ReadonlySet<Ability>;
   skillTraining: Partial<Record<Skill, "proficient" | "expertise">>;
+}
+
+/** The types of damage that a creature takes in another way, its own and those of its effects. */
+export function defensesOf(
+  effects: readonly ResolvedEffect[],
+  own: Partial<Sheet["defenses"]> = {},
+): Sheet["defenses"] {
+  const from = (target: ResolvedEffect["target"], known: readonly DamageType[] = []) => [
+    ...new Set([
+      ...known,
+      ...effects.flatMap((effect) =>
+        effect.target === target && effect.damageType ? [effect.damageType] : [],
+      ),
+    ]),
+  ];
+  return {
+    resistances: from("resistance", own.resistances),
+    immunities: from("immunity", own.immunities),
+    vulnerabilities: from("vulnerability", own.vulnerabilities),
+  };
 }
 
 /** Checks, saves, skills and initiative, which work the same for everyone. */

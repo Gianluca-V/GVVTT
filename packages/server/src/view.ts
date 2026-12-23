@@ -12,8 +12,8 @@ import {
   withoutHiddenSources,
 } from "@gvvtt/rules";
 import type { Cue, StagedCue } from "./cues";
-import type { EntityOf, Token } from "./entities";
-import { KINDS } from "./entities";
+import { type ActorRef, type EntityOf, KINDS, type Token } from "./entities";
+import { publicRequest } from "./requests";
 import type { StoredRoll } from "./store";
 import type { Actor, RollRecord, RollResult, Table } from "./table";
 import { seesAlone } from "./vision";
@@ -80,7 +80,18 @@ function gmView(table: Table): View {
     // A removed player comes back by undoing the change, not from the trash.
     if (kind !== "player") view.set(`trash:${kind}:${id}`, { kind, id, name, deletedAt });
   }
+  for (const request of table.requests()) view.set(`request:${request.id}`, request);
   return view;
+}
+
+/** Without which creature caused what lasts on a character: its id can give away who it is. */
+function publicEffectsOn({ activeEffects }: EntityOf<"character">) {
+  const isKnown = (ref: ActorRef | undefined) => ref?.kind === "character";
+  return activeEffects.map(({ source, clock, ...effect }) => ({
+    ...effect,
+    ...(isKnown(clock) ? { clock } : {}),
+    ...(isKnown(source?.actor) ? { source } : {}),
+  }));
 }
 
 function playerView(table: Table, playerId: string): View {
@@ -114,7 +125,7 @@ function playerView(table: Table, playerId: string): View {
     const { id, name, species, classes, portrait, appearance } = character;
     if (table.isOwner(playerId, id)) {
       const { gmNotes: _, ...own } = character;
-      view.set(`character:${id}`, own);
+      view.set(`character:${id}`, { ...own, activeEffects: publicEffectsOn(character) });
       view.set(
         `sheet:character:${id}`,
         attempt(() => publicSheet(table.characterSheet(id))) ?? UNAVAILABLE,
@@ -174,6 +185,18 @@ function playerView(table: Table, playerId: string): View {
     if (store.get("scene", combat.id)?.visible) {
       view.set(`combat:${combat.id}`, publicCombat(combat, visibleTokens));
     }
+  }
+
+  for (const template of store.list("template")) {
+    const { sceneId, tokenId, hidden, playerId: by } = template;
+    if (hidden || !store.get("scene", sceneId)?.visible) continue;
+    if (tokenId !== undefined && !visibleTokens.has(tokenId)) continue;
+    view.set(`template:${template.id}`, { ...template, ...(by === playerId ? { own: true } : {}) });
+  }
+
+  for (const request of table.requests()) {
+    const shown = publicRequest(request, playerId, visibleTokens);
+    if (shown) view.set(`request:${request.id}`, shown);
   }
 
   for (const roll of table.rolls()) {
@@ -350,7 +373,8 @@ function publicToken(table: Table, playerId: string, token: Token) {
   const { currentHp, maxHp, conditions } = sheet;
   const health =
     currentHp <= 0 ? "down" : currentHp * 2 <= maxHp.total ? "bloodied" : "healthy";
-  const statuses = table.store.get(actor.kind, actor.id)?.statuses ?? [];
+  const { statuses: own = [], activeEffects = [] } = table.store.get(actor.kind, actor.id) ?? {};
+  const statuses = [...own, ...activeEffects.map(({ name }) => name)];
   return {
     ...base,
     ...(shows.has("conditions") ? { conditions } : {}),

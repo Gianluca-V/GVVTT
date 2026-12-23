@@ -1,4 +1,5 @@
 import {
+  AreaShapeSchema,
   BackgroundSchema,
   CharacterSchema,
   ClassSchema,
@@ -212,6 +213,26 @@ export const TokenSchema = z.strictObject({
 });
 export type Token = z.infer<typeof TokenSchema>;
 
+export const TemplateSchema = z
+  .strictObject({
+    id: IdSchema,
+    sceneId: IdSchema,
+    name: z.string().max(60).default(""),
+    shape: AreaShapeSchema,
+    origin: z
+      .strictObject({ x: distance, y: distance })
+      .describe("Where it begins, in squares: 2.5 is the middle of the third one"),
+    size: z.int().min(5).max(1000).describe("Feet: the radius, or how far it reaches"),
+    width: z.int().min(5).max(200).optional().describe("Feet across, only for lines"),
+    angle: z.number().min(0).max(360).optional().describe("Degrees clockwise; 0 points right"),
+    tokenId: IdSchema.optional().describe("It goes wherever this token goes"),
+    color: ColorSchema.default("#ff8a3c"),
+    hidden: z.boolean().optional().describe("Only the GM sees it"),
+    playerId: IdSchema.optional().describe("The player who placed it, and can move it"),
+  })
+  .describe("The area of a spell, drawn on the map");
+export type Template = z.infer<typeof TemplateSchema>;
+
 /** Initiative of a scene; it shares the id of the scene. */
 export const CombatSchema = z.strictObject({
   id: IdSchema,
@@ -244,6 +265,7 @@ export const EDITABLE_SCHEMAS = {
   scene: SceneSchema,
   token: TokenSchema,
   combat: CombatSchema,
+  template: TemplateSchema,
   item: ItemSchema,
   spell: SpellSchema,
   species: SpeciesSchema,

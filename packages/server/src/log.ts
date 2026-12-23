@@ -66,7 +66,7 @@ const CATEGORIES: readonly (readonly [LogCategory, readonly Kind[]])[] = [
   ["player", ["player"]],
   ["character", ["character"]],
   ["creature", ["npc"]],
-  ["map", ["scene", "token"]],
+  ["map", ["scene", "token", "template"]],
   ["campaign", ["campaign", "journal"]],
 ];
 

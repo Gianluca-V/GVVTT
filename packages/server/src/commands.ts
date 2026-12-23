@@ -1,9 +1,12 @@
 import {
   AbilitySchema,
+  ActiveEffectSchema,
   ConditionSchema,
+  DAMAGE_PARTS,
   FormulaSchema,
   IdSchema,
   LightRadiusSchema,
+  RolledDamageTypeSchema,
   SkillSchema,
 } from "@gvvtt/rules";
 import { z } from "zod";
@@ -15,6 +18,7 @@ import {
   PositionSchema,
   profileShape,
   StretchSchema,
+  TemplateSchema,
   WallSchema,
 } from "./entities";
 import { LOG_CATEGORIES } from "./log";
@@ -227,6 +231,65 @@ export const CommandSchema = z.discriminatedUnion("type", [
     temporary: amount.optional(),
   }),
   z.strictObject({
+    type: z.literal("hp.apply"),
+    targets: z
+      .array(z.strictObject({ tokenId: IdSchema, part: z.enum(DAMAGE_PARTS).default("full") }))
+      .min(1)
+      .max(100),
+    /** Each target takes it as its resistances say. */
+    damage: z
+      .array(z.strictObject({ amount, type: RolledDamageTypeSchema.optional() }))
+      .max(20)
+      .default([]),
+    healing: amount.optional(),
+  }),
+  z.strictObject({
+    type: z.literal("effect.apply"),
+    tokenIds: z.array(IdSchema).max(100).default([]),
+    /** Those who are not on the map. */
+    actors: z.array(ActorRefSchema).max(100).default([]),
+    effect: ActiveEffectSchema.omit({ id: true }),
+    /** The spell that causes it. A player who reaches others takes the effect from the manual. */
+    spellId: IdSchema.optional(),
+  }),
+  z.strictObject({
+    type: z.literal("effect.remove"),
+    actor: ActorRefSchema,
+    effectId: IdSchema,
+  }),
+  z.strictObject({
+    type: z.literal("concentration.set"),
+    actor: ActorRefSchema,
+    /** Without it, the concentration ends, and what depends on it too. */
+    on: z
+      .strictObject({ name: z.string().trim().min(1).max(120), spellId: IdSchema.optional() })
+      .optional(),
+  }),
+  z.strictObject({
+    type: z.literal("request.open"),
+    sceneId: IdSchema,
+    tokenIds: z.array(IdSchema).min(1).max(100),
+    /** A spell or an action with a saving throw, which tells the rest. */
+    from: z.strictObject({ actor: ActorRefSchema, attack: AttackSpecSchema }).optional(),
+    test: TestSchema.optional(),
+    dc: z.int().min(1).max(40).optional(),
+    label: z.string().max(120).default(""),
+    showsDc: z.boolean().default(false),
+  }),
+  z.strictObject({
+    type: z.literal("request.roll"),
+    requestId: IdSchema,
+    /** Without one, everybody who has not rolled yet. */
+    tokenId: IdSchema.optional(),
+    options: RollOptionsSchema.optional(),
+  }),
+  z.strictObject({ type: z.literal("request.close"), requestId: IdSchema }),
+  z.strictObject({
+    type: z.literal("template.put"),
+    template: TemplateSchema.omit({ id: true, playerId: true }).extend({ id: IdSchema.optional() }),
+  }),
+  z.strictObject({ type: z.literal("template.remove"), templateId: IdSchema }),
+  z.strictObject({
     type: z.literal("condition.set"),
     actor: ActorRefSchema,
     add: z.array(ConditionSchema).default([]),
@@ -292,6 +355,8 @@ export const CommandSchema = z.discriminatedUnion("type", [
     ...attackShape,
     options: BonusOnlySchema.optional(),
     critical: z.boolean().default(false),
+    /** The request whose results tell who takes it. */
+    requestId: IdSchema.optional(),
   }),
   z.strictObject({
     type: z.literal("roll.healing"),

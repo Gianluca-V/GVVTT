@@ -3,12 +3,13 @@ import {
   ArmorTrainingSchema,
   EffectSchema,
   FeatureSchema,
+  FormulaSchema,
   IdSchema,
   ImageFileSchema,
   lookShape,
   WeaponTrainingSchema,
 } from "./content";
-import { AbilitySchema, ConditionSchema, SizeSchema, SkillSchema } from "./types";
+import { AbilitySchema, ConditionSchema, DamageTypeSchema, SizeSchema, SkillSchema } from "./types";
 
 const longText = z.string().max(50_000).default("");
 const shortText = z.string().max(500).default("");
@@ -24,11 +25,43 @@ export const AbilityScoresSchema = z.strictObject({
   cha: score,
 });
 
-/** An effect that lasts until someone removes it, such as Bless. */
+export const CreatureRefSchema = z.strictObject({
+  kind: z.enum(["character", "npc"]),
+  id: IdSchema,
+});
+
+/** Something that lasts for a while, such as Bless or being on fire. */
 export const ActiveEffectSchema = z.strictObject({
   id: IdSchema,
   name: z.string().min(1).max(120),
-  effects: z.array(EffectSchema).min(1),
+  effects: z.array(EffectSchema).max(20).default([]),
+  conditions: z.array(ConditionSchema).optional().describe("Conditions that it gives meanwhile"),
+  rounds: z
+    .int()
+    .min(1)
+    .max(1_000_000)
+    .optional()
+    .describe("Rounds left; without them, it lasts until somebody removes it"),
+  ends: z
+    .enum(["start", "end"])
+    .optional()
+    .describe("When a round of it passes: at the start or, if missing, at the end of the turn"),
+  clock: CreatureRefSchema.optional().describe("Whose turns count; if missing, its own"),
+  turnDamage: z
+    .strictObject({
+      formula: FormulaSchema,
+      type: DamageTypeSchema,
+      at: z.enum(["start", "end"]).default("start"),
+    })
+    .optional()
+    .describe("Damage that is rolled each turn, and that the GM applies"),
+  source: z
+    .strictObject({
+      actor: CreatureRefSchema,
+      concentration: z.boolean().optional(),
+    })
+    .optional()
+    .describe("Who caused it. With concentration, it ends when that creature loses it"),
 });
 export type ActiveEffect = z.infer<typeof ActiveEffectSchema>;
 
@@ -51,6 +84,10 @@ export const vitalsShape = {
   statuses: z.array(z.string().min(1).max(60)).max(20).optional(),
   exhaustion: z.int().min(0).max(6).default(0),
   activeEffects: z.array(ActiveEffectSchema).default([]),
+  concentration: z
+    .strictObject({ name: z.string().min(1).max(120), spellId: IdSchema.optional() })
+    .optional()
+    .describe("The spell that it keeps going"),
 };
 
 export const CharacterSchema = z
@@ -148,6 +185,14 @@ export const CharacterSchema = z
 
 export type Character = z.infer<typeof CharacterSchema>;
 export type CharacterInput = z.input<typeof CharacterSchema>;
+
+/** The conditions of a creature, with those that come from what lasts on it. */
+export const conditionsOf = ({
+  conditions,
+  activeEffects,
+}: Pick<Character, "conditions" | "activeEffects">): Character["conditions"] => [
+  ...new Set([...conditions, ...activeEffects.flatMap(({ conditions: given = [] }) => given)]),
+];
 
 export function totalLevel(character: { classes: { level: number }[] }): number {
   return character.classes.reduce((sum, entry) => sum + entry.level, 0);
