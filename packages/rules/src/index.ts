@@ -18,6 +18,7 @@ export * from "./rolls";
 export * from "./route";
 export * from "./srd/es";
 export * from "./srd/pack";
+export * from "./story";
 export * from "./table";
 export * from "./text";
 export * from "./types";

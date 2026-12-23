@@ -22,6 +22,13 @@ export function passed(
   });
 }
 
+/** What is left once some rounds go by outside of a fight. */
+export const later = (effects: readonly ActiveEffect[], rounds: number): ActiveEffect[] =>
+  effects.flatMap((effect) => {
+    if (effect.rounds === undefined) return [effect];
+    return effect.rounds > rounds ? [{ ...effect, rounds: effect.rounds - rounds }] : [];
+  });
+
 /** Without what somebody kept going with their concentration. */
 export const withoutThoseOf = ({ activeEffects }: Bearer, actor: ActorRef): ActiveEffect[] =>
   activeEffects.filter(({ source }) => !(source?.concentration && isSame(source.actor, actor)));

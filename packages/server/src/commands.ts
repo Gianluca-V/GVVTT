@@ -5,6 +5,7 @@ import {
   DAMAGE_PARTS,
   FormulaSchema,
   IdSchema,
+  ImageFileSchema,
   LightRadiusSchema,
   RolledDamageTypeSchema,
   SkillSchema,
@@ -26,6 +27,15 @@ import { LOG_CATEGORIES } from "./log";
 
 const EditableKindSchema = z.enum(EDITABLE_KINDS);
 const DataSchema = z.record(z.string(), z.unknown());
+const HolderSchema = z.union([z.literal(":gm"), IdSchema]);
+const change = z.int().min(-1_000_000).max(1_000_000).optional();
+const exchangeShape = {
+  containerId: IdSchema,
+  /** What goes from one side to the other. */
+  entryId: IdSchema,
+  characterId: IdSchema,
+  quantity: z.int().min(1).max(100_000).default(1),
+};
 const amount = z.int().min(0).max(10_000);
 
 const RollOptionsSchema = z.strictObject({
@@ -194,6 +204,59 @@ export const CommandSchema = z.discriminatedUnion("type", [
     sceneId: IdSchema,
     /** None when the measuring is over. */
     points: z.array(PointSchema).max(50),
+  }),
+  z.strictObject({
+    type: z.literal("signal.show"),
+    title: z.string().min(1).max(200),
+    text: z.string().max(20_000).optional(),
+    assetId: ImageFileSchema.optional(),
+    /** Without it, every player. */
+    to: z.array(IdSchema).min(1).max(50).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("table.roll"),
+    tableId: IdSchema,
+    secret: z.boolean().optional(),
+  }),
+  /** Every card back in the deck, in another order. */
+  z.strictObject({ type: z.literal("deck.shuffle"), deckId: IdSchema }),
+  z.strictObject({
+    type: z.literal("deck.draw"),
+    deckId: IdSchema,
+    count: z.int().min(1).max(20).default(1),
+    /** Only for the GM, who can deal to somebody else. */
+    to: HolderSchema.optional(),
+  }),
+  z.strictObject({
+    type: z.literal("deck.play"),
+    deckId: IdSchema,
+    cardId: IdSchema,
+    /** Goes away without anybody seeing it. */
+    quiet: z.boolean().optional(),
+  }),
+  z.strictObject({ type: z.literal("container.take"), ...exchangeShape }),
+  z.strictObject({ type: z.literal("container.put"), ...exchangeShape }),
+  z.strictObject({
+    type: z.literal("container.coins"),
+    containerId: IdSchema,
+    characterId: IdSchema,
+    /** Negative to put them inside. */
+    currency: z.strictObject({ cp: change, sp: change, ep: change, gp: change, pp: change }),
+  }),
+  z.strictObject({
+    type: z.literal("container.split"),
+    containerId: IdSchema,
+    characterIds: z.array(IdSchema).min(1).max(50),
+  }),
+  z.strictObject({
+    type: z.literal("party.experience"),
+    characterIds: z.array(IdSchema).min(1).max(50),
+    /** For each one. */
+    experience: z.int().min(-1_000_000).max(1_000_000),
+  }),
+  z.strictObject({
+    type: z.literal("time.advance"),
+    minutes: z.int().min(-5_256_000).max(5_256_000),
   }),
   z.strictObject({ type: z.literal("chat.say"), ...chatShape }),
   z.strictObject({ type: z.literal("chat.remove"), messageId: z.int().positive() }),

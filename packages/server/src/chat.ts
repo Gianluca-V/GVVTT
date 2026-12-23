@@ -28,6 +28,8 @@ export interface ChatRecord {
   kind: "say" | "emote";
   to?: string[];
   text: string;
+  /** What somebody puts on the table from their hand. */
+  card?: { deck: string; name: string; text?: string | undefined; image?: string | undefined };
 }
 
 export type SeenMessage = ChatRecord & { id: number; at: string };

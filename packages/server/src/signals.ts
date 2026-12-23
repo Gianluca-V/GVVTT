@@ -7,7 +7,11 @@ export interface SignalPoint {
 }
 
 /** Something that is not saved, and whoever is not there misses it. */
-export type Signal = Pointing | { kind: "sound"; assetId: string; volume: number };
+export type Signal =
+  | Pointing
+  | { kind: "sound"; assetId: string; volume: number }
+  /** The GM holds it up for the players, or for some of them. */
+  | { kind: "show"; title: string; text?: string; assetId?: string; to?: string[] };
 
 /** Something that somebody points at. */
 export type Pointing = { sceneId: string; by: { id: string; name: string } } & (
@@ -28,6 +32,11 @@ export const idOfActor = (actor: Actor): string => (actor.role === "gm" ? GM_ID 
 /** What this person sees of a signal, or nothing. */
 export function signalFor(table: Table, actor: Actor, signal: Signal): Signal | undefined {
   if (signal.kind === "sound") return signal;
+  if (signal.kind === "show") {
+    if (actor.role === "gm") return signal;
+    const { to, ...shown } = signal;
+    return !to || to.includes(actor.playerId) ? shown : undefined;
+  }
   // Whoever measures already sees their own ruler, without waiting for the server.
   if (signal.kind === "ruler" && signal.by.id === idOfActor(actor)) return undefined;
   if (actor.role === "gm") return signal;

@@ -1,6 +1,9 @@
 import {
   behind,
+  hasSecrets,
   isWeather,
+  passiveScore,
+  publicText,
   type CharacterSheet,
   type FlatPart,
   type NpcSheet,
@@ -13,10 +16,12 @@ import {
 } from "@gvvtt/rules";
 import { type ChatRecord, publicMessage } from "./chat";
 import type { Cue, StagedCue } from "./cues";
+import { publicDeck } from "./decks";
 import { type ActorRef, type EntityOf, KINDS, type Token } from "./entities";
 import { publicRequest } from "./requests";
 import { noisesFor } from "./sound";
 import type { StoredRoll } from "./store";
+import { accessTo } from "./story";
 import type { Actor, RollRecord, RollResult, Table } from "./table";
 import { seesAlone } from "./vision";
 
@@ -108,16 +113,25 @@ function playerView(table: Table, playerId: string): View {
 
   const campaign = store.get("campaign", "main");
   if (campaign) {
-    const { id, name, synopsis, paused, bars } = campaign;
+    const { id, name, synopsis, paused, bars, time, calendar } = campaign;
     view.set("campaign:main", {
       ...{ id, name, synopsis },
       ...(paused ? { paused } : {}),
       ...(bars ? { bars } : {}),
+      ...(time === undefined ? {} : { time }),
+      ...(calendar ? { calendar } : {}),
     });
   }
-  for (const { id, title, content, visibility, order, folder } of store.list("journal")) {
-    if (visibility !== "players") continue;
-    view.set(`journal:${id}`, { id, title, content, order, ...(folder ? { folder } : {}) });
+  for (const entry of store.list("journal")) {
+    const shown = publicEntry(table, entry, playerId);
+    if (shown) view.set(`journal:${entry.id}`, shown);
+  }
+  for (const { id, name, open } of store.list("random-table")) {
+    if (open) view.set(`random-table:${id}`, { id, name });
+  }
+  for (const deck of store.list("deck")) {
+    const shown = publicDeck(deck, playerId);
+    if (shown) view.set(`deck:${deck.id}`, shown);
   }
   for (const { id, name, characterIds, macros, dice } of store.list("player")) {
     const self = id === playerId;
@@ -144,11 +158,22 @@ function playerView(table: Table, playerId: string): View {
     }
   }
 
+  for (const { id, name, classes, languages } of table.party()) {
+    const sheet = attempt(() => table.characterSheet(id));
+    if (sheet) view.set(`member:${id}`, { id, name, classes, languages, ...publicMember(sheet) });
+  }
+
   // Custom options for creating characters are public; items stay secret until someone has them.
   for (const kind of ["species", "class", "subclass", "background", "feat", "spell"] as const) {
     for (const { gmNotes: _, ...entity } of store.list(kind)) {
       view.set(`${kind}:${entity.id}`, entity);
     }
+  }
+  for (const { notes: _, folder: __, open, tokenId, ...container } of store.list("container")) {
+    if (!open) continue;
+    const isSeen = tokenId !== undefined && isTokenSeen(table, playerId, tokenId);
+    view.set(`container:${container.id}`, { ...container, ...(isSeen ? { tokenId } : {}) });
+    for (const { itemId } of container.items) carried.add(itemId);
   }
   for (const item of store.list("item")) {
     if (carried.has(item.id)) view.set(`item:${item.id}`, publicItem(item));
@@ -400,6 +425,49 @@ function publicToken(table: Table, playerId: string, token: Token) {
   };
 }
 
+function isTokenSeen(table: Table, playerId: string, tokenId: string): boolean {
+  const token = table.store.get("token", tokenId);
+  return token !== undefined && isTokenVisible(table, playerId, table.walks.placed(token));
+}
+
+/** What this player reads of an entry, or nothing. */
+function publicEntry(
+  { store }: Table,
+  entry: EntityOf<"journal">,
+  playerId: string,
+): object | undefined {
+  const { reads, writes, owns } = accessTo(entry, playerId);
+  if (!reads) return undefined;
+  const { id, title, content, order, folder, attachments, time, visibility, readers, writers } = entry;
+  const author = entry.playerId === undefined ? undefined : store.get("player", entry.playerId);
+  return {
+    ...{ id, title, content: publicText(content), order },
+    ...(folder ? { folder } : {}),
+    ...(attachments ? { attachments } : {}),
+    ...(time === undefined ? {} : { time }),
+    ...(author ? { by: author.name } : {}),
+    ...(writes && !hasSecrets(content) ? { canWrite: true } : {}),
+    // Whoever wrote it decides who reads it.
+    ...(owns ? { own: true, visibility } : {}),
+    ...(owns && readers ? { readers } : {}),
+    ...(owns && writers ? { writers } : {}),
+  };
+}
+
+/** What the group knows of each one, who tells the others what they notice. */
+function publicMember(sheet: CharacterSheet): object {
+  const passive = (skill: "perception" | "insight" | "investigation") =>
+    passiveScore(sheet.skills[skill]).total;
+  return {
+    level: sheet.level,
+    passives: {
+      perception: passive("perception"),
+      insight: passive("insight"),
+      investigation: passive("investigation"),
+    },
+  };
+}
+
 function publicCombat(combat: EntityOf<"combat">, visible: ReadonlyMap<string, Token>) {
   const current = combat.entries[combat.turn]?.tokenId;
   return {
@@ -500,6 +568,7 @@ function totalOf(result: RollResult): number {
     case "healing":
       return result.healing.total;
     case "formula":
+    case "table":
       return result.roll.total;
   }
 }

@@ -20,6 +20,14 @@ import {
   TOKEN_FACTS,
 } from "@gvvtt/rules";
 import { z } from "zod";
+import {
+  CalendarSchema,
+  ContainerSchema,
+  DeckSchema,
+  EncounterSchema,
+  JournalSchema,
+  RandomTableSchema,
+} from "./story";
 
 const name = z.string().min(1).max(120);
 const ShowsSchema = z.array(z.enum(TOKEN_FACTS));
@@ -92,17 +100,14 @@ export const CampaignSchema = z.strictObject({
   bars: BarSchema.optional().describe(
     "When tokens draw their hit points, for those who may know them. Without it, when hurt",
   ),
+  time: z
+    .int()
+    .min(0)
+    .optional()
+    .describe("Minutes since the first moment of the year 1. Without it, nobody counts the days"),
+  calendar: CalendarSchema.optional().describe("Without it, the one that everybody knows"),
   /** The macros and the dice of the GM. */
   ...profileShape,
-});
-
-export const JournalSchema = z.strictObject({
-  id: IdSchema,
-  title: name,
-  content: longText,
-  visibility: z.enum(["gm", "players"]).default("gm"),
-  folder: FolderSchema,
-  order: z.int().default(0),
 });
 
 export const SceneSchema = z
@@ -303,6 +308,10 @@ export const EDITABLE_SCHEMAS = {
   combat: CombatSchema,
   template: TemplateSchema,
   playlist: PlaylistSchema,
+  "random-table": RandomTableSchema,
+  deck: DeckSchema,
+  container: ContainerSchema,
+  encounter: EncounterSchema,
   item: ItemSchema,
   spell: SpellSchema,
   species: SpeciesSchema,

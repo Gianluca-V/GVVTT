@@ -69,7 +69,12 @@ const SOUNDS = [
 ];
 const hex = (buffer: Buffer, start: number, end: number) => buffer.toString("hex", start, end);
 const MODEL = { extension: "glb", type: "model/gltf-binary" };
-const ASSET_PATH = /^\/assets\/([0-9a-f]{64}\.(png|jpg|webp|glb|mp3|ogg|wav|m4a))$/;
+const PDF = {
+  extension: "pdf",
+  type: "application/pdf",
+  matches: (b: Buffer) => b.toString("latin1", 0, 5) === "%PDF-",
+};
+const ASSET_PATH = /^\/assets\/([0-9a-f]{64}\.(png|jpg|webp|pdf|glb|mp3|ogg|wav|m4a))$/;
 
 const FOREVER = "private, max-age=31536000, immutable";
 
@@ -131,7 +136,7 @@ export function createWebHandler(
     }
     const asset = ASSET_PATH.exec(path);
     if (reading && asset?.[1] && assetsFolder) {
-      const type = [...IMAGES, ...SOUNDS, MODEL].find(({ extension }) => extension === asset[2])?.type;
+      const type = [...IMAGES, ...SOUNDS, PDF, MODEL].find(({ extension }) => extension === asset[2])?.type;
       response.setHeader("content-security-policy", "default-src 'none'");
       // The name is the hash of the content, so it can never change.
       response.setHeader("cache-control", FOREVER);
@@ -184,8 +189,8 @@ async function upload(
   if (sound && actor.role === "player") return finish(response, 403, "only the GM adds sounds");
   const format = isGlb(content)
     ? MODEL
-    : (IMAGES.find(({ matches }) => matches(content)) ?? sound);
-  if (!format) return finish(response, 415, "not an image, a model or a sound");
+    : ([...IMAGES, PDF].find(({ matches }) => matches(content)) ?? sound);
+  if (!format) return finish(response, 415, "not a file that the table can use");
   if (format === MODEL) {
     const verdict = checkModel(content);
     if (verdict === "damaged") return finish(response, 415, "damaged model");

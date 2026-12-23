@@ -23,6 +23,9 @@ import {
   distanceBetween,
   eraseWall,
   FEET_PER_SQUARE,
+  hasSecrets,
+  rollInText,
+  ROUNDS_PER_MINUTE,
   type FormulaRoll,
   heal,
   joins,
@@ -84,7 +87,10 @@ import {
   type Token,
 } from "./entities";
 import { invalid, TableError, toTableError } from "./errors";
-import { isSame, type Moment, passed, withoutThoseOf } from "./lasting";
+import { discarded, drawn, shuffled } from "./decks";
+import { put, split, taken, withCoins } from "./stash";
+import { accessTo } from "./story";
+import { isSame, later, type Moment, passed, withoutThoseOf } from "./lasting";
 import { Player } from "./sound";
 import type { Author, Store, StoredEntry, StoredRoll, Transaction } from "./store";
 import { buildView, isTokenVisible } from "./view";
@@ -103,7 +109,8 @@ export type RollResult =
   | { kind: "attack"; name: string; distance?: number; attack: AttackRoll }
   | { kind: "damage"; name: string; damage: DamageRoll }
   | { kind: "healing"; name: string; healing: { parts: RollPart[]; total: number } }
-  | { kind: "formula"; name: string; roll: FormulaRoll };
+  | { kind: "formula"; name: string; roll: FormulaRoll }
+  | { kind: "table"; name: string; roll: FormulaRoll; text: string };
 
 export interface RollRecord {
   /** Who pressed the button. */
@@ -287,6 +294,12 @@ export class Table {
     return this.cachedContent.content;
   }
 
+  /** The characters that somebody plays. */
+  party(): EntityOf<"character">[] {
+    const played = new Set(this.store.list("player").flatMap(({ characterIds }) => characterIds));
+    return this.store.list("character").filter(({ id }) => played.has(id));
+  }
+
   characterSheet(id: string, activate: readonly string[] = []): CharacterSheet {
     const character = this.find("character", id);
     if (activate.length > 0) return deriveCharacter(character, this.content(), { activate });
@@ -312,6 +325,15 @@ export class Table {
         return this.signal(actor, command);
       }
       if (command.type === "sound.effect") return this.playOnce(command);
+      if (command.type === "signal.show") {
+        const { type: _, title, text, assetId, to } = command;
+        return this.emit({
+          ...{ kind: "show", title },
+          ...(text === undefined ? {} : { text }),
+          ...(assetId === undefined ? {} : { assetId }),
+          ...(to === undefined ? {} : { to }),
+        });
+      }
       this.staged = [];
       const result = this.run(actor, command);
       this.look();
@@ -362,6 +384,24 @@ export class Table {
     return {};
   }
 
+  /** What a player may do with an entry, which is as good as missing when they do not read it. */
+  private entryFor(playerId: string, id: string) {
+    const entry = this.store.get("journal", id);
+    const access = entry && accessTo(entry, playerId);
+    if (!access?.reads) throw notFound("journal", id);
+    // Whoever does not see a secret would write over it.
+    return { ...access, writes: access.writes && !hasSecrets(entry?.content ?? "") };
+  }
+
+  private canWrite(
+    playerId: string,
+    { id, patch, unset = [] }: CommandOf<"entity.update">,
+  ): boolean {
+    const { owns, writes } = this.entryFor(playerId, id);
+    const touched = { ...patch, ...Object.fromEntries(unset.map((field) => [field, undefined])) };
+    return writes && isOwnWriting(touched, owns ? "owner" : "writer");
+  }
+
   private canSpeak(playerId: string, as: CommandOf<"chat.say">["as"]): boolean {
     if (!as) return true;
     if ("characterId" in as) return this.isOwner(playerId, as.characterId);
@@ -385,16 +425,85 @@ export class Table {
         : "characterId" in as
           ? { name: this.find("character", as.characterId).name, characterId: as.characterId }
           : as;
-    const record: ChatRecord = {
+    return this.post({
       by: idOfActor(actor),
       ...speaker,
       kind: emote ? "emote" : "say",
       ...(to ? { to } : {}),
       text,
-    };
+    });
+  }
+
+  private post(record: ChatRecord): object {
     const stored = this.store.addMessage(record);
     this.chatLog = [...this.chatLog, stored].slice(-CHAT_SIZE);
     return { messageId: stored.id };
+  }
+
+  private changeDeck(
+    actor: Actor,
+    verb: string,
+    deckId: string,
+    next: (deck: EntityOf<"deck">) => EntityOf<"deck">,
+  ): object {
+    return this.change(actor, `${verb} deck ${deckId}`, (tx) => {
+      tx.put("deck", next(this.find("deck", deckId)));
+      return {};
+    });
+  }
+
+  private playCard(actor: Actor, { deckId, cardId, quiet }: CommandOf<"deck.play">): object {
+    const { name: deck, cards } = this.find("deck", deckId);
+    const result = this.changeDeck(actor, "play", deckId, (before) =>
+      discarded(before, idOfActor(actor), cardId),
+    );
+    const card = cards.find(({ id }) => id === cardId);
+    if (card && !quiet) {
+      const { name, text, image } = card;
+      const shown = { deck, name, ...(text ? { text } : {}), ...(image ? { image } : {}) };
+      this.post({
+        ...{ by: idOfActor(actor), name: this.nameOf(actor), kind: "say", text: name, card: shown },
+      });
+    }
+    return result;
+  }
+
+  private exchange(
+    actor: Actor,
+    verb: string,
+    { containerId, characterId }: { containerId: string; characterId: string },
+    move: (both: {
+      container: EntityOf<"container">;
+      character: EntityOf<"character">;
+    }) => { container: EntityOf<"container">; character: EntityOf<"character"> },
+  ): object {
+    return this.change(actor, `${verb} ${containerId} ${characterId}`, (tx) => {
+      const { container, character } = move({
+        container: this.find("container", containerId),
+        character: this.find("character", characterId),
+      });
+      tx.put("container", container);
+      tx.put("character", character);
+      return {};
+    });
+  }
+
+  /** What lasts for some rounds ends while the characters walk or rest. */
+  private letTimePass(actor: Actor, minutes: number): object {
+    return this.change(actor, `advance time ${minutes}`, (tx) => {
+      const campaign = this.find("campaign", "main");
+      const time = Math.max(0, (campaign.time ?? 0) + minutes);
+      tx.put("campaign", { ...campaign, time });
+      for (const kind of ["character", "npc"] as const) {
+        for (const bearer of minutes > 0 ? this.store.list(kind) : []) {
+          const activeEffects = later(bearer.activeEffects, minutes * ROUNDS_PER_MINUTE);
+          if (activeEffects.length || bearer.activeEffects.length) {
+            tx.put(kind, { ...bearer, activeEffects } as never);
+          }
+        }
+      }
+      return { time };
+    });
   }
 
   private readLog({ type: _, ...filter }: CommandOf<"log.query">) {
@@ -463,14 +572,40 @@ export class Table {
     const owns = (characterId: string) => this.isOwner(playerId, characterId);
     switch (command.type) {
       case "entity.create":
+        if (command.kind === "journal") {
+          return !command.replaceDeleted && isOwnWriting(command.data, "owner");
+        }
         return command.kind === "character" && !command.replaceDeleted && !("gmNotes" in command.data);
       case "entity.update":
+        if (command.kind === "journal") return this.canWrite(playerId, command);
         return (
           command.kind === "character" &&
           owns(command.id) &&
           !("gmNotes" in command.patch) &&
           !command.unset?.includes("gmNotes")
         );
+      case "entity.delete":
+        return command.kind === "journal" && this.entryFor(playerId, command.id).owns;
+      case "table.roll":
+        if (!this.find("random-table", command.tableId).open) {
+          throw notFound("random-table", command.tableId);
+        }
+        return true;
+      case "deck.draw":
+        if (!this.find("deck", command.deckId).open) throw notFound("deck", command.deckId);
+        return command.to === undefined || command.to === playerId;
+      case "deck.play":
+        if (!this.find("deck", command.deckId).hands[playerId]) {
+          throw notFound("deck", command.deckId);
+        }
+        return true;
+      case "container.take":
+      case "container.put":
+      case "container.coins": {
+        const { open, use } = this.find("container", command.containerId);
+        if (!open) throw notFound("container", command.containerId);
+        return owns(command.characterId) && (command.type !== "container.coins" || use !== "shop");
+      }
       case "token.move":
       case "token.light":
         return this.ownsToken(playerId, command.tokenId);
@@ -577,7 +712,7 @@ export class Table {
     actor: Actor,
     command: Exclude<
       ParsedCommand,
-      { type: "log.query" | "signal.ping" | "signal.ruler" | "sound.effect" }
+      { type: "log.query" | "signal.ping" | "signal.ruler" | "signal.show" | "sound.effect" }
     >,
   ): unknown {
     switch (command.type) {
@@ -675,6 +810,54 @@ export class Table {
       case "request.close":
         if (!this.asked.delete(command.requestId)) throw notFound("request", command.requestId);
         return {};
+      case "table.roll": {
+        const { name, formula, rows } = this.find("random-table", command.tableId);
+        const roll = rollFormula(formula, this.rng);
+        const row = rows.find(({ from, to }) => roll.total >= from && roll.total <= to);
+        const text = rollInText(row?.text ?? "", this.rng);
+        return this.record(actor, command, { kind: "table", name, roll, text });
+      }
+      case "deck.shuffle":
+        return this.changeDeck(actor, "shuffle", command.deckId, (deck) => shuffled(deck, this.rng));
+      case "deck.draw": {
+        const { to = idOfActor(actor), count } = command;
+        if (to !== GM_ID) this.find("player", to);
+        return this.changeDeck(actor, "draw", command.deckId, (deck) => drawn(deck, to, count));
+      }
+      case "deck.play":
+        return this.playCard(actor, command);
+      case "container.take":
+      case "container.put": {
+        const move = command.type === "container.take" ? taken : put;
+        return this.exchange(actor, "exchange", command, (both) =>
+          move(both, command, this.content()),
+        );
+      }
+      case "container.coins": {
+        const currency = Object.fromEntries(
+          Object.entries(command.currency).filter(([, count]) => count !== undefined),
+        );
+        return this.exchange(actor, "exchange", command, (both) => withCoins(both, currency));
+      }
+      case "container.split":
+        return this.change(actor, `share coins of ${command.containerId}`, (tx) => {
+          const characters = [...new Set(command.characterIds)].map((id) => this.find("character", id));
+          const shared = split(this.find("container", command.containerId), characters);
+          tx.put("container", shared.container);
+          for (const character of shared.characters) tx.put("character", character);
+          return {};
+        });
+      case "party.experience":
+        return this.change(actor, `give ${command.experience} experience`, (tx) => {
+          for (const id of new Set(command.characterIds)) {
+            const character = this.find("character", id);
+            const experience = Math.max(0, character.experience + command.experience);
+            tx.put("character", { ...character, experience });
+          }
+          return {};
+        });
+      case "time.advance":
+        return this.letTimePass(actor, command.minutes);
       case "chat.say":
         return this.say(actor, command);
       case "chat.remove":
@@ -825,9 +1008,11 @@ export class Table {
         if (typeof id === "string" && isTaken(id)) {
           throw new TableError("already-exists", `${kind} "${id}" already exists or is in the trash`);
         }
-        const entity = this.putTidy(tx, kind, { ...data, id });
+        const isWriting = actor.role === "player" && kind === "journal";
+        const signed = isWriting ? { ...data, id, playerId: actor.playerId } : { ...data, id };
+        const entity = this.putTidy(tx, kind, signed);
         this.checkReferences(tx, kind, entity);
-        if (actor.role === "player") {
+        if (actor.role === "player" && kind === "character") {
           this.assertKnownItems(entity as EntityOf<"character">, []);
           const player = this.find("player", actor.playerId);
           tx.put("player", { ...player, characterIds: [...player.characterIds, entity.id] });
@@ -874,7 +1059,7 @@ export class Table {
     if (kind === "character" || kind === "npc") {
       this.dressTokens(tx, kind, previous as Dressed, entity as Dressed);
     }
-    if (actor.role === "player") {
+    if (actor.role === "player" && kind === "character") {
       this.assertKnownItems(entity as EntityOf<"character">, this.find("character", id).inventory);
     }
   }
@@ -1068,6 +1253,9 @@ export class Table {
         token.sceneId !== before?.sceneId ||
         JSON.stringify(token.position) !== JSON.stringify(before.position);
       if (moved) this.assertInside(tx.get("scene", token.sceneId) as Scene, token.position);
+    }
+    if (kind === "encounter") {
+      for (const { npcId } of (entity as EntityOf<"encounter">).groups) require("npc", npcId);
     }
     if (kind === "combat") require("scene", entity.id);
     if (kind === "subclass") require("class", (entity as EntityOf<"subclass">).classId);
@@ -2287,6 +2475,16 @@ export class Table {
     const { result, changeId } = this.transact(actor, label, run);
     return changeId === undefined ? result : { ...result, changeId };
   }
+}
+
+/** What each one may write of an entry of the journal. Whoever wrote it decides who else does. */
+const WRITTEN_BY = {
+  writer: ["title", "content", "attachments"],
+  owner: ["id", "title", "content", "attachments", "folder", "visibility", "readers", "writers", "time"],
+};
+
+function isOwnWriting(data: Record<string, unknown>, who: keyof typeof WRITTEN_BY): boolean {
+  return Object.keys(data).every((field) => WRITTEN_BY[who].includes(field));
 }
 
 function warningsFor(
