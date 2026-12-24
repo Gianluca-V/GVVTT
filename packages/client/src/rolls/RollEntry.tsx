@@ -12,7 +12,7 @@ import { type ExplainedRoll, explainRoll, testName } from "./explain";
 export function summarize(roll: SeenRoll): ExplainedRoll {
   if (roll.result) return explainRoll(roll.result);
   const titles = {
-    test: t.rolls.free,
+    test: t.sheet.check,
     attack: t.rolls.attack(""),
     damage: t.rolls.damage(""),
     healing: t.rolls.healing(""),

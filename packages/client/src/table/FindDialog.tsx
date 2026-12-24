@@ -73,7 +73,7 @@ function FindDialog({ onClose, onKeys }: { onClose(): void; onKeys(): void }) {
       <div className="form-body finder">
         <input
           type="search"
-          autoFocus
+          data-first
           role="combobox"
           aria-expanded={found.length > 0}
           aria-controls={listId}

@@ -38,7 +38,7 @@ function Faces({ sides, onDone }: { sides: number[]; onDone(faces: number[] | un
                   min={1}
                   max={most}
                   required
-                  autoFocus={index === 0}
+                  data-first={index === 0 || undefined}
                   value={texts[index]}
                   onChange={({ target }) =>
                     setTexts(texts.map((text, place) => (place === index ? target.value : text)))
