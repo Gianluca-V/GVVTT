@@ -63,6 +63,8 @@ export interface SeenToken {
   record?: string;
   /** The token that it walks behind. */
   follows?: string;
+  /** The token that takes it along. Only for the GM. */
+  attachedTo?: string;
   conditions: Condition[];
   /** States that are not in the manual. */
   statuses?: string[];

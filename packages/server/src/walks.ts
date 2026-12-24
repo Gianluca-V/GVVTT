@@ -40,6 +40,16 @@ export class Walks {
     return walk && isGoing(walk, token) ? { ...token, position: walk.at } : token;
   }
 
+  /** What a token takes along, where it is seen right now. */
+  carried<T extends object>(carrier: Token | undefined, thing: T): T {
+    const at = carrier && this.placed(carrier).position;
+    if (!at || at === carrier.position) return thing;
+    const by = { x: at.x - carrier.position.x, y: at.y - carrier.position.y };
+    const moved = (point: { x: number; y: number }) => ({ ...point, x: point.x + by.x, y: point.y + by.y });
+    if ("points" in thing) return { ...thing, points: (thing.points as Position[]).map(moved) };
+    return "x" in thing && "y" in thing ? { ...thing, ...moved(thing as unknown as Position) } : thing;
+  }
+
   /** Takes the first step at once and the others with time. The path ends where the token is saved. */
   begin({ id, sceneId, position: goal }: Token, path: readonly Position[]): void {
     this.stop(id);

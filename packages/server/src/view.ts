@@ -57,7 +57,10 @@ function attempt<T>(compute: () => T): T | undefined {
 function gmView(table: Table): View {
   const view: View = new Map();
   for (const kind of KINDS) {
-    for (const entity of table.store.list(kind)) view.set(`${kind}:${entity.id}`, entity);
+    for (const entity of table.store.list(kind)) {
+      const carrier = "attachedTo" in entity ? entity.attachedTo : undefined;
+      view.set(`${kind}:${entity.id}`, onItsWay(table, carrier, entity));
+    }
   }
   for (const token of table.store.list("token")) view.set(`token:${token.id}`, table.walks.placed(token));
   for (const scene of table.store.list("scene")) {
@@ -109,6 +112,10 @@ function publicEffectsOn({ activeEffects }: Pick<EntityOf<"character">, "activeE
     ...(isKnown(source?.actor) ? { source } : {}),
   }));
 }
+
+/** Something that goes along with a token, while everybody sees that token walk. */
+const onItsWay = <T extends object>(table: Table, carrierId: string | undefined, thing: T): T =>
+  carrierId === undefined ? thing : table.walks.carried(table.store.get("token", carrierId), thing);
 
 function playerView(table: Table, playerId: string): View {
   const { store } = table;
@@ -263,15 +270,17 @@ function playerView(table: Table, playerId: string): View {
   }
 
   const isOpen = (sceneId: string) => store.get("scene", sceneId)?.visible === true;
-  for (const { name: _, hidden, ...layer } of store.list("layer")) {
-    if (!hidden && isOpen(layer.sceneId)) view.set(`layer:${layer.id}`, layer);
+  for (const { name: _, hidden, attachedTo, ...layer } of store.list("layer")) {
+    if (!hidden && isOpen(layer.sceneId)) view.set(`layer:${layer.id}`, onItsWay(table, attachedTo, layer));
   }
-  for (const { hidden, playerId: by, ...drawing } of store.list("drawing")) {
+  for (const { hidden, playerId: by, attachedTo, ...drawing } of store.list("drawing")) {
     if (hidden || !isOpen(drawing.sceneId)) continue;
-    view.set(`drawing:${drawing.id}`, { ...drawing, ...(by === playerId ? { own: true } : {}) });
+    const seen = { ...drawing, ...(by === playerId ? { own: true } : {}) };
+    view.set(`drawing:${drawing.id}`, onItsWay(table, attachedTo, seen));
   }
-  for (const { hidden, ...pin } of store.list("pin")) {
-    if (!hidden && isPinSeen(table, playerId, pin)) view.set(`pin:${pin.id}`, pin);
+  for (const { hidden, attachedTo, ...pin } of store.list("pin")) {
+    if (hidden || !isPinSeen(table, playerId, pin)) continue;
+    view.set(`pin:${pin.id}`, onItsWay(table, attachedTo, pin));
   }
   for (const { id, sceneId, areas, color, difficult, shown } of store.list("region")) {
     if (!shown || !isOpen(sceneId)) continue;
@@ -299,7 +308,7 @@ function playerView(table: Table, playerId: string): View {
 
 /** The doors that a player knows. Whether one is locked is only known by trying it. */
 export function doorsOf(table: Table, playerId: string, scene: Scene): Scene["walls"] {
-  return wallsOf(scene).flatMap(({ secret, locked: _, ...wall }) => {
+  return wallsOf(scene).flatMap(({ secret, locked: _, attachedTo: __, ...wall }) => {
     if (!wall.door || secret) return [];
     const { from, to } = wall;
     const [x, y] = [(from.x + to.x) / 2, (from.y + to.y) / 2];

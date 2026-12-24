@@ -83,9 +83,10 @@ import {
 } from "../prep/place";
 import { combatOf, type Entries, isFigure, isParticles, listOf, type Position, type SeenScene, type SeenToken, speedOf, visionOf, walks } from "../table/model";
 import { useRemoval } from "../table/removal";
-import { useTable } from "../table/session";
+import { type Boxing, useTable } from "../table/session";
 import { isWriting } from "../table/shortcuts";
 import { assetUrl, Button, choicesOf, IconButton, imageSize, Picture, SelectField } from "../ui/controls";
+import { cargoOf } from "./cargo";
 import { type Point, SQUARE } from "./camera";
 import { AreaBar, Areas, DraftBar } from "./AreasLayer";
 import {
@@ -173,6 +174,7 @@ type Tool =
   | "light"
   | "floor"
   | "area"
+  | "box"
   | "region"
   | "pin"
   | PenTool;
@@ -300,12 +302,13 @@ function SceneMap({
     useTable();
   const { upload, warn, floor, drawFloor, group, choose, chosenIds, point: signal, called, detach } =
     useTable();
-  const { targets, aimAt, placing, place, edit, read } = useTable();
+  const { targets, aimAt, placing, place, edit, read, boxing, setBoxing } = useTable();
   const viewport = useRef<HTMLDivElement>(null);
   const [chosen, setTool] = useState<Tool>("move");
-  const tool = isGm && floor ? "floor" : placing ? "area" : chosen;
+  const tool = isGm && floor ? "floor" : isGm && boxing ? "box" : placing ? "area" : chosen;
   const chooseTool = (next: Tool) => {
     drawFloor(undefined);
+    setBoxing(undefined);
     place(next === "area" ? { shape: "sphere", size: 20 } : undefined);
     setTool(next === "area" ? "move" : next);
   };
@@ -659,6 +662,10 @@ function SceneMap({
       setShifting(template);
       return;
     }
+    if (event.button === 0 && tool === "box") {
+      if (square) gesture.current = { kind: "box", from: square, moved: false };
+      return;
+    }
     const id = (event.target as Element).closest<HTMLElement>("[data-token]")?.dataset.token;
     const token =
       tokens.find((candidate) => candidate.id === id) ??
@@ -908,6 +915,13 @@ function SceneMap({
     }
   };
 
+  const boxed = async ({ carrierId }: Boxing, inside: Area | undefined) => {
+    setBoxing(undefined);
+    if (!inside) return;
+    const done = await run<{ count: number }>({ type: "token.attach", carrierId, area: inside });
+    if (done?.count === 0) warn(t.cargo.nothing);
+  };
+
   const pointerUp = async (event: PointerEvent<HTMLDivElement>) => {
     pointers.current.delete(event.pointerId);
     const current = gesture.current;
@@ -982,6 +996,10 @@ function SceneMap({
       case "box": {
         const { token, moved } = current;
         setArea(undefined);
+        if (boxing) {
+          const only = areaBetween(current.from, current.from, scene);
+          return boxed(boxing, area?.area ?? only);
+        }
         if (!moved) {
           if (token && tool === "group") return choose(toggled([...chosenIds], token.id));
           if (token) return aim(target?.id === token.id ? undefined : token.id);
@@ -1133,6 +1151,8 @@ function SceneMap({
       cancelGesture();
       place(undefined);
       setAreaId(undefined);
+      // The first one only gives up the box.
+      if (boxing) return setBoxing(undefined);
       select(undefined);
       aim(undefined);
     } else if (event.key === "+") zoomFromCenter(1.25);
@@ -1197,7 +1217,7 @@ function SceneMap({
       if ((event.key !== "Delete" && !isTurn) || event.repeat || isWriting(event.target)) return;
       if (document.querySelector("dialog[open]")) return;
       event.preventDefault();
-      void (isTurn ? run(turnCommand(selected)) : remove("token", selected.id));
+      void (isTurn ? run(turnCommand(selected, cargoOf(entries, selected.id) > 0)) : remove("token", selected.id));
     };
     document.addEventListener("keydown", press);
     return () => document.removeEventListener("keydown", press);
@@ -1296,7 +1316,7 @@ function SceneMap({
     const isRough = (at: Position) =>
       at.elevation <= 0 &&
       regions.some(({ difficult, off, areas }) => difficult && !off && isOver(areas, sidesOf(token), at));
-    const way = walks(token) ? wayThrough({ ...scene, walls: vision ? (scene.walls ?? []) : [] }, sidesOf(token), [token.position, to]) : [];
+    const way = walks(token) ? wayThrough({ ...scene, walls: vision ? (scene.walls ?? []).filter(({ attachedTo }) => attachedTo !== token.id) : [] }, sidesOf(token), [token.position, to]) : [];
     const feet = wayCost([token.position, ...(way.length ? way : [to])], isRough, grid);
     const combat = combatOf(entries, scene.id);
     const speed = speedOf(entries, token);
@@ -1802,6 +1822,15 @@ function SceneMap({
                 {t.map.floor.done}
               </Button>
             </div>
+          </div>
+        </section>
+      ) : tool === "box" && boxing ? (
+        <section className="selected selected-drawing plate" aria-label={t.cargo.title}>
+          <p className="selected-about" role="status">
+            {t.cargo.draw(tokens.find(({ id }) => id === boxing.carrierId)?.name ?? "")}
+          </p>
+          <div className="selected-actions">
+            <Button onClick={() => setBoxing(undefined)}>{t.cancel}</Button>
           </div>
         </section>
       ) : placing ? (

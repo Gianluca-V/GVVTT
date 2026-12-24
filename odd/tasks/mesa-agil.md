@@ -1,0 +1,28 @@
+# Mesa ágil: what goes with a token, reactions, a bar of actions and editing many
+
+Branch `feat/mesa-agil`, on top of `feat/mesa-completa` (pull request 2). Delivery: `ask-on-risk`, chain `feature-branch-chain`, asked only to publish. Tests: `npx vitest run packages/<name>` and `tsc --noEmit` in each package.
+
+## Specs
+- S1 Attach: "pegar cosas a un token es indispensable". Offered as: "**Pegar cosas a un token** (Token Attacher, 25 %): un barco o carro que lleve todo encima."
+- S2 Reactions: "quiero el aviso de reacciones pero que solo lo vea el GM". Offered as: "Avisar de un ataque de oportunidad, *Escudo* o *Contrahechizo*. El jugador decide."
+- S3 Bar: "la barra de acciones". Offered as: "Atacar o lanzar conjuros desde el mapa. Hoy abrís la hoja o armás macros."
+- S4 Many at once: "edicion masiva puede ser util". Offered as: "cambiar muchos tokens, luces o paredes juntos."
+
+Assumptions:
+- S1: tokens (also lamps, sounds and furniture), layers, drawings, pins, regions and walls go with a token, and turn with it. Only the GM attaches. Somebody aboard still walks on their own. What a token carries does not set off regions nor walk.
+- S2: only in a fight, as the manual counts reactions by turns. Nothing about it reaches a player, not even about their own character. Nothing is decided: a card tells the GM who could react, to what and with what.
+- S3: for whoever controls the token, players included.
+- "usaría botones que proponen y el GM confirma", from the feature before, still holds.
+
+## Tasks
+- [x] T1 (S1) attach to a token · inline
+- [ ] T2 (S2) reactions for the GM · inline
+- [ ] T3 (S3) bar of actions · inline
+- [ ] T4 (S4) edit many at once · inline
+- [ ] T5 (S1, S2, S3, S4) browser and documents · inline
+
+## Log
+- L1 (2026-12-23), request, verbatim:
+  > quiero el aviso de reacciones pero que solo lo vea el GM, la barra de acciones, pegar cosas a un token es indispensable, edicion masiva puede ser util.
+- Of the list offered before, auras with effects, items that cast spells and languages in the chat were not chosen.
+- T1: 19 new tests in `server/test/cargo.test.ts` (RED seen on turning and on the quay before the fixes) and 3 in the client; server 398, client 1643, rules 320, mcp 14 green, typecheck clean. Decisions: `attachedTo` on tokens, layers, drawings, pins, regions and walls; `carry` runs once per change, so any way of moving a token takes its cargo; a creature that walks off the deck is let go; what would leave the map stops the move with the code `carried`. A test of blind rolls that failed when the clock had an 87 was fixed.

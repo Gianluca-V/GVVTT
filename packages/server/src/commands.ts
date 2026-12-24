@@ -25,10 +25,19 @@ import {
   WallSchema,
 } from "./entities";
 import { LOG_CATEGORIES } from "./log";
+import { CARGO_KINDS } from "./cargo";
 import { DrawingSchema, MAX_SQUARES, StretchSchema } from "./places";
 import { RealDiceSchema } from "./real-dice";
 import { TestSchema } from "./trials";
 
+const CargoSchema = z.strictObject({ kind: z.enum(CARGO_KINDS), id: IdSchema });
+/** Some squares of a scene. */
+const AreaSchema = z.strictObject({
+  x: z.int().min(0),
+  y: z.int().min(0),
+  width: z.int().min(1).max(MAX_SQUARES),
+  height: z.int().min(1).max(MAX_SQUARES),
+});
 const EditableKindSchema = z.enum(EDITABLE_KINDS);
 const DataSchema = z.record(z.string(), z.unknown());
 const HolderSchema = z.union([z.literal(":gm"), IdSchema]);
@@ -296,12 +305,7 @@ export const CommandSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("fog.set"),
     sceneId: IdSchema,
-    area: z.strictObject({
-      x: z.int().min(0),
-      y: z.int().min(0),
-      width: z.int().min(1).max(MAX_SQUARES),
-      height: z.int().min(1).max(MAX_SQUARES),
-    }),
+    area: AreaSchema,
     revealed: z.boolean(),
   }),
   z.strictObject({
@@ -316,6 +320,21 @@ export const CommandSchema = z.discriminatedUnion("type", [
     tokenIds: z.array(IdSchema).min(1).max(50),
     /** Without it, they stop following. */
     leaderId: IdSchema.optional(),
+  }),
+  /** What goes along with a token when it moves or turns, such as the crew and the sails of a ship. */
+  z.strictObject({
+    type: z.literal("token.attach"),
+    carrierId: IdSchema,
+    /** Without them, whatever is inside the box. */
+    things: z.array(CargoSchema).min(1).max(200).optional(),
+    /** Without it either, whatever is on top of the token. The squares are those of the scene. */
+    area: AreaSchema.optional(),
+  }),
+  z.strictObject({
+    type: z.literal("token.detach"),
+    /** All that this token carries. */
+    carrierId: IdSchema.optional(),
+    things: z.array(CargoSchema).min(1).max(200).optional(),
   }),
   /** What the scene looks like from a token, for the GM. */
   z.strictObject({ type: z.literal("token.look"), tokenId: IdSchema }),
@@ -406,7 +425,7 @@ export const CommandSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("template.remove"), templateId: IdSchema }),
   z.strictObject({
     type: z.literal("drawing.put"),
-    drawing: DrawingSchema.omit({ id: true, playerId: true }).extend({ id: IdSchema.optional() }),
+    drawing: DrawingSchema.omit({ id: true, playerId: true, attachedTo: true }).extend({ id: IdSchema.optional() }),
   }),
   z.strictObject({
     type: z.literal("drawing.remove"),

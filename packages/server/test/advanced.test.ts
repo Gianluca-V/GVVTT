@@ -128,7 +128,7 @@ describe("blind rolls", () => {
     const result = run(ana, { type: "roll.formula", formula: "1d20 + 77", blind: true });
     expect(result).toEqual({ rollId: 1, blind: true });
     expect(seenBy(ana, "roll:1")).toMatchObject({ blind: true, kind: "formula" });
-    expect(JSON.stringify(seenBy(ana, "roll:1"))).not.toMatch(/87|total|result/);
+    expect(JSON.stringify({ ...(seenBy(ana, "roll:1") as object), at: "" })).not.toMatch(/87|total|result/);
     expect(seenBy(beto, "roll:1")).toBeUndefined();
     expect(seenBy(GM, "roll:1")).toMatchObject({ result: { roll: { total: 87 } } });
   });

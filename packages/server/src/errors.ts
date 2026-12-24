@@ -5,6 +5,8 @@ export type TableErrorCode =
   | "already-exists"
   /** A wall is in the way. */
   | "blocked"
+  /** Something that a token takes along has nowhere to go. */
+  | "carried"
   | "conflict"
   /** Somebody rolls with real dice, and the table does not know all their faces yet. */
   | "dice"

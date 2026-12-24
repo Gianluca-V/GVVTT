@@ -209,9 +209,12 @@ export function itemCommand(scene: SeenScene, item: Item, corner: Square): Comma
   };
 }
 
-/** Turns a model clockwise. What is part of the place stays along the lines of the grid. */
-export function turnCommand({ id, rotation = 0, fixed }: SeenToken): Command {
-  const next = (rotation + (fixed ? 90 : 45)) % 360;
+/**
+ * Turns a model clockwise. What is part of the place, or carries something that stands on squares,
+ * stays along the lines of the grid.
+ */
+export function turnCommand({ id, rotation = 0, fixed }: SeenToken, carries = false): Command {
+  const next = (carries ? Math.floor(rotation / 90) * 90 + 90 : rotation + (fixed ? 90 : 45)) % 360;
   return { type: "entity.update", kind: "token", id, patch: { rotation: next } };
 }
 

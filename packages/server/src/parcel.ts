@@ -34,6 +34,7 @@ const FIELDS: Readonly<Record<string, Kind>> = {
   tokenId: "token",
   acted: "token",
   follows: "token",
+  attachedTo: "token",
   journalId: "journal",
   playlistId: "playlist",
   npcId: "npc",

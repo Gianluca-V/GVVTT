@@ -73,6 +73,7 @@ export const WallSchema = StretchSchema.extend({
     ),
   secret: z.literal(true).optional().describe("A door that players do not know about"),
   locked: z.literal(true).optional().describe("Only the GM opens it"),
+  attachedTo: IdSchema.optional().describe("The token that takes it along when it moves or turns"),
 }).refine(({ from, to }) => from.x !== to.x || from.y !== to.y, "A wall needs two different ends");
 
 export const MAX_WALLS = 2000;
@@ -260,6 +261,7 @@ export const TokenSchema = z.strictObject({
     ),
   record: IdSchema.optional().describe("Its free sheet, whose players move it"),
   follows: IdSchema.optional().describe("The token that it walks behind"),
+  attachedTo: IdSchema.optional().describe("The token that takes it along when it moves or turns"),
   position: PositionSchema,
   hidden: z.boolean().default(false),
   /** Light that it gives off. A hidden marker with light works as a brazier. */

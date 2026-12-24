@@ -23,6 +23,8 @@ import { t } from "../i18n";
 import { AskDialog } from "../rolls/Requests";
 import { type OwnStates, StatePicker } from "../sheet/States";
 import { turnCommand } from "../prep/place";
+import { CargoBar, useCargo } from "./CargoBar";
+import { cargoOf } from "./cargo";
 import { combatOf, type SeenToken } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
@@ -46,6 +48,7 @@ export function SelectedToken() {
   const { remove } = useRemoval();
   const [statesOf, setStatesOf] = useState<string>();
   const [asking, setAsking] = useState(false);
+  const cargo = useCargo();
   if (!selected) return null;
   const { id, name, position, actor, hidden, hp, health, light, conditions } = selected;
   const statuses = selected.statuses ?? [];
@@ -59,6 +62,7 @@ export function SelectedToken() {
   const [ahead] = targets.length === 1 ? targets : [];
   const canFollow = ahead && ahead.id !== id && ahead.actor && ahead.sceneId === selected.sceneId;
   const isLooking = eyesOf === id;
+  const carries = isGm && cargoOf(entries, id) > 0;
   const climb = (feet: number) =>
     run({
       type: "token.move",
@@ -69,6 +73,7 @@ export function SelectedToken() {
   return (
     <section className="selected plate" aria-label={name}>
       {mine && states && statesOf === id ? <StatePicker actor={mine} states={states} /> : null}
+      {isGm && cargo.isOpen ? <CargoBar tokens={[selected]} onClose={cargo.close} /> : null}
       {about ? <p className="selected-about">{about}</p> : null}
       {conditions.length || statuses.length ? (
         <ul className="state-list" aria-label={t.sheet.conditions}>
@@ -168,10 +173,10 @@ export function SelectedToken() {
           </IconButton>
           {isGm ? (
             <>
-              {selected.model || selected.figure ? (
+              {selected.model || selected.figure || carries ? (
                 <IconButton
                   label={`${t.token.turn} (${t.token.turnKey})`}
-                  onClick={() => run(turnCommand(selected))}
+                  onClick={() => run(turnCommand(selected, carries))}
                 >
                   <RotateCw aria-hidden />
                 </IconButton>
@@ -200,6 +205,7 @@ export function SelectedToken() {
                   <Swords aria-hidden />
                 </IconButton>
               ) : null}
+              {cargo.button}
               <IconButton label={`${t.group.copy} (Ctrl+D)`} kind="gm" onClick={duplicate}>
                 <Copy aria-hidden />
               </IconButton>

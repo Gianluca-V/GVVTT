@@ -119,6 +119,10 @@ export function describeChange(
     }
     case "stop":
       return t.history.unfollow(rest.replace(/^following: /, ""));
+    case "attach":
+      return t.history.attach(words[0] ?? "", rest.replace(/^\d+ things to /, ""));
+    case "detach":
+      return rest.startsWith("from ") ? t.history.detachAll(rest.slice(5)) : t.history.detach(rest);
     case "roll":
       return t.history.rollHitPoints(words.at(-2) ?? "");
     case "legendary": {

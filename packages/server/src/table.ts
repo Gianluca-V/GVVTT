@@ -12,6 +12,7 @@ import {
   type AttackRoll,
   BURNING,
   type Condition,
+  isFloor,
   type CharacterSheet,
   concentrationDc,
   conditionsOf,
@@ -85,6 +86,7 @@ import {
   unarmedAttack,
   walks,
   wayCost,
+  type Wall,
   wayThrough,
   weaponAttack,
 } from "@gvvtt/rules";
@@ -98,6 +100,21 @@ import {
 } from "./commands";
 import { creatureOfManual, dressed, formOf, placesAround, wornBy } from "./bodies";
 import type { Happening, StagedCue } from "./cues";
+import {
+  besideCopy,
+  type Box,
+  boxOf,
+  CARGO_KINDS,
+  type CargoKind,
+  carriedBy,
+  carry,
+  holdOf,
+  isCarriedBy,
+  isWallWithin,
+  isWithin,
+  release,
+  wallBesideCopy,
+} from "./cargo";
 import {
   type ActorRef,
   CONTENT_KINDS,
@@ -979,6 +996,10 @@ export class Table {
         return this.lightToken(actor, command);
       case "token.follow":
         return this.follow(actor, command);
+      case "token.attach":
+        return this.attach(actor, command);
+      case "token.detach":
+        return this.detach(actor, command);
       case "creature.roll-hit-points":
         return this.rollHitPoints(actor, command.npcIds);
       case "fog.set":
@@ -1409,13 +1430,26 @@ export class Table {
         const there = this.store
           .list("token")
           .filter(({ sceneId, actor }) => sceneId === id && actor?.kind !== "character");
-        for (const token of there) this.copyToken(tx, token, { sceneId: copy.id });
+        const copies = new Map(there.map((token) => [token.id, this.copyToken(tx, token, { sceneId: copy.id }).id]));
+        for (const { id: from, attachedTo } of there) {
+          const own = tx.get("token", copies.get(from) ?? "");
+          const carrier = attachedTo && copies.get(attachedTo);
+          if (own && carrier) tx.put("token", { ...own, attachedTo: carrier });
+        }
+        const attached = <T extends { attachedTo?: string | undefined }>({ attachedTo, ...thing }: T) => {
+          const carrier = attachedTo && copies.get(attachedTo);
+          return carrier ? { ...thing, attachedTo: carrier } : thing;
+        };
+        const { walls } = copy as Scene;
+        if (walls?.some((wall) => wall.attachedTo)) tx.put("scene", { ...copy, walls: walls.map(attached) });
         for (const other of ["layer", "drawing", "pin", "region"] as const) {
           for (const thing of this.store.list(other)) {
             if (thing.sceneId !== id) continue;
             const name = "name" in thing ? thing.name : thing.shape;
             tx.put(other, {
-              ...JSON.parse(JSON.stringify(thing).replaceAll(`"sceneId":"${id}"`, `"sceneId":"${copy.id}"`)),
+              ...JSON.parse(
+                JSON.stringify(attached(thing)).replaceAll(`"sceneId":"${id}"`, `"sceneId":"${copy.id}"`),
+              ),
               id: this.freeId(tx, other, name),
             });
           }
@@ -1433,7 +1467,7 @@ export class Table {
       npc &&
       tx.put("npc", { ...npc, ...UNHARMED, id: this.freeId(tx, "npc", npc.name), name: numbered(npc.name, names) });
     const name = changes.name ?? token.name;
-    const { follows: _, ...alone } = token;
+    const { follows: _, attachedTo: __, ...alone } = token;
     return tx.put("token", {
       ...alone,
       ...changes,
@@ -1466,8 +1500,45 @@ export class Table {
             : {}),
         });
       });
+      this.copyCargo(tx, tokens.map((token, index) => [token, copies[index] as Token]));
       return { tokenIds: copies.map(({ id }) => id) };
     });
+  }
+
+  /** The second ship has sails and a crew of its own. There is no second Aria on board. */
+  private copyCargo(tx: Transaction, carriers: [original: Token, copy: Token][]): void {
+    const known = new Set(carriers.map(([{ id }]) => id));
+    const line = [...carriers];
+    for (const pair of line) {
+      const [original, copy] = pair;
+      const isItsOwn = (thing: { attachedTo?: string | undefined }) => thing.attachedTo === original.id;
+      for (const token of this.store.list("token")) {
+        if (!isItsOwn(token) || known.has(token.id)) continue;
+        if (token.sceneId !== original.sceneId || token.actor?.kind === "character") continue;
+        known.add(token.id);
+        const { sceneId, position, rotation } = besideCopy(tx, pair, "token", token);
+        const names = tx.list("token").filter((other) => other.sceneId === sceneId);
+        const changes = {
+          ...{ sceneId, position, attachedTo: copy.id },
+          ...(rotation === undefined ? {} : { rotation }),
+          ...(token.actor ? { name: numbered(token.name, names.map(({ name }) => name)) } : {}),
+        };
+        line.push([token, this.copyToken(tx, token, changes)]);
+      }
+      for (const kind of ["layer", "drawing", "pin", "region"] as const) {
+        for (const thing of this.store.list(kind)) {
+          if (!isItsOwn(thing) || thing.sceneId !== original.sceneId) continue;
+          const next = besideCopy(tx, pair, kind, thing);
+          const id = this.freeId(tx, kind, "name" in next ? next.name : next.shape);
+          tx.put(kind, { ...next, id, attachedTo: copy.id });
+        }
+      }
+      const walls = (this.store.get("scene", original.sceneId)?.walls ?? []).filter(isItsOwn);
+      const here = tx.get("scene", copy.sceneId);
+      if (walls.length === 0 || !here) continue;
+      const added = walls.map((wall) => ({ ...wallBesideCopy(tx, pair, wall), attachedTo: copy.id }));
+      tx.put("scene", { ...here, walls: [...(here.walls ?? []), ...added] });
+    }
   }
 
   /** What a character starts using by hand on its sheet, such as Rage. */
@@ -1732,9 +1803,34 @@ export class Table {
       const walked = [token.position, ...way];
       return { distance: Math.max(...[asked, walked].map((steps) => pathLength(steps, scene.grid))) };
     });
-    for (const one of [going, ...behind]) this.walks.begin(this.find("token", one.token.id), one.way);
+    this.beginWalks([going, ...behind]);
     for (const one of [going, ...behind]) this.unleash(one);
     return result;
+  }
+
+  /** Everybody walks at once, and what they carry goes with them. */
+  private beginWalks(going: readonly Going[]): void {
+    const tokens = this.store.list("token");
+    const known = new Set(going.map(({ token }) => token.id));
+    for (const { token, way } of going) {
+      const placed = this.find("token", token.id);
+      this.walks.begin(placed, way);
+      if (way.length < 2) continue;
+      const { x, y, elevation } = placed.position;
+      const grid = this.store.get("scene", placed.sceneId)?.grid;
+      for (const rider of carriedBy(tokens, [token.id])) {
+        if (known.has(rider.id)) continue;
+        known.add(rider.id);
+        const { position: its } = rider;
+        const path = way.map((step) => {
+          const row = its.y + step.y - y;
+          const across = step.x + shiftOf(grid, step.y) - x - shiftOf(grid, y);
+          const column = its.x + shiftOf(grid, its.y) + across - shiftOf(grid, row);
+          return { x: column, y: row, elevation: its.elevation + step.elevation - elevation };
+        });
+        this.walks.begin(rider, path);
+      }
+    }
   }
 
   /** Those who follow somebody that moves. In a fight, each one moves in their own turn. */
@@ -1781,6 +1877,60 @@ export class Table {
     });
   }
 
+  private attach(actor: Actor, { carrierId, things, area }: CommandOf<"token.attach">) {
+    const carrier = this.find("token", carrierId);
+    const scene = this.find("scene", carrier.sceneId);
+    const isLoop = (kind: CargoKind, id: string) =>
+      kind === "token" && isCarriedBy(this.store, carrier, id);
+    const named = things?.map(({ kind, id }) => {
+      const thing = this.find(kind, id);
+      if (thing.sceneId !== carrier.sceneId || isLoop(kind, id)) {
+        throw new TableError("invalid", `${kind} "${id}" cannot go with "${carrierId}"`);
+      }
+      return { kind, thing };
+    });
+    const box: Box = area
+      ? { x: area.x, y: area.y, columns: area.width, rows: area.height }
+      : holdOf(this.store, carrier);
+    const isLoose = (thing: { attachedTo?: string | undefined }) =>
+      thing.attachedTo === undefined || this.store.get("token", thing.attachedTo) === undefined;
+    const inside = CARGO_KINDS.flatMap((kind) =>
+      this.store.list(kind).flatMap((thing) => {
+        if (thing.sceneId !== scene.id || !isLoose(thing) || isLoop(kind, thing.id)) return [];
+        // The ground under a cart is not on top of it.
+        if (!area && "model" in thing && isFloor(thing.model)) return [];
+        return isWithin(boxOf(kind, thing, scene.grid), box) ? [{ kind, thing }] : [];
+      }),
+    );
+    const taken = named ?? inside;
+    const isTaken = (wall: Wall) => !named && isLoose(wall) && isWallWithin(wall, box, area !== undefined);
+    const walls = (scene.walls ?? []).filter(isTaken).length;
+    return this.change(actor, `attach ${taken.length + walls} things to ${carrier.name}`, (tx) => {
+      for (const { kind, thing } of taken) tx.put(kind, { ...thing, attachedTo: carrierId });
+      if (walls > 0) {
+        const next = scene.walls.map((wall) => (isTaken(wall) ? { ...wall, attachedTo: carrierId } : wall));
+        tx.put("scene", { ...scene, walls: next });
+      }
+      return { count: taken.length + walls };
+    });
+  }
+
+  private detach(actor: Actor, { carrierId, things = [] }: CommandOf<"token.detach">) {
+    const named = things.map(({ kind, id }) => ({ kind, thing: this.find(kind, id) }));
+    const from = carrierId === undefined ? undefined : this.find("token", carrierId);
+    const who = from?.name ?? named.map(({ thing }) => ("name" in thing ? thing.name : thing.id)).join(", ");
+    return this.change(actor, `detach ${from ? "from " : ""}${who}`, (tx) => {
+      let count = from ? release(tx, new Set([from.id])) : 0;
+      for (const { kind, thing } of named) {
+        const { attachedTo, ...free } = tx.get(kind, thing.id) ?? thing;
+        if (attachedTo === undefined) continue;
+        tx.put(kind, free);
+        count++;
+      }
+      return { count };
+    });
+  }
+
   private lookFrom(tokenId: string) {
     const token = this.find("token", tokenId);
     const scene = this.find("scene", token.sceneId);
@@ -1811,7 +1961,13 @@ export class Table {
   private wayOf(passesWalls: boolean, scene: Scene, token: Token, path: readonly Position[]): Going {
     for (const position of path) this.assertInside(scene, position);
     const from = this.walks.placed(token).position;
-    const all = walks(token) ? wayThrough({ ...scene, walls: wallsOf(scene) }, sidesOf(token), [from, ...path]) : [];
+    // Nobody runs into the hull of their own ship.
+    const walls = wallsOf(scene).filter(
+      ({ attachedTo }) =>
+        attachedTo === undefined ||
+        !isCarriedBy(this.store, this.store.get("token", attachedTo) ?? { id: attachedTo }, token.id),
+    );
+    const all = walks(token) ? wayThrough({ ...scene, walls }, sidesOf(token), [from, ...path]) : [];
     if (!passesWalls && walks(token) && all.length === 0) {
       throw new TableError("blocked", "There is a wall in the way");
     }
@@ -1955,7 +2111,7 @@ export class Table {
       for (const one of going) this.arrive(tx, one);
       return { count: moves.length };
     });
-    for (const { token, way } of going) this.walks.begin(this.find("token", token.id), way);
+    this.beginWalks(going);
     for (const one of going) this.unleash(one);
     return result;
   }
@@ -2524,6 +2680,7 @@ export class Table {
       const owner = before ? before.playerId : actor.role === "player" ? actor.playerId : undefined;
       const { id: put } = tx.put("drawing", {
         ...drawing,
+        ...(before?.attachedTo ? { attachedTo: before.attachedTo } : {}),
         id: id ?? this.freeId(tx, "drawing", shape),
         ...(owner === undefined ? {} : { playerId: owner }),
       });
@@ -3380,6 +3537,7 @@ export class Table {
     let warnings: ReadonlyMap<string, string[]> = new Map();
     const outcome = this.store.transact(this.authorOf(actor), label, (tx) => {
       const result = run(tx);
+      carry(tx, this.store);
       this.sweep(tx);
       warnings = this.checkSheets(tx);
       return result;

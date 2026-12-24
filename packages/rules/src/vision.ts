@@ -25,6 +25,8 @@ export interface Wall {
   /** A door that players do not know about. */
   secret?: true | undefined;
   locked?: true | undefined;
+  /** The token that takes it along. */
+  attachedTo?: string | undefined;
 }
 
 export const stopsSight = ({ door, kind }: Wall): boolean =>
@@ -406,12 +408,24 @@ function forEachWithin(
 /** The same walls without any stretch drawn twice. A door wins over a wall. */
 export function tidyWalls(walls: readonly Wall[]): Wall[] {
   const doors = walls.filter(({ door }) => door !== undefined);
-  return [...walls.filter(({ door }) => door === undefined), ...doors].reduce<Wall[]>(placeWall, []);
+  return [...walls.filter(({ door }) => door === undefined), ...doors].reduce<Wall[]>(
+    // The hull of a ship leaves the wall of the harbour as it was.
+    (kept, wall) => [
+      ...kept.flatMap((other) =>
+        other.attachedTo === wall.attachedTo ? withoutStretch(other, wall) : [other],
+      ),
+      wall,
+    ],
+    [],
+  );
 }
 
 /** Adds a wall or a door in the place of whatever was drawn along the same stretch. */
 export function placeWall(walls: readonly Wall[], wall: Wall): Wall[] {
-  return [...walls.flatMap((other) => withoutStretch(other, wall)), wall];
+  const { attachedTo } = walls.find((other) => other.attachedTo && covers(other, wall)) ?? {};
+  // A door in the hull of a ship is part of the ship.
+  const placed = attachedTo === undefined || wall.attachedTo ? wall : { ...wall, attachedTo };
+  return [...walls.flatMap((other) => withoutStretch(other, wall)), placed];
 }
 
 /** Removes the wall that goes between two corners, in any direction. */
@@ -473,6 +487,13 @@ export function behind(
 export function joins(wall: Wall, a: Corner, b: Corner): boolean {
   const same = (one: Corner, other: Corner) => one.x === other.x && one.y === other.y;
   return (same(wall.from, a) && same(wall.to, b)) || (same(wall.from, b) && same(wall.to, a));
+}
+
+/** Whether a wall goes all along a stretch. */
+function covers({ from, to }: Wall, { from: a, to: b }: Wall): boolean {
+  if (side(from, to, a) !== 0 || side(from, to, b) !== 0) return false;
+  const along = ({ x, y }: Corner) => (x - from.x) * (to.x - from.x) + (y - from.y) * (to.y - from.y);
+  return [a, b].every((end) => along(end) >= 0 && along(end) <= along(to));
 }
 
 function withoutStretch(wall: Wall, { from: a, to: b }: Wall): Wall[] {

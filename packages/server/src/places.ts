@@ -45,6 +45,7 @@ export const LayerSchema = z
       .describe("Over the tokens, like a roof. It fades while somebody's own token is under it"),
     order: z.int().min(-1000).max(1000).optional().describe("The highest one is on top"),
     hidden: z.boolean().optional(),
+    attachedTo: IdSchema.optional().describe("The token that takes it along when it moves or turns"),
   })
   .describe("An image or a video over the map of a scene");
 
@@ -66,6 +67,7 @@ export const DrawingSchema = z
     arrow: z.boolean().optional().describe("A line that points at its end"),
     hidden: z.boolean().optional().describe("Only the GM sees it"),
     playerId: IdSchema.optional().describe("Who drew it, and can erase it"),
+    attachedTo: IdSchema.optional().describe("The token that takes it along when it moves or turns"),
   })
   .describe("Something drawn or written on the map");
 
@@ -81,6 +83,7 @@ export const PinSchema = z
     color: ColorSchema.default("#f2c14e"),
     journalId: IdSchema.optional().describe("The entry that it opens. Only who reads it sees the pin"),
     hidden: z.boolean().optional(),
+    attachedTo: IdSchema.optional().describe("The token that takes it along when it moves or turns"),
   })
   .describe("A mark on the map that opens an entry of the journal");
 
@@ -140,6 +143,7 @@ export const RegionSchema = z
     stops: z.boolean().optional().describe("Whoever walks into it stays on its first square"),
     once: z.boolean().optional(),
     off: z.boolean().optional().describe("Nothing happens there for now"),
+    attachedTo: IdSchema.optional().describe("The token that takes it along when it moves or turns"),
     does: z
       .array(DeedSchema)
       .max(10)

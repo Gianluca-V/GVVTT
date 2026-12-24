@@ -6,12 +6,14 @@ import { combatOf } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { Button, IconButton } from "../ui/controls";
+import { CargoBar, useCargo } from "./CargoBar";
 
 /** What can be done with several tokens at once. */
 export function SelectedGroup() {
   const { group, choose, isGm, run, scene, entries, duplicate, aimAt, targets, moves } = useTable();
   const [asking, setAsking] = useState(false);
   const { removeTokens } = useRemoval();
+  const cargo = useCargo();
   if (group.length === 0 || !scene) return null;
   const isAllHidden = group.every(({ hidden }) => hidden);
   const fighters = group.filter(({ actor }) => actor).map(({ id }) => id);
@@ -21,6 +23,7 @@ export function SelectedGroup() {
   const isFighting = combatOf(entries, scene.id) !== undefined;
   return (
     <section className="selected plate" aria-label={t.group.count(group.length)}>
+      {isGm && cargo.isOpen ? <CargoBar tokens={group} onClose={cargo.close} /> : null}
       <div className="selected-main">
         <div className="selected-who">
           <strong>{t.group.count(group.length)}</strong>
@@ -93,6 +96,7 @@ export function SelectedGroup() {
               >
                 {isAllHidden ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
               </IconButton>
+              {cargo.button}
               <IconButton label={`${t.group.copy} (Ctrl+D)`} kind="gm" onClick={duplicate}>
                 <Copy aria-hidden />
               </IconButton>

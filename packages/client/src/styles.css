@@ -3910,6 +3910,23 @@ button.row-name:hover {
   -webkit-line-clamp: 3;
 }
 
+.cargo {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.cargo p {
+  margin: 0;
+  color: var(--gv-ceniza);
+  font-size: 0.85rem;
+}
+
+.cargo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
 .selected .states {
   max-width: 34rem;
   max-height: 30vh;
@@ -4373,7 +4390,8 @@ button.row-name:hover {
   width: 7rem;
 }
 
-.map-tool-area {
+.map-tool-area,
+.map-tool-box {
   cursor: crosshair;
 }
 
@@ -4413,7 +4431,11 @@ button.row-name:hover {
 
 .layer {
   position: absolute;
-  transition: opacity 260ms ease-out;
+  /* As long as a token takes from one square to the next one, which may be taking it along. */
+  transition:
+    opacity 260ms ease-out,
+    left 150ms linear,
+    top 150ms linear;
 }
 
 .layer > * {

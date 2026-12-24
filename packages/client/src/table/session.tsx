@@ -71,6 +71,9 @@ export interface Editing {
   template?: object | undefined;
 }
 
+/** Whatever is inside goes along with a token. */
+export type Boxing = { for: "cargo"; carrierId: string };
+
 /** What somebody is looking at closely. */
 export type Subject =
   | { kind: "token" | "item" | "spell" | "feat"; id: string }
@@ -119,6 +122,9 @@ export interface TableSession {
   /** The area that somebody is about to place on the map. */
   placing: Draft | undefined;
   place(draft: Draft | undefined): void;
+  /** What the next box that the GM draws on the map is for. */
+  boxing: Boxing | undefined;
+  setBoxing(boxing: Boxing | undefined): void;
   /** The roll whose damage or healing is about to reach somebody. */
   applying: number | undefined;
   apply(rollId: number | undefined): void;
@@ -274,6 +280,7 @@ export function TableProvider({
   const copied = useRef<{ tokenIds: string[]; sceneId: string } | undefined>(undefined);
   const [targetIds, setTargetIds] = useState<readonly string[]>([]);
   const [placing, setPlacing] = useState<Draft>();
+  const [boxing, setBoxing] = useState<Boxing>();
   const [applying, setApplying] = useState<number>();
   const [openActor, setOpenActor] = useState<ActorRef>();
   const [tab, setTab] = useState<Tab>("sheet");
@@ -599,6 +606,8 @@ export function TableProvider({
       setPlacing(draft);
       if (draft) setFloor(undefined);
     },
+    boxing,
+    setBoxing,
     applying,
     apply: setApplying,
     controls,
