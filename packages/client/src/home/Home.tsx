@@ -18,10 +18,8 @@ import {
   saveOwnerKey,
   saveTable,
 } from "./saved";
-import { type Entry, entriesOf, idOf } from "./shelf";
+import { type Entry, entriesOf, idOf, ownerId } from "./shelf";
 import { useSights } from "./useSights";
-
-const OWNER = "gm";
 
 /**
  * The first page: the campaigns that this person runs or plays, which of them are open, and how to
@@ -50,10 +48,10 @@ export function Home({ waiting, refused }: { waiting?: string | undefined; refus
   const [isBusy, setBusy] = useState(false);
 
   const { sights, askAgain } = useSights([
-    ...(owner === undefined ? [] : [{ id: OWNER, origin: here, key: owner }]),
+    ...(owner === undefined ? [] : [{ id: ownerId(owner), origin: here, key: owner }]),
     ...tables.map((table) => ({ id: idOf(table), origin: table.origin, key: table.key })),
   ]);
-  const own = sights.get(OWNER) ?? { state: "looking" as const };
+  const own = sights.get(ownerId(owner ?? "")) ?? { state: "looking" as const };
   const entries = entriesOf(owner === undefined ? undefined : { origin: here, key: owner, sight: own }, tables, sights);
   const api = useMemo(() => createApi(owner ?? "", setNotice), [owner]);
 
@@ -84,6 +82,7 @@ export function Home({ waiting, refused }: { waiting?: string | undefined; refus
 
   const join = (joined: Joined) => {
     setOpen(undefined);
+    setNotice(undefined);
     if (joined.kind === "player") {
       const { origin, name } = joined.table;
       // A new key takes the place of the one that stopped working.
@@ -102,7 +101,7 @@ export function Home({ waiting, refused }: { waiting?: string | undefined; refus
     if (campaign === undefined) return;
     setBusy(true);
     await api.host(campaign, isOpen);
-    askAgain(OWNER);
+    askAgain(ownerId(owner ?? ""));
     setBusy(false);
   };
 
@@ -115,7 +114,7 @@ export function Home({ waiting, refused }: { waiting?: string | undefined; refus
     if (!made) return;
     setName(undefined);
     setOpen(undefined);
-    askAgain(OWNER);
+    askAgain(ownerId(owner ?? ""));
   };
 
   const isLooking = owner !== undefined && own.state === "looking";

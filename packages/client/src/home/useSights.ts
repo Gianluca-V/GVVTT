@@ -22,6 +22,8 @@ export function useSights(watched: readonly Watched[]) {
       if (wanted.has(id)) continue;
       lookout.stop();
       open.delete(id);
+      // Whoever comes back later is looked at again from the start.
+      setSights((known) => new Map([...known].filter(([one]) => one !== id)));
     }
     for (const [id, { origin, key }] of wanted) {
       if (open.has(id)) continue;

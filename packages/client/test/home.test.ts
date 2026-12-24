@@ -14,7 +14,7 @@ import {
   saveOwnerKey,
   saveTable,
 } from "../src/home/saved";
-import { entriesOf, idOf } from "../src/home/shelf";
+import { entriesOf, idOf, ownerId } from "../src/home/shelf";
 
 const KEY = "k".repeat(32);
 const HERE = "http://localhost:4000";
@@ -109,6 +109,12 @@ describe("the campaigns of a browser", () => {
     saveOwnerKey("secret");
     expect(localStorage.getItem("gvvtt:owner")).toBeNull();
     expect(ownerKey()).toBe("secret");
+  });
+
+  it("do not take the new key of the GM for the one that stopped working", () => {
+    const sights = new Map<string, Sight>([[ownerId("old"), { state: "refused" }]]);
+    expect(sights.get(ownerId("old"))).toEqual({ state: "refused" });
+    expect(sights.get(ownerId("new"))).toBeUndefined();
   });
 
   it("show their role and whether they are open", () => {

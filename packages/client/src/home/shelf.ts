@@ -18,6 +18,9 @@ export interface Entry {
 
 export const idOf = ({ origin, key }: Pick<Saved, "origin" | "key">): string => `${origin} ${key}`;
 
+/** Each key of the GM is looked at on its own: what is known of an old one says nothing of the next. */
+export const ownerId = (key: string): string => `gm ${key}`;
+
 /** Those of the GM of this server first, and then those that somebody joined. */
 export function entriesOf(
   owner: { origin: string; key: string; sight: Sight } | undefined,
