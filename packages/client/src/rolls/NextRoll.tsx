@@ -8,28 +8,36 @@ import { isBonus, type RollOptions } from "./request";
 
 const MODES: RollOptions["mode"][] = ["disadvantage", "normal", "advantage"];
 
+/** Whether the next roll has advantage. */
+export function RollModes() {
+  const { rollOptions, setRollOptions } = useTable();
+  return (
+    <div className="modes" role="group" aria-label={t.options.label}>
+      {MODES.map((option) => (
+        <button
+          key={option}
+          type="button"
+          className={`mode mode-${option}`}
+          aria-pressed={rollOptions.mode === option}
+          onClick={() => setRollOptions({ mode: option })}
+        >
+          {t.options[option]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** What changes in the next roll, whichever box it comes from. */
 export function NextRoll() {
   const { rollOptions, setRollOptions, targets, aim, isGm } = useTable();
-  const { mode, bonus, secret, blind, cover } = rollOptions;
+  const { bonus, secret, blind, cover } = rollOptions;
   const bonusId = useId();
   const invalid = !isBonus(bonus);
 
   return (
     <section className="next-roll" aria-label={t.options.label}>
-      <div className="modes" role="group" aria-label={t.options.label}>
-        {MODES.map((option) => (
-          <button
-            key={option}
-            type="button"
-            className={`mode mode-${option}`}
-            aria-pressed={mode === option}
-            onClick={() => setRollOptions({ mode: option })}
-          >
-            {t.options[option]}
-          </button>
-        ))}
-      </div>
+      <RollModes />
       <label className="next-bonus" htmlFor={bonusId}>
         {t.options.bonus}
         <input

@@ -1,5 +1,6 @@
 import type { Spell } from "./content";
 import type { NpcAction, NpcCasting } from "./creature";
+import type { CharacterSheet, KnownSpell } from "./derive";
 import type { Ability } from "./types";
 
 const ABILITY_NAMES: Readonly<Record<string, Ability>> = {
@@ -69,4 +70,52 @@ function printedSpells(text: string, spells: ReadonlyMap<string, Spell>): NpcCas
     }
   }
   return [...found.values()];
+}
+
+/** One way to pay for a spell. */
+export interface CastingWay {
+  /** Missing for the version that needs no slot. */
+  slotLevel?: number;
+  pact?: true;
+  /** As a ritual, which takes longer. */
+  free?: true;
+  /** How many times more. Missing when nothing counts them. */
+  left?: number;
+}
+
+/** What each way of casting a spell spends, from the cheapest. Rituals are the last ones. */
+export function castingWays(
+  sheet: { spellSlots: readonly number[]; pactMagic?: CharacterSheet["pactMagic"] },
+  { spell, uses, left = 0, slotLevel }: KnownSpell,
+  spent: {
+    spellSlotsSpent?: readonly number[] | undefined;
+    pactSlotsSpent?: number | undefined;
+    /** Creatures without slots cast what they know as many times as they want. */
+    isCreature?: boolean;
+  },
+): CastingWay[] {
+  const always = slotLevel === undefined ? {} : { slotLevel };
+  if (uses !== undefined) return [{ ...always, left }];
+  if (spell.level === 0 || (spent.isCreature && !sheet.spellSlots.some((count) => count > 0))) {
+    return [always];
+  }
+  const { pactMagic } = sheet;
+  const hasPact = pactMagic && pactMagic.slots > 0 && pactMagic.level >= spell.level;
+  return [
+    ...(hasPact
+      ? [
+          {
+            slotLevel: pactMagic.level,
+            pact: true as const,
+            left: Math.max(0, pactMagic.slots - (spent.pactSlotsSpent ?? 0)),
+          },
+        ]
+      : []),
+    ...sheet.spellSlots.flatMap((count, index) =>
+      count > 0 && index + 1 >= spell.level
+        ? [{ slotLevel: index + 1, left: Math.max(0, count - (spent.spellSlotsSpent?.[index] ?? 0)) }]
+        : [],
+    ),
+    ...(spell.ritual ? [{ free: true as const }] : []),
+  ];
 }

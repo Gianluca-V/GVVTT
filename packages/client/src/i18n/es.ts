@@ -680,6 +680,17 @@ export const es = {
     pieces: (count: number) => (count === 1 ? "1 pieza" : `${count} piezas`),
     gather: (count: number) => `Recoger la munición (${count})`,
   },
+  actions: {
+    title: "Acciones del token",
+    attacks: "Ataques",
+    spells: "Conjuros",
+    features: "Rasgos",
+    tests: "Tiradas",
+    slots: (name: string, left: number) =>
+      left === 0 ? `${name} · sin espacios` : `${name} · ${left === 1 ? "queda 1" : `quedan ${left}`}`,
+    against: (names: string) => `Contra ${names}`,
+    aim: "Sin objetivo: tocá la mira de otro token, o Shift + clic",
+  },
   casting: {
     atWill: (hasSlots: boolean): string => (hasSlots ? "Trucos y conjuros con espacios" : "A voluntad"),
     daily: (uses: number) => (uses === 1 ? "Una vez por día" : `${uses} veces por día cada uno`),

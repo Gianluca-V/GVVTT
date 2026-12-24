@@ -5,20 +5,19 @@ import {
   type KnownSpell,
   type Npc,
   type NpcSheet,
-  type PreparedSpell,
-  prepareSpell,
   SPELL_BUFFS,
 } from "@gvvtt/rules";
 import type { ActorRef } from "@gvvtt/server";
 import { BookOpen, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
-import { explainParts, explainStat } from "../rolls/explain";
+import { explainParts } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { Box } from "../ui/Box";
 import { Button, SelectField } from "../ui/controls";
 import { AreaButtons } from "./AreaButtons";
 import { Spellbook } from "./Spellbook";
+import { useCasting } from "./casting";
 import { damageFacts, RollButtons, Section, Tally, useActorPatch } from "./parts";
 
 export function Spells({
@@ -149,51 +148,14 @@ function Difficulties({ sheet }: { sheet: Caster }) {
 function SpellCard({
   actor,
   sheet,
-  known: { spell, prepared: isPrepared, uses, left, slotLevel: usual },
+  known,
 }: {
   actor: ActorRef;
   sheet: Caster & { spellSlots: number[]; pactMagic?: CharacterSheet["pactMagic"] };
   known: KnownSpell;
 }) {
-  const { roll, run, onMap } = useTable();
-  const pact = sheet.pactMagic;
-  const slots = sheet.spellSlots.flatMap((max, index) =>
-    max > 0 && index + 1 >= spell.level ? [index + 1] : [],
-  );
-  // Creatures without slots have nothing to choose.
-  const isFixed = uses !== undefined || (actor.kind === "npc" && slots.length === 0);
-  const choices = [
-    ...slots.map((level) => [String(level), t.sheet.spellLevel(level)] as const),
-    ...(pact && pact.level >= spell.level
-      ? [["pact", t.sheet.pactSlots(pact.level)] as const]
-      : []),
-    ...(spell.ritual ? [["free", t.sheet.ritual] as const] : []),
-  ];
-  const [chosen, setChosen] = useState<string>();
-  const slot = choices.find(([value]) => value === chosen)?.[0] ?? choices[0]?.[0];
-  const slotLevel = isFixed
-    ? usual
-    : slot === "pact"
-      ? pact?.level
-      : slot && slot !== "free"
-        ? Number(slot)
-        : undefined;
-  const upcast = slotLevel === undefined ? {} : { slotLevel };
-  const prepared = tryPrepare(sheet, spell.id, upcast);
-  const spec = { kind: "spell", spellId: spell.id, ...upcast } as const;
-  const healing = prepared?.healing;
-  const toHit = prepared?.attack && explainStat(prepared.attack.toHit);
-
-  const cast = () =>
-    run({
-      type: "spell.cast",
-      ...(actor.kind === "npc" ? { npcId: actor.id } : { characterId: actor.id }),
-      spellId: spell.id,
-      ...upcast,
-      ...(slot === "pact" ? { pact: true } : {}),
-      ...(slot === "free" ? { free: true } : {}),
-      ...onMap(actor),
-    });
+  const { spell, prepared: isPrepared, uses, left, slotLevel: usual } = known;
+  const { ways, way, choose, cast, canCast, prepared, rolls, spec } = useCasting(actor, sheet, known);
 
   return (
     <details className="spell">
@@ -221,42 +183,26 @@ function SpellCard({
           .join(" · ")}
       </p>
       {spell.description ? <p className="prose">{spell.description}</p> : null}
-      {spell.level > 0 && !isFixed ? (
+      {spell.level > 0 && (ways.length !== 1 || way?.left !== undefined) && uses === undefined ? (
         <div className="inline-form">
           <SelectField
             label={t.sheet.castWith}
-            value={slot}
-            choices={choices}
-            onChange={setChosen}
+            value={way?.key}
+            choices={ways.map(({ key, label }) => [key, label] as const)}
+            onChange={choose}
           />
-          <Button kind="primary" disabled={!slot} onClick={cast}>
+          <Button kind="primary" disabled={!canCast} onClick={cast}>
             {t.sheet.cast}
           </Button>
         </div>
       ) : (
         <div>
-          <Button kind="primary" disabled={left === 0} onClick={cast}>
+          <Button kind="primary" disabled={!canCast} onClick={cast}>
             {t.sheet.cast}
           </Button>
         </div>
       )}
-      <RollButtons
-        name={spell.name}
-        toHit={toHit}
-        damage={prepared?.damage ?? []}
-        healing={
-          healing && {
-            text: healing.formula,
-            lines: [
-              { label: t.sheet.heal, value: healing.formula },
-              ...explainParts(healing.parts),
-            ],
-          }
-        }
-        onAttack={() => roll({ type: "roll.attack", actor, attack: spec })}
-        onDamage={(critical) => roll({ type: "roll.damage", actor, attack: spec, critical })}
-        onHeal={() => roll({ type: "roll.healing", actor, spellId: spell.id, ...upcast })}
-      />
+      <RollButtons {...rolls} />
       <AreaButtons
         actor={actor}
         name={spell.name}
@@ -266,17 +212,4 @@ function SpellCard({
       />
     </details>
   );
-}
-
-/** Somebody may know a spell without being able to cast it. */
-function tryPrepare(
-  sheet: Caster,
-  spellId: string,
-  options: { slotLevel?: number },
-): PreparedSpell | undefined {
-  try {
-    return prepareSpell(sheet, spellId, options);
-  } catch {
-    return undefined;
-  }
 }

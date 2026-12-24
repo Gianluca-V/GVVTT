@@ -2,6 +2,7 @@ import {
   ammunitionFor,
   type Character,
   type CharacterSheet,
+  type Feature,
   HIGHEST_LEVEL,
   isFormula,
   LEVEL_EXPERIENCE,
@@ -143,6 +144,15 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
 }
 
 function Attacks({ actor, sheet }: { actor: ActorRef; sheet: CharacterSheet }) {
+  return (
+    <Section title={t.sheet.attacks}>
+      <Weapons actor={actor} sheet={sheet} />
+    </Section>
+  );
+}
+
+/** What they add to their next roll, and each weapon that they hold. */
+export function Weapons({ actor, sheet }: { actor: ActorRef; sheet: CharacterSheet }) {
   const { rollOptions, setRollOptions, entries } = useTable();
   const character = entries.get(`character:${actor.id}`) as Character;
   const optional = sheet.features.filter(
@@ -150,7 +160,7 @@ function Attacks({ actor, sheet }: { actor: ActorRef; sheet: CharacterSheet }) {
   );
   const { activate } = rollOptions;
   return (
-    <Section title={t.sheet.attacks}>
+    <>
       {optional.length ? (
         <fieldset className="check-row">
           <legend>{t.options.activate}</legend>
@@ -172,7 +182,7 @@ function Attacks({ actor, sheet }: { actor: ActorRef; sheet: CharacterSheet }) {
         <WeaponCard key={entryId} actor={actor} sheet={sheet} entryId={entryId} />
       ))}
       <WeaponCard actor={actor} sheet={sheet} />
-    </Section>
+    </>
   );
 }
 
@@ -300,7 +310,6 @@ function Resources({ character, sheet }: { character: Character; sheet: Characte
 function Features({ character, sheet }: { character: Character; sheet: CharacterSheet }) {
   const { content } = useTable();
   const actor = { kind: "character", id: character.id } as const;
-  const patch = useActorPatch(actor);
   const background = character.background && content.backgrounds.get(character.background);
   const featIds = new Set([
     ...(background && background.feat ? [background.feat] : []),
@@ -323,24 +332,8 @@ function Features({ character, sheet }: { character: Character; sheet: Character
         </p>
       ))}
       <div className="features">
-        {sheet.features.map(({ id, name, description, toggle }) => (
-          <Described key={id} name={name} description={description}>
-            {toggle ? (
-              <CheckField
-                label={t.sheet.active}
-                checked={character.activeFeatures.includes(id)}
-                onChange={(on) =>
-                  patch({
-                    activeFeatures: on
-                      ? [...character.activeFeatures, id]
-                      : character.activeFeatures.filter((other) => other !== id),
-                  })
-                }
-              />
-            ) : isPassive(id) ? null : (
-              <UseButton actor={actor} id={id} name={name} />
-            )}
-          </Described>
+        {sheet.features.map((feature) => (
+          <FeatureRow key={feature.id} character={character} feature={feature} />
         ))}
         {feats.map(({ id, name, description }) => (
           <Described key={`feat-${id}`} name={name} description={description}>
@@ -364,6 +357,32 @@ function Features({ character, sheet }: { character: Character; sheet: Character
 }
 
 /** What it has, and what it takes to go up. Tables that count milestones leave it alone. */
+/** What a feature says, and the button to use it or to have it active. */
+export function FeatureRow({ character, feature }: { character: Character; feature: Feature }) {
+  const actor = { kind: "character", id: character.id } as const;
+  const patch = useActorPatch(actor);
+  const { id, name, description, toggle } = feature;
+  return (
+    <Described name={name} description={description}>
+      {toggle ? (
+        <CheckField
+          label={t.sheet.active}
+          checked={character.activeFeatures.includes(id)}
+          onChange={(on) =>
+            patch({
+              activeFeatures: on
+                ? [...character.activeFeatures, id]
+                : character.activeFeatures.filter((other) => other !== id),
+            })
+          }
+        />
+      ) : isPassive(id) ? null : (
+        <UseButton actor={actor} id={id} name={name} />
+      )}
+    </Described>
+  );
+}
+
 function Experience({ character, level }: { character: Character; level: number }) {
   const patch = useActorPatch({ kind: "character", id: character.id });
   const { experience } = character;

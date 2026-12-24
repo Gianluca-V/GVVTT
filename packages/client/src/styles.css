@@ -3710,7 +3710,7 @@ button.row-name:hover {
     gap: 0.75rem;
   }
 
-  .selected:not(.selected-drawing) .button-plain {
+  .selected:not(.selected-drawing) .selected-actions .button-plain {
     display: none;
   }
 
@@ -3925,6 +3925,145 @@ button.row-name:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
+}
+
+.actions-bar,
+.actions-list,
+.actions-list section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.actions-list {
+  max-height: min(34vh, 17rem);
+  padding: 0.25rem 0.5rem 0.25rem 0;
+  border-bottom: 1px solid var(--gv-hierro);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* It is as wide as the rest of the plate, and never makes it wider by itself. */
+.actions-bar {
+  contain: inline-size;
+  min-width: min(33rem, 100vw - 3.5rem);
+}
+
+@media (max-width: 48rem) {
+  /* The sheet is right below, and there is no room for both and the map. */
+  .screen:has(.panel:not(.panel-folded)) .actions-bar {
+    display: none;
+  }
+
+  .actions-kinds {
+    flex-wrap: nowrap;
+  }
+
+  .actions-kinds .button {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 0.125rem;
+    min-width: 0;
+    padding: 0.25rem;
+    font-size: 0.875rem;
+  }
+}
+
+.actions-list section > h4 {
+  color: var(--gv-ceniza);
+}
+
+.actions-list .button {
+  min-height: 2rem;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.9375rem;
+  white-space: normal;
+}
+
+/* Everything about an attack or a spell goes in one line when it fits. */
+.actions-list .attack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.actions-list .attack + .attack {
+  padding-top: 0.375rem;
+}
+
+.actions-list .attack > header {
+  flex: 1 1 9rem;
+  line-height: 1.2;
+}
+
+.actions-list .attack > header p {
+  font-size: 0.875rem;
+}
+
+.actions-list .attack-actions {
+  gap: 0.25rem;
+}
+
+.actions-list .attack-sums,
+.actions-list .attack > .check-row {
+  flex: 1 0 100%;
+}
+
+.actions-list .attack > .field > :first-child {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.actions-list .attack select {
+  min-height: 2rem;
+  padding-block: 0.125rem;
+}
+
+@media (pointer: coarse) {
+  .actions-list .button,
+  .actions-list .attack select {
+    min-height: 2.5rem;
+  }
+}
+
+/* The panel already has them, unless it is out of the way. */
+.screen:has(.panel:not(.panel-folded)) .actions-next .modes {
+  display: none;
+}
+
+.actions-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+}
+
+.actions-next .modes {
+  flex: none;
+}
+
+.actions-next p {
+  overflow: hidden;
+  color: var(--gv-ceniza);
+}
+
+.actions-next p svg {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.3em;
+  vertical-align: -0.1em;
+}
+
+.actions-kinds,
+.actions-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
 }
 
 .selected .states {
@@ -4811,7 +4950,8 @@ text.drawing {
   border-left: 3px solid var(--gv-oro);
 }
 
-.reaction header svg {
+.reaction header strong svg {
+  display: inline-block;
   width: 1em;
   height: 1em;
   color: var(--gv-llama);

@@ -23,6 +23,7 @@ import { t } from "../i18n";
 import { AskDialog } from "../rolls/Requests";
 import { type OwnStates, StatePicker } from "../sheet/States";
 import { turnCommand } from "../prep/place";
+import { ActionBar } from "./ActionBar";
 import { CargoBar, useCargo } from "./CargoBar";
 import { cargoOf } from "./cargo";
 import { combatOf, type SeenToken } from "../table/model";
@@ -91,6 +92,7 @@ export function SelectedToken() {
           ))}
         </ul>
       ) : null}
+      {mine ? <ActionBar actor={mine} /> : null}
       <div className="selected-main">
         <div className="selected-who">
           <strong>{name}</strong>

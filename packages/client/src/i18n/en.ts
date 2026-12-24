@@ -646,6 +646,16 @@ export const en: Strings = {
     pieces: (count) => (count === 1 ? "1 piece" : `${count} pieces`),
     gather: (count) => `Pick up the ammunition (${count})`,
   },
+  actions: {
+    title: "Actions of the token",
+    attacks: "Attacks",
+    spells: "Spells",
+    features: "Features",
+    tests: "Rolls",
+    slots: (name, left) => (left === 0 ? `${name} · no slots` : `${name} · ${left} left`),
+    against: (names) => `Against ${names}`,
+    aim: "No target: touch the crosshair of another token, or Shift + click",
+  },
   casting: {
     atWill: (hasSlots) => (hasSlots ? "Cantrips and spells with slots" : "At will"),
     daily: (uses) => (uses === 1 ? "Once a day" : `${uses} times a day each`),

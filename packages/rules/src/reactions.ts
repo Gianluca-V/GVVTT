@@ -1,7 +1,8 @@
 import { weaponAttack } from "./attacks";
+import { castingWays } from "./casting";
 import type { Character } from "./character";
 import type { NpcAction } from "./creature";
-import type { CharacterSheet } from "./derive";
+import type { CharacterSheet, KnownSpell } from "./derive";
 import type { Npc, NpcSheet } from "./npc";
 import type { RolledDamageType } from "./types";
 
@@ -80,14 +81,15 @@ export function reactionsTo(reactor: Reactor, event: ReactionEvent): ReactionOpt
     if (isWorn && reactor.npc.rechargeSpent?.includes(action.id)) continue;
     options.push({ kind: "ability", name: action.name, abilityId: action.id });
   }
-  for (const { spell, prepared } of reactor.sheet.spells) {
+  for (const known of reactor.sheet.spells) {
+    const { spell, prepared } = known;
     if (!prepared || !isReaction(spell.castingTime)) continue;
     const isSelf = spell.range === 0;
     if (!isSelf && (!event.sees || event.distance > spell.range)) continue;
     const text = `${spell.castingTime} — ${isSelf ? spell.description : ""}`;
     const waits =
       event.kind === "casts" ? CASTS.test(spell.castingTime) : waitsFor(text, event) && !CASTS.test(spell.castingTime);
-    const slot = waits ? cheapest(reactor, spell.id, spell.level) : undefined;
+    const slot = waits ? cheapest(reactor, known) : undefined;
     if (slot) options.push({ kind: "spell", name: spell.name, spellId: spell.id, ...slot });
   }
   if (!isWorn && event.kind === "hit") {
@@ -99,27 +101,13 @@ export function reactionsTo(reactor: Reactor, event: ReactionEvent): ReactionOpt
 }
 
 /** The lowest slot that is left for a spell, or nothing when it cannot be cast. */
-function cheapest(
-  reactor: Reactor,
-  spellId: string,
-  level: number,
-): { slotLevel?: number; pact?: true } | undefined {
-  if (level === 0) return {};
-  const { spellSlots, spells } = reactor.sheet;
-  if ("npc" in reactor) {
-    const { uses, left = 0, slotLevel } = spells.find(({ spell }) => spell.id === spellId) ?? {};
-    const always = slotLevel === undefined ? {} : { slotLevel };
-    if (uses !== undefined) return left > 0 ? always : undefined;
-    if (!spellSlots.some((count) => count > 0)) return always;
-  }
-  const spent = "npc" in reactor ? (reactor.npc.spellSlotsSpent ?? []) : reactor.character.spellSlotsSpent;
-  if (!("npc" in reactor)) {
-    const { pactMagic } = reactor.sheet;
-    const isLeft = pactMagic && pactMagic.slots > reactor.character.pactSlotsSpent;
-    if (isLeft && pactMagic.level >= level) return { slotLevel: pactMagic.level, pact: true };
-  }
-  const index = spellSlots.findIndex((count, at) => at + 1 >= level && count > (spent[at] ?? 0));
-  return index < 0 ? undefined : { slotLevel: index + 1 };
+function cheapest(reactor: Reactor, known: KnownSpell): { slotLevel?: number; pact?: true } | undefined {
+  const spent = "npc" in reactor ? { ...reactor.npc, isCreature: true } : reactor.character;
+  const ways = castingWays(reactor.sheet, known, spent);
+  const way = ways.find(({ left, free }) => !free && left !== 0);
+  if (!way) return undefined;
+  const { slotLevel, pact } = way;
+  return { ...(slotLevel === undefined ? {} : { slotLevel }), ...(pact ? { pact } : {}) };
 }
 
 /** The melee attacks that somebody could make against whoever walks away, and how far each reaches. */
