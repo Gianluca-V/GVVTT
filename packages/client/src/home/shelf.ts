@@ -27,12 +27,14 @@ export function entriesOf(
   saved: readonly Saved[],
   sights: ReadonlyMap<string, Sight>,
 ): Entry[] {
-  const own = owner?.sight.state === "seen" ? owner.sight.doors : [];
+  const sight = owner?.sight;
+  const isAway = sight?.state === "away";
+  const own = (sight && "doors" in sight && sight.doors) || [];
   return [
     ...own.map((door): Entry => ({
       ...{ id: `gm ${door.campaign}`, origin: owner?.origin ?? "", key: owner?.key ?? "" },
-      ...{ campaign: door.campaign, name: door.name, role: door.role, people: door.people },
-      state: door.isHosted ? "hosted" : "offline",
+      ...{ campaign: door.campaign, name: door.name, role: door.role, people: isAway ? [] : door.people },
+      state: door.isHosted && !isAway ? "hosted" : "offline",
     })),
     ...saved.map((table): Entry => {
       const sight = sights.get(idOf(table)) ?? { state: "looking" };

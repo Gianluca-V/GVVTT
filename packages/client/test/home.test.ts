@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { type Actor, Campaigns, type LiveServer, startLiveServer } from "@gvvtt/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { joinedBy } from "../src/home/JoinForm";
-import { Lookout, type Sight } from "../src/home/lookout";
+import { followed, Lookout, type Sight } from "../src/home/lookout";
 import {
   forgetTable,
   ownerKey,
@@ -134,6 +134,23 @@ describe("the campaigns of a browser", () => {
     expect(list({ state: "seen", doors: [{ ...door, people: [] }] })[1]).toMatchObject({
       ...{ name: "Otra", role: "assistant", as: "Beto", state: "offline" },
     });
+  });
+});
+
+describe("the campaigns of a server that stops answering", () => {
+  const seen: Sight = {
+    state: "seen",
+    doors: [{ campaign: "main", name: "La mina", role: "gm", isHosted: true, people: ["GM"] }],
+  };
+
+  it("stay in the list of the GM, offline", () => {
+    // Every new attempt that fails says the same again.
+    const away = followed(followed(seen, { state: "away" }), { state: "away" });
+    const [entry] = entriesOf({ origin: HERE, key: "gm", sight: away }, [], new Map());
+    expect(entry).toMatchObject({ name: "La mina", role: "gm", state: "offline", people: [] });
+    expect(followed(away, seen)).toBe(seen);
+    expect(followed(undefined, { state: "away" })).toEqual({ state: "away" });
+    expect(followed(seen, { state: "refused" })).toEqual({ state: "refused" });
   });
 });
 

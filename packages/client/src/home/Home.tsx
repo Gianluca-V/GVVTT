@@ -118,8 +118,8 @@ export function Home({ waiting, refused }: { waiting?: string | undefined; refus
   };
 
   const isLooking = owner !== undefined && own.state === "looking";
-  const isEmpty = entries.length === 0 && !isLooking;
   const isAway = owner !== undefined && own.state === "away";
+  const isEmpty = entries.length === 0 && !isLooking && !isAway;
 
   return (
     <main className="home">
@@ -159,7 +159,7 @@ export function Home({ waiting, refused }: { waiting?: string | undefined; refus
                 key={entry.id}
                 entry={entry}
                 isWaiting={waiting !== undefined && entry.key === waiting && entry.origin === here}
-                isBusy={isBusy}
+                isBusy={isBusy || (isAway && entry.role === "gm")}
                 onChoose={(isChosen) => setChosen(isChosen ? index : -1)}
                 onHost={(isOpen) => host(entry, isOpen)}
                 onForget={() => setForgetting(entry)}
@@ -278,7 +278,7 @@ function Plate({
             <Button kind="gm" disabled={isBusy} onClick={() => onHost(true)}>
               {t.home.host}
             </Button>
-            <Button onClick={() => enter(entry)} title={t.home.prepareHint}>
+            <Button disabled={isBusy} onClick={() => enter(entry)} title={t.home.prepareHint}>
               {t.home.prepare}
             </Button>
           </>

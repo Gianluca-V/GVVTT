@@ -7,10 +7,16 @@ export type Sight =
   | { state: "seen"; doors: readonly Door[] }
   /** The key is of nobody any more. */
   | { state: "refused" }
-  /** There is no server where it was. */
-  | { state: "away" }
+  /** There is no server where it was. Its campaigns are those of the last time that it answered. */
+  | { state: "away"; doors?: readonly Door[] }
   /** A safe page cannot ask a server without a certificate. */
   | { state: "unknown" };
+
+/** What is known after something new: a server that goes away still had its campaigns. */
+export function followed(known: Sight | undefined, sight: Sight): Sight {
+  if (sight.state !== "away" || !known || !("doors" in known) || !known.doors) return sight;
+  return { state: "away", doors: known.doors };
+}
 
 /** Same value as CLOSE_UNAUTHORIZED in the server, which cannot be loaded in a browser. */
 const CLOSE_UNAUTHORIZED = 4001;

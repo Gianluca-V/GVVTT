@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Lookout, type Sight } from "./lookout";
+import { followed, Lookout, type Sight } from "./lookout";
 
 export interface Watched {
   id: string;
@@ -27,7 +27,8 @@ export function useSights(watched: readonly Watched[]) {
     }
     for (const [id, { origin, key }] of wanted) {
       if (open.has(id)) continue;
-      const tell = (sight: Sight) => setSights((known) => new Map(known).set(id, sight));
+      const tell = (sight: Sight) =>
+        setSights((known) => new Map(known).set(id, followed(known.get(id), sight)));
       open.set(id, new Lookout(origin, key, tell));
     }
   }, [ids]);
