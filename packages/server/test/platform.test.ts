@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import {
+  CLOSE_OFFLINE,
+  CLOSE_UNAUTHORIZED,
   type Actor,
   type Backup,
   type CampaignInfo,
@@ -133,6 +135,7 @@ describe("campaigns", () => {
     store.close();
     now = new Date("2026-12-23T12:00:00.000Z");
     campaigns = new Campaigns(folder, { now: () => new Date(now) });
+    campaigns.host("main", true);
     server = await startLiveServer(campaigns, {
       gmKey: "gm-key",
       port: 0,
@@ -193,6 +196,7 @@ describe("campaigns", () => {
     const made = await json<CampaignInfo>("POST", "/campaigns", "gm-key", '{"name":"Costa Ébano"}');
     expect(made).toEqual({ id: "costa-ebano", name: "Costa Ébano", players: 0 });
     const { key } = invite("Ana", "costa-ebano");
+    await json("POST", "/campaigns/costa-ebano/host");
     expect(await json("GET", "/campaigns")).toEqual({
       campaigns: [{ id: "main", name: "La primera", players: 0 }, { ...made, players: 1 }],
     });
@@ -210,6 +214,63 @@ describe("campaigns", () => {
     await expect.poll(() => player.messages.filter(({ type }) => type === "patch").length).toBe(2);
     expect(first.messages).toHaveLength(before);
     for (const { socket } of [player, first, other]) socket.close();
+  });
+
+  it("let nobody in but the GM until they are hosted", async () => {
+    const { key } = invite("Ana");
+    const { playerId, key: helper } = invite("Beto");
+    gm({ type: "player.update", playerId, patch: { role: "assistant" } });
+    const owner = enter({ key: "gm-key" });
+    expect(await owner.until("hosting")).toEqual({ type: "hosting", isHosted: true });
+    const player = enter({ key });
+    const assistant = enter({ key: helper });
+    await Promise.all([player.until("patch"), assistant.until("patch")]);
+
+    await json("DELETE", "/campaigns/main/host");
+    expect(await player.closed).toBe(CLOSE_OFFLINE);
+    expect(await assistant.closed).toBe(CLOSE_OFFLINE);
+    expect(owner.messages).toContainEqual({ type: "hosting", isHosted: false });
+    expect(await enter({ key }).closed).toBe(CLOSE_OFFLINE);
+    expect(await enter({ key: "another" }).closed).toBe(CLOSE_UNAUTHORIZED);
+    // Nor by the other doors.
+    expect((await ask("GET", "/modules", key)).status).toBe(401);
+    expect((await ask("POST", "/campaigns/main/host", key)).status).toBe(401);
+    // The GM sees it as Ana does, also while nobody else is there.
+    const watching = enter({ key: "gm-key", as: "ana" });
+    await watching.until("patch");
+    expect(watching.messages.some(({ type }) => type === "hosting")).toBe(false);
+
+    await json("POST", "/campaigns/main/host");
+    expect((await ask("POST", "/campaigns/main/host", key)).status).toBe(403);
+    const again = enter({ key });
+    await again.until("patch");
+    for (const { socket } of [owner, again, watching]) socket.close();
+  });
+
+  it("tell from outside what a key opens, and nothing else", async () => {
+    await json("POST", "/campaigns", "gm-key", '{"name":"La mina"}');
+    const { key } = invite("Ana");
+    const look = async (key: string) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${server.port}/live`);
+      const answer = new Promise<unknown>((resolve) => {
+        socket.on("open", () => socket.send(JSON.stringify({ type: "look", key })));
+        socket.on("message", (raw) => resolve(JSON.parse(String(raw)).doors));
+        socket.on("close", resolve);
+      });
+      const told = await answer;
+      socket.close();
+      return told;
+    };
+    const there = enter({ key: "gm-key" });
+    await there.until("people");
+    const first = { campaign: "main", name: "La primera", isHosted: true, people: ["GM"] };
+    const mine = { campaign: "la-mina", name: "La mina", isHosted: false, people: [] };
+    expect(await look("gm-key")).toEqual([{ ...first, role: "gm" }, { ...mine, role: "gm" }]);
+    expect(await look(key)).toEqual([{ ...first, role: "player", as: "Ana" }]);
+    expect(await look("another")).toBe(CLOSE_UNAUTHORIZED);
+    await json("DELETE", "/campaigns/main/host");
+    expect(await look(key)).toEqual([{ ...first, role: "player", as: "Ana", isHosted: false, people: [] }]);
+    there.socket.close();
   });
 
   it("come back when the server starts again, and are deleted without being lost", async () => {

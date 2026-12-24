@@ -24,6 +24,8 @@ const ClientMessageSchema = z.discriminatedUnion("type", [
     /** Where the GM wants to go. The key of a player already says it. */
     campaign: z.string().max(100).optional(),
   }),
+  /** Asks what a key opens, without coming in. It can be asked again and again. */
+  z.strictObject({ type: z.literal("look"), key: z.string().min(1).max(200) }),
   z.strictObject({ type: z.literal("command"), id: z.int().min(0), command: z.unknown() }),
   z.strictObject({
     type: z.literal("hand"),
@@ -37,6 +39,19 @@ const ClientMessageSchema = z.discriminatedUnion("type", [
 ]);
 
 type ClientMessage = z.infer<typeof ClientMessageSchema>;
+
+/** A campaign as somebody sees it from outside. */
+export interface Door {
+  campaign: string;
+  name: string;
+  role: "gm" | "assistant" | "player";
+  /** Who the key is for, when it is not the GM. */
+  as?: string;
+  /** Whether others than the GM can come in. */
+  isHosted: boolean;
+  /** Who is there now. Nobody is told while it is closed to them. */
+  people: string[];
+}
 
 export type ServerMessage =
   | {
@@ -53,6 +68,10 @@ export type ServerMessage =
     }
   | VoiceMessage
   | PeopleMessage
+  /** What a key opens: every campaign for the GM, and their own for the others. */
+  | { type: "doors"; doors: Door[] }
+  /** Only for the GM: whether the players can come in. */
+  | { type: "hosting"; isHosted: boolean }
   /** Changes to the view of this person; the first one contains everything. */
   | { type: "patch"; set: Record<string, unknown>; remove: string[] }
   /** Something to show once. Whoever is not there misses it. */
@@ -63,6 +82,8 @@ export type ServerMessage =
 
 /** Close code for a missing, wrong or replaced key. */
 export const CLOSE_UNAUTHORIZED = 4001;
+/** Close code for a good key of a campaign that the GM does not host now. */
+export const CLOSE_OFFLINE = 4002;
 /** Standard close code for a message that breaks the protocol. */
 const CLOSE_INVALID = 1008;
 /** Standard close code for something that begins again: whoever was there comes back. */
@@ -93,7 +114,12 @@ interface Seat {
   campaign: string;
   table: Table;
   actor: Actor;
+  isHosted: boolean;
+  /** Their key is good, but the GM does not host the campaign now. */
+  isShut: boolean;
 }
+
+const isOwner = (actor: Actor): boolean => actor.role === "gm" && actor.assistant === undefined;
 
 /** An assistant is there as themselves, although they do what the GM does. */
 const personOf = (actor: Actor): string =>
@@ -123,9 +149,19 @@ class Place {
 
   /** Only to those for whom something changed. */
   showPeople(): void {
-    const nameOf = (id: string) => this.table.store.get("player", id)?.name ?? "GM";
-    this.each((connection) => connection.showPeople(this.people, nameOf));
+    this.each((connection) => connection.showPeople(this.people, this.nameOf));
   }
+
+  names(): string[] {
+    return this.people.list(undefined, this.nameOf).map(({ name }) => name);
+  }
+
+  /** After the GM opens or closes the campaign. */
+  showHosting(isHosted: boolean): void {
+    this.each((connection) => connection.showHosting(isHosted));
+  }
+
+  private readonly nameOf = (id: string) => this.table.store.get("player", id)?.name ?? "GM";
 
   close(): void {
     for (const stop of this.stops) stop();
@@ -142,29 +178,42 @@ export async function startLiveServer(
   { gmKey, port, host = "127.0.0.1", stun, ...web }: LiveServerOptions,
 ): Promise<LiveServer> {
   const hall: Hall = where instanceof Table ? hallOf(where) : where;
+  const seat = (key: string, campaign: string, table: Table, actor: Actor): Seat => ({
+    key,
+    campaign,
+    table,
+    actor,
+    isHosted: hall.isHosted(campaign),
+    isShut: !isOwner(actor) && !hall.isHosted(campaign),
+  });
   /** The GM goes to the campaign that they say, or to the first one. */
   const find = (key: string, wanted?: string): Seat | undefined => {
     const ids = hall.ids();
     if (sameKey(key, gmKey)) {
       const campaign = wanted !== undefined && ids.includes(wanted) ? wanted : ids[0];
       const table = campaign === undefined ? undefined : hall.get(campaign);
-      return campaign && table ? { key, campaign, table, actor: { role: "gm", name: "GM" } } : undefined;
+      return campaign && table ? seat(key, campaign, table, { role: "gm", name: "GM" }) : undefined;
     }
     for (const campaign of ids) {
       const table = hall.get(campaign);
       const actor = table?.authenticate(key);
-      if (table && actor) return { key, campaign, table, actor };
+      if (table && actor) return seat(key, campaign, table, actor);
     }
     return undefined;
+  };
+  /** Only whoever can be at a table now does anything there. */
+  const inside = (key: string): Seat | undefined => {
+    const found = find(key);
+    return found?.isShut ? undefined : found;
   };
   const platform =
     where instanceof Table || !web.assetsFolder
       ? undefined
       : new Platform(where, web.assetsFolder, (key) => {
           if (sameKey(key, gmKey)) return { actor: { role: "gm", name: "GM" } };
-          return find(key);
+          return inside(key);
         });
-  const http = createServer(createWebHandler(web, (key) => find(key)?.actor, platform));
+  const http = createServer(createWebHandler(web, (key) => inside(key)?.actor, platform));
   const sockets = new WebSocketServer({ server: http, path: "/live", maxPayload: MAX_MESSAGE });
   // The HTTP server reports its errors below; without this, they would also stop the process.
   sockets.on("error", () => {});
@@ -177,8 +226,18 @@ export async function startLiveServer(
     return place;
   };
 
+  const look = (key: string): Door[] | undefined => {
+    const own = find(key);
+    if (!own) return undefined;
+    const ids = isOwner(own.actor) ? hall.ids() : [own.campaign];
+    return ids.flatMap((id): Door[] => {
+      const table = hall.get(id);
+      return table ? [doorOf(own, id, table, hall.isHosted(id), places.get(table)?.names() ?? [])] : [];
+    });
+  };
+
   sockets.on("connection", (socket) => {
-    const connection = new Connection(socket, find, sit, stun);
+    const connection = new Connection(socket, find, look, sit, stun);
     connections.add(connection);
     socket.on("close", () => {
       connections.delete(connection);
@@ -190,6 +249,11 @@ export async function startLiveServer(
     places.delete(table);
     place?.close();
     for (const connection of place?.connections ?? []) connection.restart();
+  });
+
+  const unhosted = hall.onHosted((id) => {
+    const table = hall.get(id);
+    if (table) places.get(table)?.showHosting(hall.isHosted(id));
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -207,6 +271,7 @@ export async function startLiveServer(
     async close() {
       clearInterval(heartbeat);
       unwatch();
+      unhosted();
       for (const place of places.values()) place.close();
       for (const socket of sockets.clients) socket.terminate();
       await new Promise((resolve) => sockets.close(resolve));
@@ -215,6 +280,19 @@ export async function startLiveServer(
       http.closeAllConnections();
       await closed;
     },
+  };
+}
+
+function doorOf({ actor }: Seat, campaign: string, table: Table, isHosted: boolean, people: string[]): Door {
+  const name = table.store.get("campaign", "main")?.name ?? campaign;
+  if (isOwner(actor)) return { campaign, name, role: "gm", isHosted, people };
+  return {
+    campaign,
+    name,
+    role: actor.role === "gm" ? "assistant" : "player",
+    as: table.nameOf(actor),
+    isHosted,
+    people: isHosted ? people : [],
   };
 }
 
@@ -230,6 +308,7 @@ class Connection {
   constructor(
     private readonly socket: WebSocket,
     private readonly find: (key: string, campaign?: string) => Seat | undefined,
+    private readonly look: (key: string) => Door[] | undefined,
     private readonly sit: (connection: Connection, table: Table) => Place,
     private readonly stun: string[] | undefined,
   ) {
@@ -274,6 +353,10 @@ class Connection {
       this.reject();
       return;
     }
+    if (seat.isShut) {
+      this.shut();
+      return;
+    }
     const { actor } = seat;
     // Somebody began or stopped helping the GM: the page is another one.
     if (actor.role !== before.role) {
@@ -304,6 +387,13 @@ class Connection {
     }
   }
 
+  showHosting(isHosted: boolean): void {
+    if (!this.session) return;
+    if (this.session.as === undefined && isOwner(this.session.actor)) {
+      this.send({ type: "hosting", isHosted });
+    } else this.refresh();
+  }
+
   show(staged: StagedCue): void {
     if (!this.session) return;
     const cue = cueFor(this.session.table, this.session.actor, staged);
@@ -330,9 +420,20 @@ class Connection {
   private receive(text: string): void {
     const message = parseMessage(text);
     if (!this.session) {
+      if (message?.type === "look") {
+        const doors = this.look(message.key);
+        clearTimeout(this.helloTimer);
+        if (doors) this.send({ type: "doors", doors });
+        else this.reject();
+        return;
+      }
       const seat = message?.type === "hello" ? this.seatOf(message) : undefined;
       if (message?.type !== "hello" || !seat) {
         this.reject();
+        return;
+      }
+      if (seat.isShut) {
+        this.shut();
         return;
       }
       clearTimeout(this.helloTimer);
@@ -349,6 +450,7 @@ class Connection {
         now: Date.now(),
         ...(this.stun?.length ? { stun: this.stun } : {}),
       });
+      if (as === undefined && isOwner(actor)) this.send({ type: "hosting", isHosted: seat.isHosted });
       this.refresh();
       // Whoever only looks at the table as somebody else is not another one there.
       if (as === undefined) this.place.people.sit(this, personOf(actor));
@@ -428,6 +530,12 @@ class Connection {
   private reject(): void {
     this.session = undefined;
     this.socket.close(CLOSE_UNAUTHORIZED, "unauthorized");
+  }
+
+  /** The page waits, and comes in when the GM hosts the campaign. */
+  private shut(): void {
+    this.session = undefined;
+    this.socket.close(CLOSE_OFFLINE, "offline");
   }
 
   send(message: ServerMessage): void {

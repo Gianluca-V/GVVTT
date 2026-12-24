@@ -92,6 +92,10 @@ export class Platform {
       case "DELETE ":
         this.campaigns.remove(id);
         return this.send(response, 200, {});
+      case "POST host":
+      case "DELETE host":
+        this.campaigns.host(id, method === "POST");
+        return this.send(response, 200, {});
       case "POST import":
         return this.import(asked, id);
       case "GET backups":

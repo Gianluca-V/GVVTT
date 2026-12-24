@@ -21,12 +21,17 @@ export interface Hall {
   get(id: string): Table | undefined;
   /** Tells about a table that closes, or that begins again from another moment. */
   onGone(listener: (table: Table) => void): () => void;
+  /** Whether others than the GM can come in. */
+  isHosted(id: string): boolean;
+  onHosted(listener: (id: string) => void): () => void;
 }
 
 export const hallOf = (table: Table): Hall => ({
   ids: () => [FIRST],
   get: (id) => (id === FIRST ? table : undefined),
   onGone: () => () => {},
+  isHosted: () => true,
+  onHosted: () => () => {},
 });
 
 export interface CampaignInfo {
@@ -58,6 +63,9 @@ const BACKUP = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z-(hand|daily|bef
 export class Campaigns implements Hall {
   private readonly open = new Map<string, Table>();
   private readonly listeners = new Set<(table: Table) => void>();
+  /** Only while the server runs: the GM decides again each time who can come in. */
+  private readonly hosted = new Set<string>();
+  private readonly doormen = new Set<(id: string) => void>();
   private readonly timer: NodeJS.Timeout;
 
   constructor(
@@ -89,6 +97,24 @@ export class Campaigns implements Hall {
     return () => this.listeners.delete(listener);
   }
 
+  isHosted(id: string): boolean {
+    return this.hosted.has(id);
+  }
+
+  /** Opens a campaign to its players, or leaves the GM alone in it. */
+  host(id: string, isOpen: boolean): void {
+    this.find(id);
+    if (this.isHosted(id) === isOpen) return;
+    if (isOpen) this.hosted.add(id);
+    else this.hosted.delete(id);
+    for (const listener of this.doormen) listener(id);
+  }
+
+  onHosted(listener: (id: string) => void): () => void {
+    this.doormen.add(listener);
+    return () => this.doormen.delete(listener);
+  }
+
   list(): CampaignInfo[] {
     return [...this.open].map(([id, { store }]) => ({
       id,
@@ -117,6 +143,7 @@ export class Campaigns implements Hall {
     this.find(id);
     if (this.open.size === 1) throw new TableError("invalid", "The only campaign cannot be deleted");
     this.stop(id);
+    this.hosted.delete(id);
     const folder = join(this.folder, "deleted", `${id}-${stamp(this.now())}`);
     mkdirSync(folder, { recursive: true });
     renameSync(this.fileOf(id), join(folder, "campaign.sqlite"));

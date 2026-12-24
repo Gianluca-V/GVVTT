@@ -136,6 +136,7 @@ describe("campaigns from the page", () => {
   const open = async () => {
     const folder = mkdtempSync(join(tmpdir(), "gvvtt-client-"));
     const campaigns = new Campaigns(folder);
+    campaigns.host("main", true);
     const assets = join(folder, "assets");
     const server = await startLiveServer(campaigns, { gmKey: "gm-key", port: 0, assetsFolder: assets });
     const connections: LiveConnection[] = [];
