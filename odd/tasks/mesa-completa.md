@@ -44,10 +44,10 @@ Assumptions, for the whole feature:
 - [x] T7 (S13) walls, sight, lights, regions, levels, grids, drawings, pins, import · inline · 63ac994, dee66d6, fdb0122
 - [x] T8 (S12) rules · inline · 2e78d55, c4f8aef, e8d89db
 - [x] T9 (S16) export, backups, campaigns, roles, languages, modules · inline · 9677edc, 5cad303
-- [x] T11 (S17) comfort and people · inline
-- [x] T12 (S18) combat: recharge, shared initiative, rolled hit points, following, eyes of a token. Auras already existed: an area with `tokenId` follows its token · inline
-- [ ] T13 (S19) the world · inline
-- [ ] T14 (S20) characters and items · inline
+- [x] T11 (S17) comfort and people · inline · 1f1579f
+- [x] T12 (S18) combat: recharge, shared initiative, rolled hit points, following, eyes of a token. Auras already existed: an area with `tokenId` follows its token · inline · f93feed
+- [x] T13 (S19) the world, and the charges of items of S20 · inline · b0bd4ef
+- [x] T14 (S20) characters and items: scores and print (charges went with T13) · inline · 63ed12c, 0491b1d
 - [ ] T10 full suite, browser check, docs · inline, last
 
 ## Log

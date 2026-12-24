@@ -46,11 +46,14 @@ The "content" of a journal entry is Markdown: [[Title]] links to another entry o
 that name, [[/r 1d20+3]] is a roll, and what goes between a line ":::secreto" and a line ":::" is
 only for the GM until they reveal it. A "container" holds loot, or sells it with "use" "shop"; an
 "encounter" is a group of NPCs ready for the map. Players see containers, decks and random tables
-only when "open". The "time" of the campaign and of an entry is in minutes since the first day.
+only when "open", and so are a "clock", which fills from 0 to its "segments". The "quest" of an entry has
+goals, and players never read the "hidden" ones. The "time" of the campaign and of an entry is in minutes since the first day.
 Over the map of a scene, a "layer" is an image or a video, such as a roof with "above"; a "pin" opens
 a journal entry; a "drawing" is a line, a shape or a text. A "region" is only seen by the GM and makes
 things happen to whoever enters, leaves or begins their turn there: traps, stairs with "teleport" to
-another scene, difficult ground. Scenes with the same "building" in their "floor" are its floors.
+another scene, difficult ground. A scene with "daylight" takes its light from the hour of the campaign, and "start" is
+the square that everybody looks at first. "recharge" in an action of an NPC is the least result of the
+d6 that brings it back. An item has "charges". Scenes with the same "building" in their "floor" are its floors.
 A "record" is a free sheet, for other games or for what the sheets of D&D do not have: its "fields"
 can be rolls such as 1d20 + [Fuerza], which use the number of the field with that label.
 "take_form" turns a character into a beast or another creature, and "summon_creatures" brings the ones
