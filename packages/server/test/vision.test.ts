@@ -64,6 +64,18 @@ describe("automatic vision", () => {
     expect(sees(table, ana, "t-aria")).toBe(true);
   });
 
+  it("sends the look of the fog and the edges of the shadows, without the walls", () => {
+    const { table, gm, ana } = createDungeon({
+      walls: [{ from: { x: 3, y: 0 }, to: { x: 3, y: 2 } }],
+      fogStyle: { color: "#dfe4e8" },
+    });
+    const { edges } = table.view(ana).get("vision:cave") as { edges: [number, number][] };
+    expect(edges.length).toBeGreaterThan(0);
+    expect(table.view(ana).get("scene:cave")).toMatchObject({ fogStyle: { color: "#dfe4e8" } });
+    expect(table.view(ana).get("scene:cave")).not.toHaveProperty("walls");
+    expect(codeOf(() => gm(scenePatch({ fogStyle: { color: "white" } })))).toBe("invalid");
+  });
+
   it("does nothing until the scene chooses it", () => {
     const { table, gm, ana } = createEncounter();
     gm(scenePatch({ walls: [between(3)] }));
@@ -416,7 +428,6 @@ describe("walls", () => {
   it("belongs to the GM", () => {
     const { table, ana } = createDungeon();
     const commands: Command[] = [
-      door(true),
       { type: "wall.place", sceneId: "cave", walls: [line(1, 0, 1)] },
       { type: "wall.erase", sceneId: "cave", ...line(3, 0, 10) },
     ];

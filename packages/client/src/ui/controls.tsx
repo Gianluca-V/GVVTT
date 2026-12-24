@@ -160,6 +160,58 @@ export function NumberField({
   );
 }
 
+/** A number to feel rather than to know, such as how thick a cloud is. */
+export function RangeField({
+  value,
+  onChange,
+  min = 0,
+  max = 100,
+  step = 1,
+  ...shell
+}: FieldShellProps & {
+  value: number;
+  onChange(value: number): void;
+  min?: number;
+  max?: number;
+  step?: number;
+}) {
+  const id = useId();
+  return (
+    <FieldShell id={id} {...shell}>
+      <span className="range-row">
+        <input
+          id={id}
+          type="range"
+          value={value}
+          onChange={({ target }) => onChange(target.valueAsNumber)}
+          {...{ min, max, step }}
+          {...described(id, shell)}
+        />
+        <output htmlFor={id}>{value}</output>
+      </span>
+    </FieldShell>
+  );
+}
+
+export function ColorField({
+  value,
+  onChange,
+  ...shell
+}: FieldShellProps & { value: string; onChange(value: string): void }) {
+  const id = useId();
+  return (
+    <FieldShell id={id} {...shell}>
+      <input
+        id={id}
+        type="color"
+        value={value}
+        onChange={({ target }) => onChange(target.value)}
+        {...described(id, shell)}
+      />
+    </FieldShell>
+  );
+}
+
 export type Choice<Value extends string = string> = readonly [value: Value, label: string];
 
 /** Turns the texts of a set of ids into choices, in their own order. */
@@ -348,9 +400,11 @@ export function ImageField({
   label,
   assetId,
   onChange,
+  withVideos = false,
 }: {
   label: string;
   assetId: string | undefined;
+  withVideos?: boolean;
   onChange(assetId: string | undefined, size?: { width: number; height: number }): void;
 }) {
   const { upload } = useTable();
@@ -371,7 +425,7 @@ export function ImageField({
     <div className="field image-field">
       <span className="field-label">{label}</span>
       <div className="image-field-row">
-        {assetId ? <img src={assetUrl(assetId)} alt="" /> : null}
+        {assetId ? <Picture assetId={assetId} /> : null}
         <label className="button button-plain" htmlFor={id} aria-disabled={busy}>
           {busy ? t.upload.busy : assetId ? t.upload.change : t.upload.choose}
         </label>
@@ -379,7 +433,7 @@ export function ImageField({
           id={id}
           className="visually-hidden"
           type="file"
-          accept="image/png,image/jpeg,image/webp"
+          accept={withVideos ? `${PICTURES},video/mp4,video/webm` : PICTURES}
           disabled={busy}
           onChange={choose}
         />
@@ -393,15 +447,38 @@ export function ImageField({
   );
 }
 
-async function imageSize(file: File): Promise<{ width: number; height: number } | undefined> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const size = { width: bitmap.width, height: bitmap.height };
-    bitmap.close();
+const PICTURES = "image/png,image/jpeg,image/webp";
+
+const isVideo = (assetId: string): boolean => /\.(mp4|webm)$/.test(assetId);
+
+/** An image, or a video without sound that begins again. */
+export function Picture({ assetId, className }: { assetId: string; className?: string }) {
+  return isVideo(assetId) ? (
+    <video className={className} src={assetUrl(assetId)} autoPlay loop muted playsInline />
+  ) : (
+    <img className={className} src={assetUrl(assetId)} alt="" draggable={false} />
+  );
+}
+
+/** The size of an image or of a video that somebody chose. */
+export async function imageSize(
+  file: File,
+): Promise<{ width: number; height: number } | undefined> {
+  if (!file.type.startsWith("video/")) {
+    const bitmap = await createImageBitmap(file).catch(() => undefined);
+    const size = bitmap && { width: bitmap.width, height: bitmap.height };
+    bitmap?.close();
     return size;
-  } catch {
-    return undefined;
   }
+  const video = document.createElement("video");
+  const url = URL.createObjectURL(file);
+  const size = await new Promise<{ width: number; height: number } | undefined>((resolve) => {
+    video.onloadedmetadata = () => resolve({ width: video.videoWidth, height: video.videoHeight });
+    video.onerror = () => resolve(undefined);
+    video.src = url;
+  });
+  URL.revokeObjectURL(url);
+  return size;
 }
 
 export function assetUrl(assetId: string): string {

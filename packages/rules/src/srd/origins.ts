@@ -21,7 +21,10 @@ export const SRD_SPECIES: WithUnnamedFeatures<SpeciesInput>[] = [
     id: "dwarf",
     size: ["medium"],
     darkvision: 120,
-    features: [{ id: "dwarven-toughness", effects: [{ target: "max-hp", bonus: "@level" }] }],
+    features: [
+      { id: "dwarven-toughness", effects: [{ target: "max-hp", bonus: "@level" }] },
+      { id: "dwarven-resilience", effects: [{ target: "resistance", damageType: "poison" }] },
+    ],
   },
   { id: "elf", size: ["medium"], darkvision: 60 },
   {

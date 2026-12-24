@@ -1,4 +1,5 @@
-import { type Character, type InventoryEntry, totalLevel } from "./character";
+import { type Character, conditionsOf, type InventoryEntry, totalLevel } from "./character";
+import type { Form } from "./creature";
 import type {
   Armor,
   ArmorTraining,
@@ -6,9 +7,13 @@ import type {
   Effect,
   Feature,
   Item,
+  LightRadius,
   Spell,
   Weapon,
 } from "./content";
+import { hiddenMark } from "./details";
+import { bestSenses, type Senses, sensesIn } from "./senses";
+import { brighterOf } from "./vision";
 import { sumOf } from "./dice";
 import {
   type BonusContext,
@@ -27,6 +32,7 @@ import {
   ABILITIES,
   type Ability,
   type Condition,
+  type DamageType,
   type DicePart,
   type FlatPart,
   SKILL_ABILITY,
@@ -91,9 +97,25 @@ export interface Sheet {
   passivePerception: number;
   passiveParts: FlatPart[];
   darkvision: number;
+  /** The other ones, in feet. */
+  senses: Omit<Senses, "darkvision">;
+  /** The brightest light among what it has equipped. */
+  light?: LightRadius;
   conditions: Condition[];
+  defenses: { resistances: DamageType[]; immunities: DamageType[]; vulnerabilities: DamageType[] };
   effects: ResolvedEffect[];
   facts: Pick<FilterFacts, "armor" | "shield">;
+}
+
+export interface KnownSpell {
+  spell: Spell;
+  classId?: string;
+  prepared: boolean;
+  /** Only for creatures: the version that they always cast. */
+  slotLevel?: number;
+  /** Only for creatures: times a day, and those that are left today. */
+  uses?: number;
+  left?: number;
 }
 
 export interface CharacterSheet extends Sheet {
@@ -101,15 +123,29 @@ export interface CharacterSheet extends Sheet {
   weapons: EquippedWeapon[];
   martialArtsDie?: string;
   spellcasting: Spellcasting[];
-  spells: { spell: Spell; classId?: string; prepared: boolean }[];
+  spells: KnownSpell[];
   /** Maximum slots by spell level, starting at level 1. */
   spellSlots: number[];
   pactMagic?: { slots: number; level: number };
   carriedWeight: number;
   carryingCapacity: number;
   attunedItems: number;
+  /** What it has turned into: it attacks with the actions of that creature. */
+  form?: Pick<Form, "kind" | "name" | "movement" | "actions" | "traits">;
   /** References to content that no longer exists, as `kind:id`. */
   missingContent: string[];
+}
+
+/** Those of its body, and those that something gives it for a while. */
+export function sensesOf(
+  { senses, activeEffects }: { senses?: string | undefined; activeEffects: Character["activeEffects"] },
+  darkvision = 0,
+): Pick<Sheet, "darkvision" | "senses"> {
+  const { darkvision: best = 0, ...others } = bestSenses(
+    { darkvision },
+    ...[senses, ...activeEffects.map((effect) => effect.senses)].map((text = "") => sensesIn(text)),
+  );
+  return { darkvision: best, senses: others };
 }
 
 export function abilityModifier(score: number): number {
@@ -125,7 +161,8 @@ export interface DeriveOptions {
   activate?: readonly string[];
 }
 
-export function deriveCharacter(
+/** The numbers of a character with its own body. */
+export function deriveOwnShape(
   character: Character,
   content: Content,
   options: DeriveOptions = {},
@@ -182,11 +219,19 @@ export function deriveCharacter(
       ),
     ...[
       ...feats,
-      ...inventory.filter(({ entry, item }) => isItemActive(entry, item)).map(({ item }) => item),
       ...character.activeEffects,
     ].flatMap(({ name, effects }) =>
       effects.map((effect) => ({ effect, source: named(name), classLevel: level })),
     ),
+    ...inventory
+      .filter(({ entry, item }) => isItemActive(entry, item))
+      .flatMap(({ item }) =>
+        item.effects.map((effect) => ({
+          effect,
+          source: { ...named(item.name), ...hiddenMark(item) },
+          classLevel: level,
+        })),
+      ),
   ];
 
   const abilities = resolveAbilities(
@@ -222,11 +267,12 @@ export function deriveCharacter(
     (bodyCategory !== undefined && !armorTraining.has(bodyCategory)) ||
     (shield !== undefined && !armorTraining.has("shield"));
 
+  const conditions = conditionsOf(character);
   const effects = [
     ...raw.map(({ effect, source, classLevel }) =>
       resolveEffect(effect, source, contextFor(classLevel)),
     ),
-    ...conditionEffects(character.conditions, character.exhaustion),
+    ...conditionEffects(conditions, character.exhaustion),
     ...(untrained ? untrainedArmorEffects() : []),
     ...(body?.armor?.stealthDisadvantage ? [noisyArmorEffect()] : []),
   ];
@@ -243,7 +289,7 @@ export function deriveCharacter(
     proficiencyBonus,
     effects,
     facts,
-    conditions: character.conditions,
+    conditions,
     saveProficiencies,
     skillTraining,
   });
@@ -251,7 +297,7 @@ export function deriveCharacter(
   const unarmored = leveled.flatMap(({ feature }) => feature.unarmoredDefense ?? []);
   const ac = armorClass({
     modifiers: modifiersOf(abilities),
-    armor: body?.armor,
+    body,
     shield: armorTraining.has("shield") ? shield : undefined,
     wearsShield: shield !== undefined,
     unarmored,
@@ -274,7 +320,11 @@ export function deriveCharacter(
         ? [{ source: { kind: "situation", id: "heavy-armor" } as const, value: -10 }]
         : []),
     ],
-    character.conditions,
+    conditions,
+  );
+
+  const light = brighterOf(
+    ...inventory.map(({ entry, item }) => (isItemActive(entry, item) ? item.light : undefined)),
   );
 
   const martialArts = leveled.find(({ feature }) => feature.martialArtsDie);
@@ -301,8 +351,10 @@ export function deriveCharacter(
     temporaryHp: character.temporaryHp,
     speed: speed.total,
     speedParts: speed.parts,
-    darkvision: species?.darkvision ?? 0,
-    conditions: expandConditions(character.conditions),
+    ...sensesOf(character, species?.darkvision),
+    ...(light ? { light } : {}),
+    conditions: expandConditions(conditions),
+    defenses: defensesOf(effects),
     effects,
     facts,
     features: leveled.map(({ feature }) => feature),
@@ -418,6 +470,26 @@ interface SharedInput {
   conditions: readonly Condition[];
   saveProficiencies: ReadonlySet<Ability>;
   skillTraining: Partial<Record<Skill, "proficient" | "expertise">>;
+}
+
+/** The types of damage that a creature takes in another way, its own and those of its effects. */
+export function defensesOf(
+  effects: readonly ResolvedEffect[],
+  own: Partial<Sheet["defenses"]> = {},
+): Sheet["defenses"] {
+  const from = (target: ResolvedEffect["target"], known: readonly DamageType[] = []) => [
+    ...new Set([
+      ...known,
+      ...effects.flatMap((effect) =>
+        effect.target === target && effect.damageType ? [effect.damageType] : [],
+      ),
+    ]),
+  ];
+  return {
+    resistances: from("resistance", own.resistances),
+    immunities: from("immunity", own.immunities),
+    vulnerabilities: from("vulnerability", own.vulnerabilities),
+  };
 }
 
 /** Checks, saves, skills and initiative, which work the same for everyone. */
@@ -552,7 +624,7 @@ function noisyArmorEffect(): ResolvedEffect {
 
 interface ArmorClassInput {
   modifiers: Record<Ability, number>;
-  armor: Armor | undefined;
+  body: Item | undefined;
   shield: Item | undefined;
   wearsShield: boolean;
   unarmored: NonNullable<Feature["unarmoredDefense"]>[];
@@ -560,15 +632,28 @@ interface ArmorClassInput {
 }
 
 function armorClass(input: ArmorClassInput): FixedStat {
-  const { modifiers, armor, shield } = input;
+  const { modifiers, body, shield } = input;
+  const armor = body?.armor;
+  // A bonus that players do not know goes apart, where its source can be hidden from them.
+  const hiddenBonus = (item: Item | undefined): FlatPart[] =>
+    item?.armor && item.armor.magicBonus > 0 && item.hides?.includes("effects")
+      ? [
+          {
+            source: { kind: "custom", name: item.name, ...hiddenMark(item) },
+            value: item.armor.magicBonus,
+          },
+        ]
+      : [];
+  const known = (item: Item, { ac, magicBonus }: Armor) =>
+    ac + (hiddenBonus(item).length > 0 ? 0 : magicBonus);
   const ability = (id: Ability, limit = Number.POSITIVE_INFINITY): FlatPart => ({
     source: { kind: "ability", id },
     value: Math.min(modifiers[id], limit),
   });
 
   let options: FlatPart[][];
-  if (armor) {
-    const base: FlatPart = { source: { kind: "base" }, value: armor.ac + armor.magicBonus };
+  if (body && armor) {
+    const base: FlatPart = { source: { kind: "base" }, value: known(body, armor) };
     if (armor.category === "heavy") options = [[base]];
     else if (armor.category === "medium") options = [[base, ability("dex", 2)]];
     else options = [[base, ability("dex")]];
@@ -586,12 +671,13 @@ function armorClass(input: ArmorClassInput): FixedStat {
     ? [
         {
           source: { kind: "custom", name: shield.name },
-          value: shield.armor.ac + shield.armor.magicBonus,
+          value: known(shield, shield.armor),
         },
+        ...hiddenBonus(shield),
       ]
     : [];
   const best = options.map(fixed).reduce((a, b) => (b.total > a.total ? b : a));
-  return fixed([...best.parts, ...extra, ...input.bonuses]);
+  return fixed([...best.parts, ...hiddenBonus(body), ...extra, ...input.bonuses]);
 }
 
 type LeveledClass = {

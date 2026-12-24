@@ -1,4 +1,9 @@
-import type { Command, ServerMessage } from "@gvvtt/server";
+import type { Command, Cue, Person, ServerMessage, Signal, VoiceMessage } from "@gvvtt/server";
+
+/** What a page says about its voice. */
+export type VoiceRequest =
+  | { type: "voice.join" | "voice.leave" }
+  | { type: "voice.signal"; to: string; data: unknown };
 
 export type ConnectionStatus = "connecting" | "online" | "reconnecting" | "unauthorized";
 
@@ -7,6 +12,14 @@ export interface Snapshot {
   status: ConnectionStatus;
   role: "gm" | "player" | undefined;
   entries: ReadonlyMap<string, unknown>;
+  /** The GM looks at the table as a player, and nothing can be changed. */
+  isWatching?: boolean;
+  /** Helps the GM, without deciding who plays. */
+  isAssistant?: boolean;
+  /** The one of this table, among those of the server. */
+  campaign?: string;
+  /** Who has their page open, and who has their hand up first. */
+  people?: readonly Person[];
 }
 
 /**
@@ -26,6 +39,10 @@ export class CommandFailure extends Error {
 export interface ConnectionOptions {
   url: string;
   key: string;
+  /** For the GM: the player whose view this is. */
+  as?: string | undefined;
+  /** For the GM: where to go. The key of a player already says it. */
+  campaign?: string | undefined;
   /** Milliseconds before each retry; the last one repeats. */
   retryDelays?: readonly number[];
 }
@@ -43,12 +60,19 @@ interface Pending {
 export class LiveConnection {
   private snapshot: Snapshot = { status: "connecting", role: undefined, entries: new Map() };
   private readonly listeners = new Set<() => void>();
+  private readonly watchers = new Set<(cue: Cue) => void>();
+  private readonly pointers = new Set<(signal: Signal) => void>();
+  private readonly hearers = new Set<(message: VoiceMessage) => void>();
   private readonly pending = new Map<number, Pending>();
   private socket: WebSocket | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private attempts = 0;
   private lastCommand = 0;
   private closed = false;
+  /** Milliseconds that the clock of the server is ahead of this one. */
+  private ahead = 0;
+  /** Servers that tell a page its public address. */
+  stun: readonly string[] = [];
   /** The first patch of each connection replaces everything. */
   private expectsFullView = true;
 
@@ -62,6 +86,38 @@ export class LiveConnection {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+
+  /** Tells about what happens and leaves nothing behind, such as a spell that is cast. */
+  onCue = (watcher: (cue: Cue) => void): (() => void) => {
+    this.watchers.add(watcher);
+    return () => this.watchers.delete(watcher);
+  };
+
+  /** Tells what the others point at. */
+  onSignal = (watcher: (signal: Signal) => void): (() => void) => {
+    this.pointers.add(watcher);
+    return () => this.pointers.delete(watcher);
+  };
+
+  /** Tells who is talking, and how to connect to them. */
+  onVoice = (hearer: (message: VoiceMessage) => void): (() => void) => {
+    this.hearers.add(hearer);
+    return () => this.hearers.delete(hearer);
+  };
+
+  /** The time of the server. */
+  now = (): number => Date.now() + this.ahead;
+
+  talk(message: VoiceRequest): void {
+    const { socket } = this;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  }
+
+  /** Asks for the word, or lets it go. The GM can also lower the hand of somebody else. */
+  raiseHand(up: boolean, of?: string): void {
+    const { socket } = this;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "hand", up, of }));
+  }
 
   execute(command: Command): Promise<unknown> {
     const { socket } = this;
@@ -87,7 +143,8 @@ export class LiveConnection {
     this.socket = socket;
     this.expectsFullView = true;
     socket.addEventListener("open", () => {
-      socket.send(JSON.stringify({ type: "hello", key: this.options.key }));
+      const { key, as, campaign } = this.options;
+      socket.send(JSON.stringify({ type: "hello", key, as, campaign }));
     });
     socket.addEventListener("message", ({ data }) => {
       if (!this.closed) this.receive(JSON.parse(String(data)) as ServerMessage);
@@ -99,7 +156,14 @@ export class LiveConnection {
   private receive(message: ServerMessage): void {
     switch (message.type) {
       case "welcome":
-        this.publish({ role: message.role });
+        this.ahead = message.now - Date.now();
+        this.stun = message.stun ?? [];
+        this.publish({
+          role: message.role,
+          isWatching: message.isWatching ?? false,
+          isAssistant: message.isAssistant ?? false,
+          campaign: message.campaign,
+        });
         return;
       case "patch": {
         const entries = new Map(this.expectsFullView ? [] : this.snapshot.entries);
@@ -110,6 +174,19 @@ export class LiveConnection {
         this.publish({ status: "online", entries });
         return;
       }
+      case "cue":
+        for (const watcher of this.watchers) watcher(message.cue);
+        return;
+      case "signal":
+        for (const watcher of this.pointers) watcher(message.signal);
+        return;
+      case "people":
+        this.publish({ people: message.people });
+        return;
+      case "voice":
+      case "voice.signal":
+        for (const hearer of this.hearers) hearer(message);
+        return;
       case "result": {
         const pending = this.pending.get(message.id);
         this.pending.delete(message.id);

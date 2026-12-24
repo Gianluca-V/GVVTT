@@ -11,6 +11,31 @@ import {
 /** Uploaded files are named by the hash of their content; nothing else can be shown. */
 export const ImageFileSchema = z.string().regex(/^[0-9a-f]{64}\.(png|jpg|webp)$/);
 export const ModelFileSchema = z.string().regex(/^[0-9a-f]{64}\.glb$/);
+/** Still or moving. */
+export const PictureFileSchema = z.string().regex(/^[0-9a-f]{64}\.(png|jpg|webp|mp4|webm)$/);
+export const PdfFileSchema = z.string().regex(/^[0-9a-f]{64}\.pdf$/);
+export const SoundFileSchema = z.string().regex(/^[0-9a-f]{64}\.(mp3|ogg|wav|m4a)$/);
+
+/** A model that somebody uploaded for a creature. The page fits it to the squares of its token. */
+export const FigureSchema = z.strictObject({
+  assetId: ModelFileSchema,
+  scale: z.number().min(0.1).max(10).default(1).describe("1 fills the squares of its token"),
+  turn: z.int().min(0).max(359).default(0).describe("Degrees clockwise until its front looks south"),
+});
+export type Figure = z.infer<typeof FigureSchema>;
+
+/** What a character or a creature looks like on the map, besides its portrait. */
+export const lookShape = {
+  model: z
+    .string()
+    .regex(/^[a-z0-9-]{1,60}$/)
+    .optional()
+    .describe(
+      "Model that comes with the program, drawn in 2D and 3D: an id of search_props, or " +
+        "`creature-` and the id of a creature of the manual",
+    ),
+  figure: FigureSchema.optional().describe("GLB file uploaded for it; it goes before `model`"),
+};
 
 export const IdSchema = z
   .string()
@@ -52,14 +77,17 @@ export const EFFECT_TARGETS = [
   "check",
   "d20",
   "damage",
+  "immunity",
   "initiative",
   "max-hp",
   "off-hand-damage",
+  "resistance",
   "save",
   "skill",
   "speed",
   "spell-attack",
   "spell-dc",
+  "vulnerability",
 ] as const;
 
 /** Every filter that is present must match for the effect to apply. */
@@ -85,7 +113,10 @@ export const EffectSchema = z.strictObject({
   atLeastBonus: z.int().optional(),
   advantage: z.boolean().optional(),
   disadvantage: z.boolean().optional(),
-  /** Damage type for bonus dice; defaults to the type of the attack. */
+  /**
+   * Damage type for bonus dice; defaults to the type of the attack. A resistance, an immunity or a
+   * vulnerability is to this type.
+   */
   damageType: DamageTypeSchema.optional(),
   /** For `ability-score`: which score changes and the value it is raised to. */
   ability: AbilitySchema.optional(),
@@ -167,11 +198,58 @@ export const ArmorSchema = z.strictObject({
 });
 export type Armor = z.infer<typeof ArmorSchema>;
 
+/** What something lights up around it. */
+export const LightRadiusSchema = z.strictObject({
+  bright: z.int().min(0).max(1000).describe("Radius of the bright light in feet: 20 for a torch"),
+  dim: z.int().min(0).max(1000).describe("Feet of dim light beyond the bright: 20 for a torch"),
+  color: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .optional()
+    .describe("Color of the light; if missing, that of a flame"),
+  angle: z
+    .int()
+    .min(10)
+    .max(360)
+    .optional()
+    .describe("Degrees of a beam, which points where the token looks. Without it, all around"),
+  animation: z
+    .enum(["torch", "pulse", "storm", "none"])
+    .optional()
+    .describe("How it moves; without it, like its own model"),
+  darkness: z
+    .literal(true)
+    .optional()
+    .describe("Magical darkness instead of light, as far as its bright and its dim light reach"),
+});
+export type LightRadius = z.infer<typeof LightRadiusSchema>;
+
 const definition = {
   id: IdSchema,
   name: z.string().min(1).max(120),
   description: z.string().max(20_000).default(""),
+  image: ImageFileSchema.optional(),
+  /** Never shown to players. */
+  gmNotes: z.string().max(20_000).optional(),
 };
+
+/** From the most common to the rarest. The last one is not in the manual. */
+export const RARITIES = [
+  "common",
+  "uncommon",
+  "rare",
+  "very-rare",
+  "legendary",
+  "artifact",
+  "mythic",
+] as const;
+
+export const ChargesSchema = z.strictObject({
+  max: z.int().min(1).max(1000),
+  regains: FormulaSchema.optional().describe("How many come back, such as 1d6 + 1; if missing, all"),
+  at: z.enum(["dawn", "long-rest", "short-rest", "never"]).default("dawn"),
+});
+export type Charges = z.infer<typeof ChargesSchema>;
 
 export const ItemSchema = z.strictObject({
   ...definition,
@@ -180,13 +258,27 @@ export const ItemSchema = z.strictObject({
   /** Price in gold pieces. */
   cost: z.number().min(0).default(0),
   rarity: z
-    .enum(["common", "uncommon", "rare", "very-rare", "legendary", "artifact"])
-    .optional(),
+    .enum(RARITIES)
+    .optional()
+    .describe("Players never read it: they only see its color in the name"),
+  nameColor: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .optional()
+    .describe("Color of the name, instead of the one of the rarity"),
+  hides: z
+    .array(z.enum(["description", "price", "effects"]))
+    .optional()
+    .describe("What players do not know yet, as in an item that nobody has identified"),
   attunement: z.boolean().default(false),
   /** The ordinary weapon or armor that a magic one is made from; it needs the same training. */
   base: IdSchema.optional(),
   weapon: WeaponSchema.optional(),
   armor: ArmorSchema.optional(),
+  light: LightRadiusSchema.optional().describe(
+    "Light that it gives off on the map, or around whoever has it equipped",
+  ),
+  charges: ChargesSchema.optional().describe("If missing, its description tells them"),
   effects: z.array(EffectSchema).default([]),
 });
 export type Item = z.infer<typeof ItemSchema>;
@@ -284,6 +376,8 @@ export const ClassSchema = z.strictObject({
   progression: z
     .array(
       z.strictObject({
+        /** Those with a known id, such as `cantrips`, guide the choices of each level. */
+        id: IdSchema.optional(),
         name: z.string().min(1).max(120),
         values: z.array(z.string().max(20)).length(20),
       }),

@@ -1,5 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { t } from "../i18n";
+import { isPortable } from "../platform/api";
+import { useRemoval } from "../table/removal";
 import { type Editing, useTable } from "../table/session";
 import { Button } from "../ui/controls";
 import { Dialog } from "../ui/Dialog";
@@ -19,6 +21,7 @@ export function EntityForm({
   changes,
   children,
   narrow = false,
+  canDelete = false,
   onCreated,
 }: {
   kind: Editing["kind"];
@@ -27,22 +30,42 @@ export function EntityForm({
   changes(): Changes | undefined;
   children: ReactNode;
   narrow?: boolean;
+  /** For players, who only delete what they made. */
+  canDelete?: boolean | undefined;
   onCreated?(id: string): void;
 }) {
-  const { run, edit, isGm, failure } = useTable();
+  const { run, edit, isGm, failure, editing, api, campaign, entries } = useTable();
+  const { remove } = useRemoval();
+  const template = id ? undefined : (editing?.template as Record<string, unknown> | undefined);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const close = () => edit(undefined);
-  const leave = () => (changes() ? setLeaving(true) : close());
+  const touched = (change = changes()) => change && !change.untouched;
+  const leave = () => (touched() ? setLeaving(true) : close());
 
   const save = async () => {
     const change = changes();
-    if (id && !change) return close();
+    if (id && !touched(change)) return close();
     setSaving(true);
     const { patch = {}, unset = [] } = change ?? {};
+    const data: Record<string, unknown> = { ...template, ...patch };
+    for (const field of unset) delete data[field];
+    // An entry of the manual keeps its id, which the trash may still hold from another time.
+    const replaceDeleted = isGm && template?.id !== undefined;
     const result = id
-      ? await run({ type: "entity.update", kind, id, patch, ...(unset.length ? { unset } : {}) })
-      : await run<{ id: string }>({ type: "entity.create", kind, data: patch });
+      ? await run({
+          type: "entity.update",
+          kind,
+          id,
+          patch,
+          ...(unset.length ? { unset } : {}),
+        })
+      : await run<{ id: string }>({
+          type: "entity.create",
+          kind,
+          data,
+          ...(replaceDeleted ? { replaceDeleted } : {}),
+        });
     setSaving(false);
     if (!result) return;
     close();
@@ -74,16 +97,26 @@ export function EntityForm({
           </footer>
         ) : (
           <footer className="form-foot">
-            {id && isGm && kind !== "campaign" ? (
+            {id && (isGm || canDelete) && kind !== "campaign" ? (
               <Button
                 kind="gm"
                 className="form-delete"
                 onClick={async () => {
-                  // Everything deleted stays in the trash, so there is nothing to confirm.
-                  if (await run({ type: "entity.delete", kind, id })) close();
+                  if (await remove(kind, id)) close();
                 }}
               >
                 {t.delete}
+              </Button>
+            ) : null}
+            {id && isPortable(kind) && (isGm || kind === "character") ? (
+              <Button
+                title={t.platform.saveOneHint}
+                onClick={() => {
+                  const entity = entries.get(`${kind}:${id}`) as { name?: string; title?: string };
+                  void api.save(campaign, entity?.name ?? entity?.title ?? id, { kind, id });
+                }}
+              >
+                {t.platform.saveOne}
               </Button>
             ) : null}
             <Button onClick={leave}>{t.cancel}</Button>

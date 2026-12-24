@@ -1,4 +1,16 @@
-import type { D20Roll, D20Stat, DamageComponent, FlatPart, RollPart, Source, Test } from "@gvvtt/rules";
+import {
+  COVER_BONUS,
+  type D20Roll,
+  type D20Stat,
+  type DamageComponent,
+  diceText,
+  type FlatPart,
+  plainDice,
+  type RolledDie,
+  type RollPart,
+  type Source,
+  type Test,
+} from "@gvvtt/rules";
 import type { RollResult } from "@gvvtt/server";
 import { t } from "../i18n";
 
@@ -14,10 +26,15 @@ export interface ExplainedRoll {
   total: number;
   lines: RollLine[];
   notes: string[];
+  /** What the result means, when it comes from a table. */
+  text?: string;
   /** Something that the GM has to decide about, such as an attack out of range. */
   warning?: string;
   mark?: "critical" | "miss";
 }
+
+/** The server has no words for a strike without a weapon. */
+export const attackName = (name: string): string => (name === "unarmed" ? t.sheet.unarmed : name);
 
 export function signed(value: number): string {
   return value < 0 ? `−${-value}` : `+${value}`;
@@ -58,12 +75,16 @@ export function testName(test: Test): string {
 const names = (sources: readonly Source[]) =>
   [...new Set(sources.map((source) => sourceName(source).toLowerCase()))].join(", ");
 
-function partLine({ source, value, formula, rolls }: RollPart): RollLine {
+/** Between brackets, those that do not count. */
+const facesText = (dice: readonly RolledDie[]) =>
+  dice.map(({ face, counts }) => (counts ? String(face) : `(${face})`)).join(" · ");
+
+function partLine({ source, value, formula, rolls, dice }: RollPart): RollLine {
   const label = capitalize(sourceName(source));
   return {
     label,
     value: source.kind === "base" && value >= 0 ? String(value) : signed(value),
-    ...(rolls?.length ? { detail: `${formula ?? ""}: ${rolls.join(" · ")}` } : {}),
+    ...(rolls?.length ? { detail: `${formula ?? ""}: ${dice ? facesText(dice) : rolls.join(" · ")}` } : {}),
   };
 }
 
@@ -117,20 +138,26 @@ export function explainRoll(result: RollResult): ExplainedRoll {
       const base = explainD20(attack.d20);
       return {
         ...base,
-        title: t.rolls.attack(result.name),
+        title: t.rolls.attack(attackName(result.name)),
         notes: [
           ...(attack.criticalOnHit && !attack.critical ? [t.rolls.criticalOnHit] : []),
           ...(distance === undefined ? [] : [t.rolls.distance(distance)]),
+          ...(attack.cover ? [t.covers.note(t.covers.names[attack.cover], COVER_BONUS[attack.cover])] : []),
           ...base.notes,
         ],
-        ...(attack.warnings.length ? { warning: t.rolls.outOfRange } : {}),
+        ...(attack.warnings.length
+          ? { warning: attack.warnings.map((one) => t.rolls.warnings[one]).join(" · ") }
+          : {}),
         ...(attack.critical ? { mark: "critical" as const } : {}),
         ...(attack.automaticMiss ? { mark: "miss" as const } : {}),
       };
     }
-    case "damage":
+    case "damage": {
+      // What burns by itself has no name, only where it comes from.
+      const [first] = result.damage.components[0]?.parts ?? [];
+      const cause = first?.source.kind === "condition" ? sourceName(first.source) : "";
       return {
-        title: t.rolls.damage(result.name),
+        title: t.rolls.damage(attackName(result.name) || cause),
         total: result.damage.total,
         lines: result.damage.components.flatMap(({ type, parts, total }) => [
           ...parts.map((part) => {
@@ -147,6 +174,7 @@ export function explainRoll(result: RollResult): ExplainedRoll {
             : [],
         ...(result.damage.critical ? { mark: "critical" as const } : {}),
       };
+    }
     case "healing":
       return {
         title: t.rolls.healing(result.name),
@@ -154,16 +182,18 @@ export function explainRoll(result: RollResult): ExplainedRoll {
         lines: result.healing.parts.map(partLine),
         notes: [],
       };
+    case "table":
     case "formula":
       return {
         title: result.name || t.rolls.free,
         total: result.roll.total,
-        lines: result.roll.terms.map(({ term, rolls, value }) => ({
-          label: term.kind === "dice" ? `${term.count}d${term.sides}` : t.sources.base,
-          value: signed(value),
-          ...(rolls.length > 1 ? { detail: rolls.join(" · ") } : {}),
+        lines: result.roll.terms.map((rolled) => ({
+          label: rolled.term.kind === "dice" ? diceText(rolled.term) : t.sources.base,
+          value: signed(rolled.value),
+          ...(rolled.rolls.length > 1 ? { detail: facesText(rolled.dice ?? plainDice(rolled)) } : {}),
         })),
         notes: [],
+        ...(result.kind === "table" ? { text: result.text || t.story.noResult } : {}),
       };
   }
 }
