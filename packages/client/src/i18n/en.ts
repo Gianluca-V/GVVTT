@@ -1990,9 +1990,9 @@ export const en: Strings = {
     shoot: (who) => `Spent ammunition of ${who}`,
     follow: (who, leader) => `${who} follows ${leader}`,
     unfollow: (who) => `${who} follows nobody now`,
-    attach: (count, carrier) => `Attach to ${carrier}: ${count} ${count === "1" ? "thing" : "things"}`,
+    attach: (count, carrier) => `Attached to ${carrier}: ${count} ${count === "1" ? "thing" : "things"}`,
     detachAll: (carrier) => `Let go of what ${carrier} carries`,
-    detach: (what) => `Detach ${what}`,
+    detach: (what) => `Detached ${what}`,
     rollHitPoints: (count) =>
       count === "1" ? "Rolled the hit points of a creature" : `Rolled the hit points of ${count} creatures`,
     inspiration: (who) => `Spent the inspiration of ${who}`,

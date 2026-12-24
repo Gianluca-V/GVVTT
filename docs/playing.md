@@ -42,6 +42,27 @@ The chat takes messages and commands. The GM reads every whisper.
 - Looking through the eyes of a token shows the GM exactly what it sees.
 - Tokens can follow a leader. They wait while there is a fight.
 
+### Reactions
+
+In a fight, a card tells the GM who could use their reaction, and lets them use it from there:
+
+- an **opportunity attack**, when somebody walks out of the reach of an enemy that sees them;
+- **Counterspell**, when an enemy casts a spell close enough and in sight;
+- **Shield**, Uncanny Dodge or what a stat block answers to an attack that hits. The card reads the
+  trigger that the action of the creature writes, such as "Trigger: a melee attack roll hits it", and
+  says nothing when it would not help.
+
+Players see nothing of this, not even about their own characters: the GM asks them. Each creature
+reacts once until its next turn. Casting a reaction spell counts by itself, and the order of the turns
+has a button to mark a reaction as used, or to give it back. **Campaign** turns the notices off.
+
+### The bar of actions
+
+Whoever controls a token has, on choosing it, its **attacks**, **spells**, **features** and **rolls**
+over the map, without opening the sheet. Aim at the target first, with `Shift` + click or with its
+crosshair. A spell takes the cheapest slot that is left, and the list next to it chooses another. On a
+phone, fold the panel to see it.
+
 ## The map
 
 - Grids of squares, hexagons or nothing, with any scale. Scenes of the same building are its floors.
@@ -50,6 +71,13 @@ The chat takes messages and commands. The GM reads every whisper.
   players open the others when they stand next to them.
 - **Regions** act on whoever steps on them: traps, teleports, messages, light, difficult ground.
 - **Layers** are images or videos over the map, such as a roof that fades. **Pins** open a note.
+- **Attaching** things to a token, with the anchor of its bar, makes a ship or a cart of it: tokens,
+  walls, images, drawings, pins and regions move and turn with it. Take what is on top, or draw a box.
+  Whoever is on board still walks on their own, and stays behind after leaving the deck.
+- **Many at once**: with several tokens chosen, the sliders change their color, size, light, height or
+  what players see. "Choose all like this" finds the other copies of a creature or of a thing. For
+  walls, "Change several", next to the kind of wall, draws a box: it changes their kind, opens, closes
+  or locks the doors, or erases them all. One undo brings everything back.
 - **Outdoors**, the light of a scene can follow the hour of the campaign: bright from 7 to 18, dim
   from 5 and until 20, dark at night.
 - **Bringing everybody** to a scene shows it, starts its music and looks at its first square.

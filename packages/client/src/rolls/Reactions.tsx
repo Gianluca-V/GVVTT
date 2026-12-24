@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { type Entries, listOf, type SeenToken } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, IconButton } from "../ui/controls";
+import { attackName } from "./explain";
 
 export const noticesIn = (entries: Entries, sceneId: string | undefined): ReactionNotice[] =>
   listOf<ReactionNotice>(entries, "reaction").filter((notice) => notice.sceneId === sceneId);
@@ -28,7 +29,7 @@ export function ReactionCard({ notice }: { notice: ReactionNotice }) {
       ? t.reactions.leaves(by.name)
       : trigger === "casts"
         ? t.reactions.casts(by.name, name)
-        : t.reactions.hit(by.name, rows[0]?.token.name ?? "", name);
+        : t.reactions.hit(by.name, rows[0]?.token.name ?? "", attackName(name));
   return (
     <section className="request reaction plate" aria-label={title}>
       <header>

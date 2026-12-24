@@ -31,7 +31,9 @@ export function CargoBar({ tokens, onClose }: { tokens: readonly SeenToken[]; on
   const carriers = new Set(tokens.flatMap(({ attachedTo }) => attachedTo ?? []));
   const names = all.filter(({ id }) => carriers.has(id)).map(({ name }) => name);
   const ahead = targets.length === 1 && target?.sceneId === scene?.id ? target : undefined;
-  const things = tokens.filter(({ id }) => id !== ahead?.id).map(({ id }) => ({ kind: "token" as const, id }));
+  const things = tokens
+    .filter(({ id, attachedTo }) => id !== ahead?.id && attachedTo !== ahead?.id)
+    .map(({ id }) => ({ kind: "token" as const, id }));
   const attach = async (carrierId: string, more: { things?: typeof things } = {}) => {
     const done = await run<{ count: number }>({ type: "token.attach", carrierId, ...more });
     if (done?.count === 0) warn(t.cargo.nothing);

@@ -19,7 +19,7 @@ Assumptions:
 - [x] T2 (S2) reactions for the GM · inline
 - [x] T3 (S3) bar of actions · inline
 - [x] T4 (S4) edit many at once · inline
-- [ ] T5 (S1, S2, S3, S4) browser and documents · inline
+- [x] T5 (S1, S2, S3, S4) browser and documents · inline
 
 ## Log
 - L1 (2026-12-23), request, verbatim:
@@ -30,3 +30,4 @@ Assumptions:
 - T3: 3 new tests in `rules/test/ways.test.ts` and 2 in `client/test/actions.test.ts`; client 1645, server 409, rules 323 green, typecheck clean. Decisions: the bar reuses the cards of the sheet (weapons, actions, features) and one hook for casting, so both spend the same slot: the cheapest that is left. On a phone it shows with the panel folded. Seen in a browser: a wizard casting, a goblin attacking, Shield used from the notice of the GM, and no notice in the page of the player. A rule that hid every plain button of the plate on phones, also those to attach, now only hides those of its last row.
 - T4: 4 new tests in `server/test/many.test.ts` and 4 in `client/test/many.test.ts`; client 1649, server 413, rules 323, mcp 14 green, typecheck clean. Decisions: many tokens use `entity.update-many`, with only what was touched; many walls use the new `wall.edit`, for whatever is wholly inside a box; both are one undo.
 - Seen in a browser, as the GM and as a player: three barrels edited together, attached to a ship with a box, moved and turned with it, in 2D and in 3D; an opportunity attack made from its notice; a wall with a door turned into a window with the door open.
+- T5: documents in `docs/playing.md` and in the instructions of the MCP. Seen in a browser: attaching to the target and letting go; the bar on a phone, with an attack that aims; a raw connection as a player receives nothing about reactions, and as the GM it does. Fixed on the way: the last roll covered the bar and the notices (`+ .latest` failed while dice fall), a strike without a weapon read "unarmed", and "Attach to X" was offered to what X already carries. Client 1650, server 413, rules 323, mcp 14 green, typecheck clean.

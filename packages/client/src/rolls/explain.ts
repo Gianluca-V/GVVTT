@@ -33,6 +33,9 @@ export interface ExplainedRoll {
   mark?: "critical" | "miss";
 }
 
+/** The server has no words for a strike without a weapon. */
+export const attackName = (name: string): string => (name === "unarmed" ? t.sheet.unarmed : name);
+
 export function signed(value: number): string {
   return value < 0 ? `−${-value}` : `+${value}`;
 }
@@ -135,7 +138,7 @@ export function explainRoll(result: RollResult): ExplainedRoll {
       const base = explainD20(attack.d20);
       return {
         ...base,
-        title: t.rolls.attack(result.name),
+        title: t.rolls.attack(attackName(result.name)),
         notes: [
           ...(attack.criticalOnHit && !attack.critical ? [t.rolls.criticalOnHit] : []),
           ...(distance === undefined ? [] : [t.rolls.distance(distance)]),
@@ -154,7 +157,7 @@ export function explainRoll(result: RollResult): ExplainedRoll {
       const [first] = result.damage.components[0]?.parts ?? [];
       const cause = first?.source.kind === "condition" ? sourceName(first.source) : "";
       return {
-        title: t.rolls.damage(result.name || cause),
+        title: t.rolls.damage(attackName(result.name) || cause),
         total: result.damage.total,
         lines: result.damage.components.flatMap(({ type, parts, total }) => [
           ...parts.map((part) => {

@@ -2027,7 +2027,7 @@ export const es = {
     follow: (who: string, leader: string) => `${who} sigue a ${leader}`,
     unfollow: (who: string) => `${who} ya no sigue a nadie`,
     attach: (count: string, carrier: string) => `Pegó a ${carrier}: ${count} ${count === "1" ? "cosa" : "cosas"}`,
-    detachAll: (carrier: string) => `Soltar lo que lleva ${carrier}`,
+    detachAll: (carrier: string) => `Soltó lo que llevaba ${carrier}`,
     detach: (what: string) => `Despegó ${what}`,
     rollHitPoints: (count: string) =>
       count === "1" ? "Tiró los puntos de golpe de una criatura" : `Tiró los puntos de golpe de ${count} criaturas`,

@@ -57,7 +57,9 @@ d6 that brings it back. An item has "charges". Scenes with the same "building" i
 A "record" is a free sheet, for other games or for what the sheets of D&D do not have: its "fields"
 can be rolls such as 1d20 + [Fuerza], which use the number of the field with that label.
 "take_form" turns a character into a beast or another creature, and "summon_creatures" brings the ones
-that somebody calls. An NPC casts what its text says, or what its "spellcasting" lists.
+that somebody calls. "attachedTo", with the id of a token such as a ship, makes tokens, walls, layers,
+drawings, pins and regions move and turn with it. An action of an NPC with the kind "reaction" should
+begin its text with "Detonante: ... Respuesta: ...", which tells the GM when to use it. An NPC casts what its text says, or what its "spellcasting" lists.
 Text for players should be in the language of the campaign.`;
 
 const Kind = z
