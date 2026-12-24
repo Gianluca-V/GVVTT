@@ -1,4 +1,4 @@
-import type { NpcAction } from "./npc";
+import type { NpcAction } from "./creature";
 import type { DamageType } from "./types";
 
 /** How an attack looks, whoever makes it. */

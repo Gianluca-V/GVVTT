@@ -76,6 +76,54 @@ describe("web server", () => {
     expect((await fetch(url("/"))).headers.get("cache-control")).toBe("no-cache");
   });
 
+  it("keeps the videos of the GM", async () => {
+    const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom0123")]);
+    const webm = Buffer.from("1a45dfa30123", "hex");
+    for (const [video, extension, type] of [
+      [mp4, "mp4", "video/mp4"],
+      [webm, "webm", "video/webm"],
+    ] as const) {
+      expect((await upload(video, playerKey)).status).toBe(403);
+      const { assetId } = (await (await upload(video)).json()) as { assetId: string };
+      expect(assetId.endsWith(`.${extension}`)).toBe(true);
+      const answer = await fetch(url(`/assets/${assetId}`));
+      expect(answer.headers.get("content-type")).toBe(type);
+    }
+  });
+
+  it("keeps the sounds of the GM and serves any part of them", async () => {
+    const sound = Buffer.concat([Buffer.from("ID3"), Buffer.from("0123456789")]);
+    expect((await upload(sound, playerKey)).status).toBe(403);
+    const { assetId } = (await (await upload(sound)).json()) as { assetId: string };
+    expect(assetId).toMatch(/\.mp3$/);
+    for (const [start, extension] of [
+      ["OggS....", "ogg"],
+      ["RIFF....WAVEfmt ", "wav"],
+      ["....ftypM4A ", "m4a"],
+    ] as const) {
+      const other = (await (await upload(Buffer.from(start))).json()) as { assetId: string };
+      expect(other.assetId.endsWith(`.${extension}`)).toBe(true);
+    }
+    const read = (range?: string) =>
+      fetch(url(`/assets/${assetId}`), range ? { headers: { range } } : {});
+    const whole = await read();
+    expect(whole.headers.get("content-type")).toBe("audio/mpeg");
+    expect(whole.headers.get("accept-ranges")).toBe("bytes");
+    expect(whole.headers.get("content-length")).toBe("13");
+    for (const [range, text, place] of [
+      ["bytes=3-5", "012", "bytes 3-5/13"],
+      ["bytes=10-", "789", "bytes 10-12/13"],
+      ["bytes=-2", "89", "bytes 11-12/13"],
+    ] as const) {
+      const part = await read(range);
+      expect([part.status, await part.text()]).toEqual([206, text]);
+      expect(part.headers.get("content-range")).toBe(place);
+    }
+    const beyond = await read("bytes=50-");
+    expect([beyond.status, beyond.headers.get("content-range")]).toEqual([416, "bytes */13"]);
+    expect((await read("lines=1-2")).status).toBe(200);
+  });
+
   it("never serves files outside the page and the images", async () => {
     const raw = (path: string) =>
       new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
@@ -205,6 +253,17 @@ describe("web server", () => {
     expect((await upload(PNG, "")).status).toBe(401);
     expect((await upload(PNG, "wrong")).status).toBe(401);
     expect((await upload(PNG, playerKey)).status).toBe(201);
+  });
+
+  it("keeps the PDF that goes with an entry of the journal", async () => {
+    const pdf = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF");
+    const response = await upload(pdf);
+    expect(response.status).toBe(201);
+    const { assetId } = (await response.json()) as { assetId: string };
+    expect(assetId).toMatch(/^[0-9a-f]{64}\.pdf$/);
+    const file = await fetch(url(`/assets/${assetId}`));
+    expect(file.headers.get("content-type")).toBe("application/pdf");
+    expect(Buffer.from(await file.arrayBuffer())).toEqual(pdf);
   });
 
   it("rejects files that are not images and files that are too big", async () => {

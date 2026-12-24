@@ -1,25 +1,29 @@
-import { npcActionDamage, npcAttack, type Npc, type NpcSheet } from "@gvvtt/rules";
+import { hitDiceOf, type Npc, type NpcSheet } from "@gvvtt/rules";
 import type { ActorRef } from "@gvvtt/server";
+import { DoorOpen, HeartPulse, PackageOpen } from "lucide-react";
+import { useState } from "react";
 import { t } from "../i18n";
 import { LegendaryActions } from "../map/LegendaryBar";
-import { explainStat } from "../rolls/explain";
 import { useTable } from "../table/session";
-import { assetUrl } from "../ui/controls";
+import { assetUrl, Button } from "../ui/controls";
+import { SummonButton, Summoner } from "./Bodies";
+import { challengeText } from "./challenge";
+import { Effects } from "./Effects";
 import {
   Abilities,
-  AttackCard,
   Conditions,
-  damageFacts,
   HitPoints,
   Section,
   SheetHead,
   Skills,
-  UseButton,
   Vitals,
 } from "./parts";
+import { CreatureActions, CreatureTraits } from "./Powers";
+import { CreatureSpells } from "./Spells";
 
 export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) {
-  const { entries, edit, roll } = useTable();
+  const { entries, edit, run, isGm } = useTable();
+  const [summoning, setSummoning] = useState(false);
   const npc = entries.get(`npc:${actor.id}`) as Npc;
   const facts = [
     t.sizes[npc.size],
@@ -44,13 +48,15 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
     ] as const
   ).filter(([, text]) => text);
 
+  const master = npc.master && (entries.get(`character:${npc.master}`) as { name: string } | undefined);
+
   return (
-    <div className="sheet sheet-gm">
+    <div className={isGm ? "sheet sheet-gm" : "sheet"}>
       <SheetHead
         name={npc.name}
-        lines={[facts.filter(Boolean).join(" · ")]}
+        lines={[facts.filter(Boolean).join(" · "), master ? t.bodies.of(master.name) : ""].filter(Boolean)}
         portrait={npc.portrait && assetUrl(npc.portrait)}
-        onEdit={() => edit({ kind: "npc", id: npc.id })}
+        onEdit={isGm ? () => edit({ kind: "npc", id: npc.id }) : undefined}
       />
       <HitPoints actor={actor} sheet={sheet} />
       <Vitals
@@ -71,67 +77,56 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
           ))}
         </dl>
       ) : null}
-      {sheet.legendary ? (
+      {isGm && sheet.legendary ? (
         <Section title={t.legendary.title}>
           <LegendaryActions npcId={npc.id} />
         </Section>
       ) : null}
-      {sheet.actions.length ? (
-        <Section title={t.sheet.actions}>
-          {sheet.actions.map((action) => {
-            const { id, name, description, kind, attack, save } = action;
-            const damage = attack || save ? npcActionDamage(sheet, id) : [];
-            const spec = { kind: "action", actionId: id } as const;
-            return (
-              <AttackCard
-                key={id}
-                name={name}
-                facts={[
-                  ...(kind === "action" ? [] : [t.sheet.actionKinds[kind]]),
-                  ...(attack
-                    ? [
-                        attack.type === "ranged" && attack.range
-                          ? t.sheet.range(attack.range.normal, attack.range.long)
-                          : t.sheet.reach(attack.reach),
-                      ]
-                    : []),
-                  ...(save ? [t.sheet.dc(save.dc, t.abilities[save.ability])] : []),
-                  ...damageFacts(damage),
-                ]}
-                damage={damage}
-                {...(attack
-                  ? {
-                      toHit: explainStat(npcAttack(sheet, id).toHit),
-                      onAttack: () => roll({ type: "roll.attack", actor, attack: spec }),
-                    }
-                  : {})}
-                onDamage={(critical) => roll({ type: "roll.damage", actor, attack: spec, critical })}
-                first={
-                  attack || kind === "legendary" ? undefined : (
-                    <UseButton actor={actor} id={id} name={name} />
-                  )
-                }
-              >
-                {description ? <p className="prose">{description}</p> : null}
-              </AttackCard>
-            );
-          })}
-        </Section>
-      ) : null}
+      <CreatureActions actor={actor} sheet={sheet} />
+      {sheet.spells.length ? <CreatureSpells actor={actor} sheet={sheet} npc={npc} /> : null}
+      <div className="section button-row">
+        {isGm ? <SummonButton onClick={() => setSummoning(true)} /> : null}
+        {isGm ? (
+          <Button
+            kind="gm"
+            title={t.npc.hitDiceAre(hitDiceOf(npc))}
+            onClick={() => run({ type: "creature.roll-hit-points", npcIds: [npc.id] })}
+          >
+            <HeartPulse aria-hidden />
+            {t.npc.rollHitPoints}
+          </Button>
+        ) : null}
+        {npc.master || npc.keptBy ? (
+          <Button onClick={() => run({ type: "creature.dismiss", npcIds: [npc.id] })}>
+            <DoorOpen aria-hidden />
+            {t.bodies.dismiss}
+          </Button>
+        ) : null}
+        {isGm && npc.inventory.length ? (
+          <Button
+            onClick={() =>
+              edit({
+                kind: "container",
+                template: {
+                  name: t.story.lootOf(npc.name).slice(0, 120),
+                  items: npc.inventory.map(({ id, itemId, quantity }) => ({
+                    id,
+                    itemId,
+                    quantity: Math.max(1, quantity),
+                  })),
+                },
+              })
+            }
+          >
+            <PackageOpen aria-hidden />
+            {t.story.makeLoot}
+          </Button>
+        ) : null}
+      </div>
+      {summoning ? <Summoner by={actor} onClose={() => setSummoning(false)} /> : null}
       <Conditions actor={actor} states={npc} />
-      {sheet.traits.length ? (
-        <Section title={t.sheet.traits}>
-          {sheet.traits.map(({ id, name, description }) => (
-            <article key={id} className="feature">
-              <header>
-                <h4>{name}</h4>
-                <UseButton actor={actor} id={id} name={name} isSmall />
-              </header>
-              <p className="prose">{description}</p>
-            </article>
-          ))}
-        </Section>
-      ) : null}
+      <Effects actor={actor} states={npc} />
+      <CreatureTraits actor={actor} traits={sheet.traits} />
       <Abilities actor={actor} sheet={sheet} />
       <Skills actor={actor} sheet={sheet} />
       {npc.description || npc.backstory || npc.gmNotes ? (
@@ -154,9 +149,4 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
       ) : null}
     </div>
   );
-}
-
-/** Creatures below 1 use fractions, as in the manual. */
-export function challengeText(rating: number): string {
-  return { 0.125: "1/8", 0.25: "1/4", 0.5: "1/2" }[rating] ?? String(rating);
 }

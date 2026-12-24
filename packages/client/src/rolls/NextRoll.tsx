@@ -1,16 +1,17 @@
+import { COVERS } from "@gvvtt/rules";
 import { X } from "lucide-react";
 import { useId } from "react";
 import { t } from "../i18n";
 import { useTable } from "../table/session";
-import { IconButton } from "../ui/controls";
+import { IconButton, SelectField } from "../ui/controls";
 import { isBonus, type RollOptions } from "./request";
 
 const MODES: RollOptions["mode"][] = ["disadvantage", "normal", "advantage"];
 
 /** What changes in the next roll, whichever box it comes from. */
 export function NextRoll() {
-  const { rollOptions, setRollOptions, target, aim, isGm } = useTable();
-  const { mode, bonus, secret } = rollOptions;
+  const { rollOptions, setRollOptions, targets, aim, isGm } = useTable();
+  const { mode, bonus, secret, blind, cover } = rollOptions;
   const bonusId = useId();
   const invalid = !isBonus(bonus);
 
@@ -50,20 +51,41 @@ export function NextRoll() {
         >
           {t.options.secret}
         </button>
-      ) : null}
+      ) : (
+        <button
+          type="button"
+          className="mode mode-secret"
+          aria-pressed={blind}
+          title={t.options.blindHint}
+          onClick={() => setRollOptions({ blind: !blind })}
+        >
+          {t.options.blind}
+        </button>
+      )}
       {invalid ? (
         <p id={`${bonusId}-error`} className="next-error">
           {t.options.bonusInvalid}
         </p>
       ) : null}
-      <p className={target ? "next-target" : "next-target next-target-none"}>
-        {t.options.target}: <strong>{target?.name ?? t.options.noTarget}</strong>
-        {target ? (
+      <p className={targets.length ? "next-target" : "next-target next-target-none"}>
+        {t.options.target}: <strong>{targets.map(({ name }) => name).join(", ") || t.options.noTarget}</strong>
+        {targets.length ? (
           <IconButton label={t.options.clearTarget} onClick={() => aim(undefined)}>
             <X aria-hidden />
           </IconButton>
         ) : null}
       </p>
+      {targets.length ? (
+        <div className="next-cover">
+          <SelectField
+            label={t.covers.label}
+            value={cover}
+            empty={t.covers.fromMap}
+            choices={COVERS.map((one) => [one, t.covers.names[one]] as const)}
+            onChange={(next) => setRollOptions({ cover: next })}
+          />
+        </div>
+      ) : null}
     </section>
   );
 }

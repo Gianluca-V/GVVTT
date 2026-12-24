@@ -10,7 +10,7 @@ computer and players join from a browser.
 | `packages/rules` | Pure rules engine: dice, characters, attacks, distances | Working |
 | `packages/server` | Authoritative server, storage, permissions, undo history | Working |
 | `packages/mcp` | MCP server so an AI agent can edit a campaign | Working |
-| `packages/client` | The page: 2D and 3D maps, sheets, rolls and preparation, in Spanish | Working |
+| `packages/client` | The page: 2D and 3D maps, sheets, rolls and preparation, in Spanish and English | Working |
 | `packages/host` | Starts everything on the GM's computer | Working |
 
 ## Running
@@ -24,14 +24,21 @@ npm start
 
 It prints the link of the GM. From the page, the GM invites each player with a link of their own.
 
-The campaign is saved in `data/campaign.sqlite` and its images and models in `data/assets`. Options, as environment variables:
+Everything is saved in the folder `data`: several campaigns, their images and a backup of each day.
+Options, as environment variables:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GVVTT_DATA` | `data` | Folder of the campaign |
+| `GVVTT_DATA` | `data` | Folder of the campaigns |
 | `GVVTT_HOST` | `127.0.0.1` | Use `0.0.0.0` to accept players from the local network |
 | `GVVTT_PORT` | `4000` | Port for players |
 | `GVVTT_MCP_PORT` | `4001` | Port for AI agents; it only accepts connections from this computer |
+| `GVVTT_STUN` | none | STUN servers for voice and video over the internet, separated by commas |
+
+- [Playing at the table](docs/playing.md): chat, dice, fights, maps, journal, sound and voice.
+- [Campaigns, backups and modules](docs/campaigns.md): folders, `.gvvtt` files and how to write a module.
+
+The page can be installed as an app from the menu of the browser, also on a phone.
 
 If you use a tunnel to play over the internet, expose only `GVVTT_PORT`. Never expose the MCP port:
 whoever reaches it has the permissions of the GM.
@@ -46,7 +53,7 @@ With automatic vision each player sees what their own tokens see. The GM draws w
 the map, sets the light of the scene and places lights. Darkvision comes from the sheet, and
 whoever controls a token can light its torch. Anything
 can give off light, with its own color: tokens, and items while somebody has them equipped. Terrain that was already seen stays drawn, without
-the creatures that are there. Walls stop sight and light, not movement, and only the GM opens doors.
+the creatures that are there. Walls stop sight, light and players, unless the scene lets them through.
 
 Characters and creatures walk to where they are moved, square by square, and their light, the fog and
 what each player sees change with every step. With automatic vision they go around the walls. When

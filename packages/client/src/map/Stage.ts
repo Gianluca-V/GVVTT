@@ -1,4 +1,4 @@
-import { FOG_PRESETS, type FogStyle, type LightLevel, squaresOf } from "@gvvtt/rules";
+import { FOG_PRESETS, type FogStyle, type Grid, type LightLevel, squaresOf } from "@gvvtt/rules";
 import {
   Box3,
   BoxGeometry,
@@ -28,6 +28,8 @@ import {
   TextureLoader,
   Vector2,
   Vector3,
+  Vector4,
+  VideoTexture,
   WebGLRenderer,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -41,9 +43,11 @@ import { Reel } from "../effects/reel";
 import type { Spot } from "../effects/types";
 import { blank, paintFog, paintLight } from "./textures";
 import { BASE, Furniture, groundUnder, type Standing } from "./furnish";
-import { extend, FLOOR_HEIGHT, gridUpTo, shadowSheet } from "./grid";
+import { extend, FLOOR_HEIGHT, GRID_INK, GRID_INPUTS, gridUpTo, shadowSheet } from "./grid";
 import { Keeper } from "./keep";
 import { Lights, type Spread } from "./lights3d";
+import { colorOf } from "./lighting";
+import { isVideo, type SeenLayer } from "./places";
 import { fitTo, prepare } from "./renderer";
 import type { Bounds } from "./model3d";
 import { axesOf, FIELD_OF_VIEW, type Orbit, type Place } from "./orbit";
@@ -88,6 +92,35 @@ export function boundsOf(model: Object3D): Bounds | undefined {
   return { min: { x: min.x, y: min.z, z: min.y }, max: { x: max.x, y: max.z, z: max.y } };
 }
 
+/** An image, or a video that plays without sound for as long as somebody looks at it. */
+async function loadPicture(url: string): Promise<Texture> {
+  if (!isVideo(url)) return new TextureLoader().loadAsync(url);
+  const video = document.createElement("video");
+  Object.assign(video, { muted: true, loop: true, playsInline: true, src: url });
+  await new Promise((resolve, reject) => {
+    video.addEventListener("loadeddata", resolve, { once: true });
+    video.addEventListener("error", reject, { once: true });
+  });
+  await video.play().catch(() => undefined);
+  return new VideoTexture(video);
+}
+
+function dropPicture(picture: Texture | null | undefined): void {
+  if (picture instanceof VideoTexture) (picture.image as HTMLVideoElement).pause();
+  picture?.dispose();
+}
+
+/** A layer as it lies on the table. */
+export type LaidLayer = SeenLayer & { url: string; opacity: number };
+
+interface Sheet {
+  mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  url: string;
+}
+
+/** Squares over the floor of the layers that are above the tokens. */
+const ROOF = 2.2;
+
 /** Frees the memory that a part of the scene uses in the graphics card. */
 export function disposeOf(root: Object3D): void {
   root.traverse((part) => {
@@ -115,6 +148,7 @@ export class Stage {
   private readonly above = new OrthographicCamera();
   private readonly lights: Lights;
   private readonly table = new Group();
+  private readonly sheets = new Map<string, Sheet>();
   private readonly bases = new Group();
   private readonly model = new Group();
   private readonly background = new Color(OBSIDIAN);
@@ -158,15 +192,14 @@ export class Stage {
     /** How much of a covered square is hidden: everything for players, a part for the GM. */
     fogStrength: { value: 0 },
     lightMap: { value: blank() },
+    gridShape: { value: 0 },
+    gridInk: { value: new Vector4(0, 0, 0, GRID_INK) },
   };
   // After the fog, which its materials take.
   private readonly props = new Furniture((material) => this.cover(material, "prop"));
 
   readonly effects = new Effects(this.fog);
-  readonly reel = new Reel(this.effects, () => {
-    this.isStale = true;
-    if (this.view) this.render(...this.view);
-  });
+  readonly reel = new Reel(this.effects, () => this.redraw());
   private standings: readonly Standing[] = [];
   private readonly discs = new Map<string, MeshBasicMaterial>();
 
@@ -210,6 +243,7 @@ export class Stage {
       this.image = undefined;
       this.floor.visible = false;
       this.setModel(undefined, undefined);
+      this.setLayers([]);
       this.close();
       this.lights.cast();
     }
@@ -260,21 +294,98 @@ export class Stage {
     this.measure(columns, rows);
     const turn = ++this.floors;
     if (this.floor.visible && url === this.image) return;
-    const image = url ? await new TextureLoader().loadAsync(url) : undefined;
+    const image = url ? await loadPicture(url) : undefined;
     // Another floor was asked for while the image was loading.
-    if (turn !== this.floors) return image?.dispose();
+    if (turn !== this.floors) return dropPicture(image);
     if (image) {
       image.colorSpace = SRGBColorSpace;
       image.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
     }
     if (image) {
-      this.picture.map?.dispose();
+      dropPicture(this.picture.map);
       this.picture.map = image;
     }
     this.floor.material = image ? this.picture : this.ground;
     this.image = url;
     this.floor.visible = true;
     this.isStale = true;
+  }
+
+  /** The lines over the floor, as the scene wants them. */
+  setGrid(grid: Grid | undefined): void {
+    const { gridShape, gridInk } = this.fog;
+    gridShape.value = { square: 0, hex: 1, none: 2 }[grid?.shape ?? "square"];
+    const [red, green, blue] = colorOf(grid?.color ?? "#000000");
+    const strength = grid?.opacity ?? Math.abs(GRID_INK);
+    gridInk.value.set(red / 255, green / 255, blue / 255, grid?.color ? strength : -strength);
+    this.isStale = true;
+  }
+
+  /** Images and videos over the floor, and roofs over the tokens. */
+  setLayers(layers: readonly LaidLayer[]): void {
+    const there = new Set(layers.map(({ id }) => id));
+    for (const [id, { mesh }] of this.sheets) {
+      if (there.has(id)) continue;
+      dropPicture(mesh.material.map);
+      mesh.material.dispose();
+      mesh.removeFromParent();
+      this.sheets.delete(id);
+      this.isStale = true;
+    }
+    const inOrder = [...layers].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    for (const [index, layer] of inOrder.entries()) {
+      const { id, url, x, y, width, height, rotation = 0, opacity, above } = layer;
+      const sheet = this.sheets.get(id) ?? this.newSheet(id);
+      const { mesh } = sheet;
+      mesh.scale.set(width, 1, height);
+      mesh.position.set(x + width / 2, (above ? ROOF : 0.005) + index * 0.001, y + height / 2);
+      mesh.rotation.y = (-rotation * Math.PI) / 180;
+      mesh.renderOrder = index + 1;
+      mesh.material.opacity = opacity;
+      this.isStale = true;
+      if (sheet.url === url) continue;
+      sheet.url = url;
+      mesh.visible = false;
+      loadPicture(url).then(
+        (picture) => {
+          if (this.sheets.get(id) !== sheet || sheet.url !== url) return dropPicture(picture);
+          picture.colorSpace = SRGBColorSpace;
+          dropPicture(mesh.material.map);
+          mesh.material.map = picture;
+          mesh.visible = true;
+          this.redraw();
+        },
+        () => undefined,
+      );
+    }
+  }
+
+  private newSheet(id: string): Sheet {
+    const material = new MeshBasicMaterial({
+      map: blank(),
+      toneMapped: false,
+      side: DoubleSide,
+      transparent: true,
+      depthWrite: false,
+    });
+    // Like a prop: only what lies on the floor shows the grid.
+    this.cover(material, "prop");
+    const sheet = { mesh: new Mesh(PLANE, material), url: "" };
+    this.sheets.set(id, sheet);
+    this.table.add(sheet.mesh);
+    return sheet;
+  }
+
+  /** Whether something on the table is a video, which has to be drawn all the time. */
+  get isPlaying(): boolean {
+    const pictures = [this.picture.map, ...[...this.sheets.values()].map(({ mesh }) => mesh.material.map)];
+    return this.isSolid && pictures.some((picture) => picture instanceof VideoTexture);
+  }
+
+  /** Draws the same view again. */
+  redraw(): void {
+    this.isStale = true;
+    if (this.view) this.render(...this.view);
   }
 
   /** The size of the table, in squares. */
@@ -352,8 +463,7 @@ export class Stage {
   /** Draws the same view again with the clouds of another moment. */
   moveClouds(time: number): void {
     this.fog.fogTime.value = time;
-    this.isStale = true;
-    if (this.view) this.render(...this.view);
+    this.redraw();
   }
 
   hasModel(url: string | undefined): boolean {
@@ -529,6 +639,7 @@ export class Stage {
 
   dispose(): void {
     this.reel.stop();
+    this.setLayers([]);
     for (const own of [this.effects, this.props]) {
       own.dispose();
       own.removeFromParent();
@@ -587,6 +698,7 @@ const FOG_INPUTS = /* glsl */ `
   uniform vec2 fogSize;
   uniform float fogStrength;
   uniform sampler2D lightMap;
+  ${GRID_INPUTS}
   ${CLOUDS}
 `;
 

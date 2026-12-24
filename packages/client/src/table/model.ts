@@ -9,6 +9,8 @@ import type {
   NpcSheet,
   Sides,
   Size,
+  Test,
+  Wall,
 } from "@gvvtt/rules";
 import { brighterOf, createContent, createSrdPack, publicItem, sidesOf, SPANISH_SRD, squaresOf } from "@gvvtt/rules";
 import type { ActorRef, EntityOf, RollResult, Scene, SceneVision, TokenDetails } from "@gvvtt/server";
@@ -24,9 +26,17 @@ export type SeenScene = Omit<
   Scene,
   "gmNotes" | "visible" | "walls" | "light" | "autoVision"
 > &
-  Partial<Scene>;
+  Partial<Scene> & {
+    /** The doors that a player knows. The GM has all the walls instead. */
+    doors?: Wall[];
+  };
 export type Journal = Omit<EntityOf<"journal">, "visibility"> &
-  Partial<Pick<EntityOf<"journal">, "visibility">>;
+  Partial<Pick<EntityOf<"journal">, "visibility">> & {
+    /** For players: who wrote it, and what they can do with it. */
+    by?: string;
+    own?: boolean;
+    canWrite?: boolean;
+  };
 export type Campaign = Pick<EntityOf<"campaign">, "id" | "name" | "synopsis"> &
   Partial<EntityOf<"campaign">>;
 export type SeenPlayer = EntityOf<"player"> & { self?: boolean };
@@ -38,6 +48,8 @@ export interface SeenToken {
   name: string;
   size: Size;
   position: Position;
+  /** Its height in feet, when what is drawn has another scale. */
+  feetUp?: number;
   image?: string;
   color: string;
   hidden: boolean;
@@ -47,6 +59,10 @@ export interface SeenToken {
   glow?: LightRadius;
   /** Missing when it is only a marker, or when a player may not know who it is. */
   actor?: ActorRef;
+  /** Its free sheet. */
+  record?: string;
+  /** The token that it walks behind. */
+  follows?: string;
   conditions: Condition[];
   /** States that are not in the manual. */
   statuses?: string[];
@@ -67,7 +83,11 @@ export interface SeenToken {
   description?: string;
   gmNotes?: string;
   shows?: EntityOf<"token">["shows"];
+  /** Only for the GM: players hear it without knowing from where. */
+  sound?: EntityOf<"token">["sound"];
   health?: Health;
+  /** When it draws its hit points, unlike the others. */
+  bar?: EntityOf<"token">["bar"];
   /** Only for the GM and the owner. */
   hp?: { current: number; max: number };
 }
@@ -83,6 +103,8 @@ export interface SeenCombat {
   currentTokenId: string | null;
   /** Only for the GM: those that used a legendary action in this turn. */
   acted?: string[];
+  /** Feet that each one spent in this turn. Players only know their own. */
+  walked?: Record<string, number>;
 }
 
 export interface SeenRoll {
@@ -90,11 +112,26 @@ export interface SeenRoll {
   at: string;
   actorName: string;
   targetName?: string;
+  targetTokenId?: string;
+  /** The request whose results tell who takes it. */
+  requestId?: string;
   secret?: boolean;
   /** Missing when only the total is public. */
   result?: RollResult;
   kind?: RollResult["kind"];
   total?: number;
+  /** Only the GM knows what came out. */
+  blind?: true;
+  /** What a blind roll was for. */
+  test?: Test;
+  /** Whose roll it is, for the GM and for whoever rolled it. */
+  actor?: ActorRef;
+  /** Somebody typed what their real dice showed. */
+  byHand?: true;
+  /** The roll that this one replaces. */
+  again?: number;
+  /** The colors that whoever rolled chose for their dice. */
+  dice?: { body: string; ink: string };
 }
 
 export interface HistoryItem {
@@ -135,14 +172,20 @@ export function isUsable<T extends object>(sheet: T | Unavailable | undefined): 
 }
 
 type RawToken = Omit<SeenToken, "conditions" | "hidden"> &
-  Partial<Pick<SeenToken, "conditions" | "hidden">> & { characterId?: string };
+  Partial<Pick<SeenToken, "conditions" | "hidden">> & {
+    characterId?: string;
+    /** Of a creature that obeys this person. */
+    npcId?: string;
+  };
 
 export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
   return listOf<RawToken>(entries, "token")
     .filter((token) => token.sceneId === sceneId)
-    .map(({ characterId, ...token }) => {
+    .map(({ characterId, npcId, ...token }) => {
       const actor =
-        token.actor ?? (characterId ? { kind: "character" as const, id: characterId } : undefined);
+        token.actor ??
+        (characterId ? { kind: "character" as const, id: characterId } : undefined) ??
+        (npcId ? { kind: "npc" as const, id: npcId } : undefined);
       const glow = token.glow ?? token.light;
       const base = {
         ...token,
@@ -157,7 +200,8 @@ export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
       const [current, max] = [sheet.currentHp, sheet.maxHp.total];
       const health = current <= 0 ? "down" : current * 2 <= max ? "bloodied" : "healthy";
       const own = actor && (entries.get(`${actor.kind}:${actor.id}`) as Partial<Character>);
-      const statuses = own?.statuses ?? token.statuses ?? [];
+      const lasting = own?.activeEffects?.map(({ name }) => name) ?? [];
+      const statuses = own?.statuses ? [...own.statuses, ...lasting] : (token.statuses ?? []);
       const brightest = brighterOf(glow, sheet.light);
       return { ...base, ...(brightest ? { glow: brightest } : {}), statuses, conditions: sheet.conditions, health, hp: { current, max } };
     });
@@ -166,6 +210,22 @@ export function tokensOf(entries: Entries, sceneId: string): SeenToken[] {
 /** What this person sees now and has seen before, in a scene with automatic vision. */
 export function visionOf(entries: Entries, sceneId: string): SceneVision | undefined {
   return entries.get(`vision:${sceneId}`) as SceneVision | undefined;
+}
+
+/** Feet that somebody moves in a turn, as far as this person knows. */
+export function speedOf(
+  entries: Entries,
+  { actor, position }: Pick<SeenToken, "actor" | "position">,
+): number | undefined {
+  if (!actor) return undefined;
+  const sheet = entries.get(`sheet:${actor.kind}:${actor.id}`) as
+    | { speed: number; movement?: string; form?: { movement: string } }
+    | Unavailable
+    | undefined;
+  if (!isUsable(sheet)) return undefined;
+  // In the air counts how fast it flies, which only its text says.
+  const flying = /(?:volar|fly)\D*(\d+)/i.exec(sheet.form?.movement ?? sheet.movement ?? "")?.[1];
+  return position.elevation > 0 && flying ? Number(flying) : sheet.speed;
 }
 
 export function combatOf(entries: Entries, sceneId: string): SeenCombat | undefined {

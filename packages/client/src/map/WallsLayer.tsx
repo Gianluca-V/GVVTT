@@ -1,10 +1,10 @@
-import type { Wall } from "@gvvtt/rules";
+import { type Wall, WALL_KINDS } from "@gvvtt/rules";
 import type { Place, Seen } from "./orbit";
 
 /** Closer to the camera than this many heights of the map per square, a place cannot be drawn. */
 const TOO_CLOSE = 15;
 
-/** Walls and doors, only for the GM. A path for each kind, whatever the view. */
+/** Walls and doors. A path for each kind, whatever the view. Players only have doors. */
 export function WallsLayer({
   walls,
   place,
@@ -19,12 +19,14 @@ export function WallsLayer({
   /** Still being drawn. */
   drawing?: boolean;
 }) {
-  const pathOf = (door: Wall["door"]) =>
+  const pathOf = (isIt: (wall: Wall) => unknown) =>
     walls
-      .filter((wall) => wall.door === door)
+      .filter(isIt)
       .map((wall) => strokeOf(wall, place, height))
       .join("");
-  const [solid, closed, open] = [pathOf(undefined), pathOf("closed"), pathOf("open")];
+  const solid = pathOf(({ door, kind }) => !door && !kind);
+  const [closed, open] = [pathOf(({ door }) => door === "closed"), pathOf(({ door }) => door === "open")];
+  const kinds = WALL_KINDS.map((kind) => [kind, pathOf((wall) => !wall.door && wall.kind === kind)] as const);
   return (
     <svg
       className={drawing ? "walls walls-drawing" : "walls"}
@@ -34,6 +36,9 @@ export function WallsLayer({
     >
       <path className="wall-edge" d={solid + open} />
       <path className="wall" d={solid} />
+      {kinds.map(([kind, path]) => (path ? <path key={kind} className={`wall-${kind}`} d={path} /> : null))}
+      <path className="door-secret" d={pathOf(({ secret }) => secret)} />
+      <path className="door-locked" d={pathOf(({ locked }) => locked)} />
       <path className="door-edge" d={closed} />
       <path className="door" d={closed} />
       <path className="door door-open" d={open} />

@@ -8,7 +8,10 @@ import { t } from "../i18n";
 import { TokenFace } from "../map/TokenFace";
 import { Turntable } from "../prep/Picture";
 import { newCreatureCommand } from "../prep/place";
-import { challengeText } from "../sheet/NpcView";
+import { challengeText } from "../sheet/challenge";
+import type { SeenRecord } from "../story/record";
+import { RecordView } from "../story/Records";
+import { ContainerView, type SeenContainer } from "../story/ContainerView";
 import { byName, type Campaign, isFigure, listOf } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, SelectField, ToggleSet } from "../ui/controls";
@@ -316,6 +319,7 @@ function TokenDialog({ id, onClose }: { id: string; onClose(): void }) {
   const npc =
     isGm && actor?.kind === "npc" ? (entries.get(`npc:${actor.id}`) as Npc | undefined) : undefined;
   const campaign = entries.get("campaign:main") as Campaign | undefined;
+  const record = entries.get(`record:${token.record}`) as SeenRecord | undefined;
   const text = details?.description ?? (token.description || npc?.description);
   const open = (ref: ActorRef) => {
     openSheet(ref);
@@ -346,8 +350,22 @@ function TokenDialog({ id, onClose }: { id: string; onClose(): void }) {
         </div>
         {isFigure(token) ? <Turntable look={token} /> : null}
         {text ? <p className="prose">{text}</p> : null}
-        {!text && !isGm && !details ? <p className="empty">{t.details.nothing}</p> : null}
+        {!text && !isGm && !details && !record ? <p className="empty">{t.details.nothing}</p> : null}
         {details ? <KnownFacts details={details} /> : null}
+        {record ? (
+          <section>
+            <h3>{record.name}</h3>
+            <RecordView record={record} />
+          </section>
+        ) : null}
+        {listOf<SeenContainer>(entries, "container")
+          .filter(({ tokenId }) => tokenId === id)
+          .map((container) => (
+            <section key={container.id}>
+              <h3>{container.name}</h3>
+              <ContainerView container={container} />
+            </section>
+          ))}
         {isGm ? (
           <>
             {token.gmNotes ? <Secret text={token.gmNotes} /> : null}

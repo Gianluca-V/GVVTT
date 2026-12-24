@@ -112,6 +112,7 @@ export class Lights {
     let isChanged = false;
     const lit = tokens
       .flatMap((token) => glowsOf([token]).map((glow) => ({ glow, token })))
+      .filter(({ glow }) => !glow.isDark)
       .sort((a, b) => b.glow.bright + b.glow.dim - (a.glow.bright + a.glow.dim));
     for (const [index, lamp] of this.lamps.entries()) {
       const { glow, token } = lit[index] ?? {};

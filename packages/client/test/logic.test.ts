@@ -216,6 +216,16 @@ describe("next roll", () => {
     });
   });
 
+  it("keeps blind rolls to tests, and the cover to what rolls a d20", () => {
+    const options = { ...PLAIN_OPTIONS, blind: true, cover: "half" as const };
+    const attack = { kind: "weapon", entryId: "bow" } as const;
+    const rolled = (request: Parameters<typeof buildRoll>[0]) => buildRoll(request, { options });
+    expect(rolled({ type: "roll.test", actor, test: { kind: "initiative" } })).toMatchObject({ blind: true });
+    expect(rolled({ type: "roll.attack", actor, attack })).toMatchObject({ options: { cover: "half" } });
+    expect(rolled({ type: "roll.attack", actor, attack })).not.toHaveProperty("blind");
+    expect(rolled({ type: "roll.damage", actor, attack, critical: false })).not.toHaveProperty("options.cover");
+  });
+
   it("leaves the d20 options out of damage and healing", () => {
     const attack = { kind: "weapon", entryId: "bow" } as const;
     expect(

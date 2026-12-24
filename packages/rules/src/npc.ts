@@ -1,7 +1,11 @@
 import { z } from "zod";
-import { AbilityScoresSchema, InventoryEntrySchema, vitalsShape } from "./character";
-import { FormulaSchema, IdSchema, ImageFileSchema, lookShape } from "./content";
+import { conditionsOf, CreatureRefSchema, InventoryEntrySchema, vitalsShape } from "./character";
+import { castingOf } from "./casting";
+import { type NpcAction, type NpcCasting, NpcCastingSchema, statBlockShape } from "./creature";
+import { type Content, FormulaSchema, IdSchema } from "./content";
 import {
+  type CharacterSheet,
+  defensesOf,
   deriveShared,
   fixed,
   fixedParts,
@@ -9,94 +13,40 @@ import {
   passiveScore,
   proficiencyBonusAt,
   resolveAbilities,
+  sensesOf,
   type Sheet,
+  type Spellcasting,
+  spellcastingFor,
   speedOf,
 } from "./derive";
 import { conditionEffects, expandConditions, resolveEffect } from "./effects";
 import {
   type Ability,
   AbilitySchema,
-  ConditionSchema,
-  DamageTypeSchema,
   type FlatPart,
   SKILL_ABILITY,
-  SizeSchema,
   type Skill,
   SkillSchema,
 } from "./types";
 
-const DamageSchema = z.strictObject({ formula: FormulaSchema, type: DamageTypeSchema });
-
-export const NpcActionSchema = z.strictObject({
-  id: IdSchema,
-  name: z.string().min(1).max(120),
-  description: z.string().max(10_000).default(""),
-  kind: z.enum(["action", "bonus-action", "reaction", "legendary"]).default("action"),
-  cost: z.int().min(1).max(5).optional().describe("Uses that a legendary action spends; 1 if missing"),
-  attack: z
-    .strictObject({
-      type: z.enum(["melee", "ranged"]),
-      /** Total attack bonus, as printed in the stat block. */
-      bonus: z.int().min(-20).max(40),
-      reach: z.int().positive().default(5),
-      range: z.strictObject({ normal: z.int().positive(), long: z.int().positive() }).optional(),
-      damage: z.array(DamageSchema).default([]),
-    })
-    .optional(),
-  save: z
-    .strictObject({
-      ability: AbilitySchema,
-      dc: z.int().min(1).max(40),
-      onSuccess: z.enum(["half", "none"]),
-      damage: z.array(DamageSchema).default([]),
-    })
-    .optional(),
-});
-export type NpcAction = z.infer<typeof NpcActionSchema>;
+/** The "class" that the spells of a creature belong to. */
+const CREATURE_CASTING = "creature";
 
 export const NpcSchema = z.strictObject({
   id: IdSchema,
-  name: z.string().min(1).max(120),
-  size: SizeSchema.default("medium"),
-  creatureType: z.string().max(120).default(""),
+  ...statBlockShape,
   alignment: z.string().max(120).default(""),
-  challengeRating: z.number().min(0).max(30).default(0),
-  portrait: ImageFileSchema.optional(),
-  ...lookShape,
   /** What players may read. */
   description: z.string().max(50_000).default(""),
   /** Only the GM sees these. */
   backstory: z.string().max(50_000).default(""),
   gmNotes: z.string().max(50_000).default(""),
+  folder: z.string().trim().min(1).max(60).optional(),
 
-  ac: z.int().min(0).max(40),
   maxHp: z.int().min(1),
-  speed: z.int().min(0).default(30),
-  /** Other ways to move, such as "volar 60 pies". */
-  movement: z.string().max(200).default(""),
-  darkvision: z.int().min(0).default(0),
-  /** Senses other than darkvision. */
-  senses: z.string().max(500).default(""),
+  hitDice: FormulaSchema.optional().describe("If missing, from its size and its constitution"),
   languages: z.string().max(500).default(""),
-  abilities: AbilityScoresSchema.prefault({}),
-  /** Total bonuses, as printed in the stat block. Missing ones use the ability modifier. */
-  saves: z.partialRecord(AbilitySchema, z.int()).default({}),
-  skills: z.partialRecord(SkillSchema, z.int()).default({}),
   initiative: z.int().optional(),
-  resistances: z.array(DamageTypeSchema).default([]),
-  immunities: z.array(DamageTypeSchema).default([]),
-  vulnerabilities: z.array(DamageTypeSchema).default([]),
-  conditionImmunities: z.array(ConditionSchema).default([]),
-  traits: z
-    .array(
-      z.strictObject({
-        id: IdSchema,
-        name: z.string().min(1).max(120),
-        description: z.string().max(10_000).default(""),
-      }),
-    )
-    .default([]),
-  actions: z.array(NpcActionSchema).default([]),
   inventory: z.array(InventoryEntrySchema).default([]),
   legendary: z
     .strictObject({
@@ -111,6 +61,19 @@ export const NpcSchema = z.strictObject({
   inLair: z.boolean().optional(),
   legendarySpent: z.int().min(0).optional(),
   resistancesSpent: z.int().min(0).optional(),
+  rechargeSpent: z
+    .array(IdSchema)
+    .optional()
+    .describe("Actions that wait for a d6 at the start of its turn"),
+  spellcasting: NpcCastingSchema.optional().describe("If missing, its actions and traits tell it"),
+  spellUses: z.record(IdSchema, z.int().min(0)).optional().describe("Uses that it spent today"),
+  spellSlotsSpent: z.array(z.int().min(0)).max(9).optional(),
+  master: IdSchema.optional().describe(
+    "The character that it obeys, such as whoever summoned it. Its player controls it too",
+  ),
+  keptBy: CreatureRefSchema.optional().describe(
+    "It leaves when that creature loses its concentration",
+  ),
   ...vitalsShape,
 });
 export type Npc = z.infer<typeof NpcSchema>;
@@ -167,14 +130,15 @@ function printedLegendary({
 
 const numberOr = (text: string | undefined) => (text === undefined ? undefined : Number(text));
 
-export interface NpcSheet extends Sheet {
+export interface NpcSheet extends Sheet, Pick<CharacterSheet, "spells" | "spellcasting" | "spellSlots"> {
   challengeRating: number;
   actions: NpcAction[];
   traits: Npc["traits"];
   legendary?: Legendary;
 }
 
-export function deriveNpc(npc: Npc): NpcSheet {
+/** Without the content of the table, nobody knows its spells. */
+export function deriveNpc(npc: Npc, content?: Pick<Content, "spells">): NpcSheet {
   const rawEffects = npc.activeEffects.flatMap(({ name, effects }) =>
     effects.map((effect) => ({ effect, name })),
   );
@@ -191,11 +155,12 @@ export function deriveNpc(npc: Npc): NpcSheet {
     classLevel: level,
   };
   const facts: Sheet["facts"] = { armor: "none", shield: false };
+  const conditions = conditionsOf(npc);
   const effects = [
     ...rawEffects.map(({ effect, name }) =>
       resolveEffect(effect, { kind: "custom", name }, context),
     ),
-    ...conditionEffects(npc.conditions, npc.exhaustion),
+    ...conditionEffects(conditions, npc.exhaustion),
   ];
 
   const shared = deriveShared({
@@ -203,7 +168,7 @@ export function deriveNpc(npc: Npc): NpcSheet {
     proficiencyBonus,
     effects,
     facts,
-    conditions: npc.conditions,
+    conditions,
     saveProficiencies: new Set(),
     skillTraining: {},
   });
@@ -228,9 +193,10 @@ export function deriveNpc(npc: Npc): NpcSheet {
   const maxHp = { ...rawMaxHp, total: Math.max(1, rawMaxHp.total) };
   const speed = speedOf(
     [base(npc.speed), ...fixedParts(effects, "speed", facts)],
-    npc.conditions,
+    conditions,
   );
 
+  const casting = content && castingOf(npc, content.spells);
   const legendary = legendaryOf(npc);
   return {
     id: npc.id,
@@ -248,14 +214,47 @@ export function deriveNpc(npc: Npc): NpcSheet {
     speedParts: speed.parts,
     passivePerception: passive.total,
     passiveParts: passive.parts,
-    darkvision: npc.darkvision,
-    conditions: expandConditions(npc.conditions),
+    ...sensesOf(npc, npc.darkvision),
+    conditions: expandConditions(conditions),
+    defenses: defensesOf(effects, npc),
     effects,
     facts,
     challengeRating: npc.challengeRating,
     actions: npc.actions,
     traits: npc.traits,
+    spellSlots: casting?.slots ?? [],
+    spells: (casting?.spells ?? []).flatMap(({ spellId, uses, slotLevel }) => {
+      const spell = content?.spells.get(spellId);
+      if (!spell) return [];
+      const left = uses === undefined ? {} : { left: Math.max(0, uses - (npc.spellUses?.[spellId] ?? 0)) };
+      return [
+        {
+          ...{ spell, prepared: true, classId: CREATURE_CASTING },
+          ...(slotLevel === undefined ? {} : { slotLevel }),
+          ...(uses === undefined ? {} : { uses, ...left }),
+        },
+      ];
+    }),
+    spellcasting: casting ? [printedCasting(casting, { abilities, proficiencyBonus, effects, facts })] : [],
     ...(legendary ? { legendary } : {}),
+  };
+}
+
+/** The stat block prints totals, so whatever its ability does not explain is shown apart. */
+function printedCasting(
+  { ability, saveDc, attack }: NpcCasting,
+  { abilities, proficiencyBonus, effects, facts }: Pick<Sheet, "abilities" | "proficiencyBonus" | "effects" | "facts">,
+): Spellcasting {
+  const casting = spellcastingFor(CREATURE_CASTING, ability, abilities, proficiencyBonus, effects, facts);
+  const usual = abilities[ability].modifier + proficiencyBonus;
+  const beyond = (printed: number | undefined, expected: number): FlatPart[] =>
+    printed === undefined || printed === expected
+      ? []
+      : [{ source: { kind: "situation", id: "statblock" }, value: printed - expected }];
+  return {
+    ...casting,
+    saveDc: fixed([...casting.saveDc.parts, ...beyond(saveDc, 8 + usual)]),
+    attack: { ...casting.attack, parts: [...casting.attack.parts, ...beyond(attack, usual)] },
   };
 }
 

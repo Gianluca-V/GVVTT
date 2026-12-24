@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Corner, routeBetween, type Wall, walks } from "../src/index";
+import { type Corner, hexagonsBetween, routeBetween, type Wall, walks } from "../src/index";
 
 const ONE = { columns: 1, rows: 1 };
 const wall = (x1: number, y1: number, x2: number, y2: number, door?: Wall["door"]): Wall => ({
@@ -66,6 +66,21 @@ describe("the way between two squares", () => {
     const start = Date.now();
     routeBetween({ columns: 200, rows: 200, walls }, ONE, { x: 0, y: 0 }, { x: 190, y: 190 });
     expect(Date.now() - start).toBeLessThan(1500);
+  });
+
+  it("goes from one hexagon to another that touches it", () => {
+    const grid = { shape: "hex", size: 5, unit: "ft" } as const;
+    const from = { x: 0, y: 0 };
+    for (const to of [{ x: 2, y: 4 }, { x: 5, y: 1 }, { x: 1, y: 5 }, { x: 4, y: 3 }]) {
+      const open = [from, ...(routeBetween({ ...cave(), grid }, ONE, from, to) ?? [])];
+      expect(open.at(-1)).toEqual(to);
+      expect(open).toHaveLength(hexagonsBetween(from, to) + 1);
+      const around = [from, ...(routeBetween({ ...cave(wall(0, 1, 2, 1)), grid }, ONE, from, to) ?? [])];
+      for (const way of [open, around]) {
+        const steps = way.slice(1).map((next, index) => hexagonsBetween(way[index] ?? from, next));
+        expect(steps.every((step) => step === 1)).toBe(true);
+      }
+    }
   });
 });
 

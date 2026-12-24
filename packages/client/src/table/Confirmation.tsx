@@ -27,7 +27,7 @@ function Asking({ title, text, action, also }: Question) {
           {also ? <CheckField label={also} checked={chosen} onChange={setChosen} /> : null}
         </div>
         <footer className="form-foot">
-          <Button autoFocus onClick={() => answer(undefined)}>
+          <Button data-first onClick={() => answer(undefined)}>
             {t.cancel}
           </Button>
           <Button type="submit" kind="gm">

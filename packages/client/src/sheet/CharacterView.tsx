@@ -1,20 +1,25 @@
 import {
+  ammunitionFor,
   type Character,
   type CharacterSheet,
   HIGHEST_LEVEL,
   isFormula,
+  LEVEL_EXPERIENCE,
+  piecesOf,
   unarmedAttack,
   weaponAttack,
 } from "@gvvtt/rules";
 import type { ActorRef, AttackSpec } from "@gvvtt/server";
 import { ChevronsUp } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { isPassive } from "../effects/passive";
 import { t } from "../i18n";
 import { explainStat, signed } from "../rolls/explain";
 import { useTable } from "../table/session";
 import { assetUrl, Button, CheckField } from "../ui/controls";
-import { Inventory } from "./Inventory";
+import { Body } from "./Bodies";
+import { Effects } from "./Effects";
+import { Inventory, NumberCell } from "./Inventory";
 import { LevelUp } from "./LevelUp";
 import {
   Abilities,
@@ -32,7 +37,8 @@ import {
   UseButton,
   Vitals,
 } from "./parts";
-import { restPatch } from "./rest";
+import { CreatureActions, CreatureTraits } from "./Powers";
+import { PrintSheet } from "./PrintSheet";
 import { Spells } from "./Spells";
 
 export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: CharacterSheet }) {
@@ -40,6 +46,8 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
   const character = entries.get(`character:${actor.id}`) as Character;
   const patch = useActorPatch(actor);
   const [leveling, setLeveling] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const printed = useCallback(() => setPrinting(false), []);
 
   const classes = character.classes.map(({ classId, subclassId, level }) => {
     const name = content.classes.get(classId)?.name ?? classId;
@@ -52,11 +60,17 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
     character.background && content.backgrounds.get(character.background)?.name,
   ].filter(Boolean);
 
+  const lines = [classes.join(" · "), origin.join(" · ")].filter(Boolean);
+
   return (
     <div className="sheet">
+      {printing ? (
+        <PrintSheet character={character} sheet={sheet} lines={lines} onClose={printed} />
+      ) : null}
       <SheetHead
         name={character.name}
-        lines={[classes.join(" · "), origin.join(" · ")].filter(Boolean)}
+        lines={lines}
+        onPrint={() => setPrinting(true)}
         portrait={character.portrait && assetUrl(character.portrait)}
         onEdit={() => edit({ kind: "character", id: character.id })}
       />
@@ -68,6 +82,7 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
           </Button>
         </div>
       ) : null}
+      <Experience character={character} level={sheet.level} />
       {leveling ? <LevelUp character={character} onClose={() => setLeveling(false)} /> : null}
       {sheet.missingContent.length ? (
         <p className="warning">
@@ -103,12 +118,20 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
           darkvision: species?.name ?? t.sources.base,
         }}
       />
+      <Body actor={actor} sheet={sheet} />
+      {sheet.form ? (
+        <>
+          <CreatureActions actor={actor} sheet={{ ...sheet, actions: sheet.form.actions }} />
+          <CreatureTraits actor={actor} traits={sheet.form.traits} />
+        </>
+      ) : null}
       <Attacks actor={actor} sheet={sheet} />
       {sheet.spells.length || sheet.spellcasting.length ? <Spells actor={actor} sheet={sheet} character={character} /> : null}
       <Conditions
         actor={actor}
         states={character}
       />
+      <Effects actor={actor} states={character} />
       <Abilities actor={actor} sheet={sheet} />
       <Skills actor={actor} sheet={sheet} />
       <Resources character={character} sheet={sheet} />
@@ -163,7 +186,7 @@ function WeaponCard({
   sheet: CharacterSheet;
   entryId?: string;
 }) {
-  const { roll } = useTable();
+  const { roll, entries, content } = useTable();
   const [ways, setWays] = useState({ twoHanded: false, offHand: false, thrown: false });
   const equipped = sheet.weapons.find((candidate) => candidate.entryId === entryId);
   const attack = equipped ? weaponAttack(sheet, equipped.entryId, ways) : unarmedAttack(sheet);
@@ -177,6 +200,9 @@ function WeaponCard({
       equipped?.weapon.type === "melee" && (equipped.weapon.properties.includes("thrown") ?? false),
   };
   const choices = (["twoHanded", "offHand", "thrown"] as const).filter((way) => available[way]);
+  const { inventory } = entries.get(`character:${actor.id}`) as Character;
+  const shot = equipped && ammunitionFor(equipped.item, inventory, content.items);
+  const ammunition = shot && content.items.get(shot.itemId);
 
   return (
     <AttackCard
@@ -188,6 +214,7 @@ function WeaponCard({
         ...damageFacts(attack.damage),
         ...(attack.mastery ? [t.masteries[attack.mastery]] : []),
         ...(equipped && !equipped.trained ? [t.sheet.untrained] : []),
+        ...(shot && ammunition ? [t.ammunition.left(ammunition.name, piecesOf(shot, ammunition))] : []),
       ]}
       toHit={explainStat(attack.toHit)}
       damage={attack.damage}
@@ -215,6 +242,8 @@ function Resources({ character, sheet }: { character: Character; sheet: Characte
   const patch = useActorPatch({ kind: "character", id: character.id });
   const { resources, hitDiceSpent } = character;
 
+  const rest = (kind: "short" | "long") =>
+    run({ type: "party.rest", characterIds: [character.id], rest: kind });
   const spendDie = async (classId: string, die: number) => {
     const formula = `1d${die} ${signed(sheet.abilities.con.modifier).replace("−", "- ").replace("+", "+ ")}`;
     if (!isFormula(formula)) return;
@@ -261,8 +290,8 @@ function Resources({ character, sheet }: { character: Character; sheet: Characte
         onChange={(heroicInspiration) => patch({ heroicInspiration })}
       />
       <div className="button-row">
-        <Button onClick={() => patch(restPatch(character, "short"))}>{t.sheet.shortRest}</Button>
-        <Button onClick={() => patch(restPatch(character, "long"))}>{t.sheet.longRest}</Button>
+        <Button onClick={() => rest("short")}>{t.sheet.shortRest}</Button>
+        <Button onClick={() => rest("long")}>{t.sheet.longRest}</Button>
       </div>
     </Section>
   );
@@ -331,6 +360,29 @@ function Features({ character, sheet }: { character: Character; sheet: Character
         ) : null}
       </div>
     </Section>
+  );
+}
+
+/** What it has, and what it takes to go up. Tables that count milestones leave it alone. */
+function Experience({ character, level }: { character: Character; level: number }) {
+  const patch = useActorPatch({ kind: "character", id: character.id });
+  const { experience } = character;
+  const next = LEVEL_EXPERIENCE[level];
+  return (
+    <div className="experience">
+      <span>{t.sheet.experience}</span>
+      <NumberCell
+        label={t.sheet.experience}
+        value={experience}
+        onSave={(value) => patch({ experience: value })}
+      />
+      {next === undefined ? null : (
+        <>
+          <progress value={Math.min(experience, next)} max={next} aria-hidden />
+          <small>{experience >= next ? t.sheet.canRise : t.sheet.nextLevel(next)}</small>
+        </>
+      )}
+    </div>
   );
 }
 

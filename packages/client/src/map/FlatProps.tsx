@@ -1,4 +1,4 @@
-import type { LightLevel } from "@gvvtt/rules";
+import type { Grid, LightLevel } from "@gvvtt/rules";
 import { useLayoutEffect, useRef } from "react";
 import type { SeenToken } from "../table/model";
 import type { Camera } from "./camera";
@@ -16,7 +16,7 @@ export default function FlatProps({
   box,
   onFail,
 }: {
-  scene: { id: string; columns: number; rows: number };
+  scene: { id: string; columns: number; rows: number; grid?: Grid | undefined };
   sky: LightLevel;
   tokens: readonly SeenToken[];
   standings: readonly Standing[];
@@ -26,7 +26,7 @@ export default function FlatProps({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const stage = useStage(host, { sceneId: scene.id, isSolid: false, onFail });
-  const { columns, rows } = scene;
+  const { columns, rows, grid } = scene;
 
   useLayoutEffect(() => {
     if (!stage) return;
@@ -35,6 +35,7 @@ export default function FlatProps({
     stage.setFog({ columns, rows }, undefined);
     stage.setLighting({ columns, rows }, undefined, sky);
   }, [stage, columns, rows, sky]);
+  useLayoutEffect(() => stage?.setGrid(grid), [stage, grid]);
   useLayoutEffect(() => stage?.setTokens(tokens, standings), [stage, tokens, standings]);
   const isReady = useReady(stage);
   // Before the browser paints, so that the models move together with the rest of the map.

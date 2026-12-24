@@ -11,6 +11,10 @@ import {
 /** Uploaded files are named by the hash of their content; nothing else can be shown. */
 export const ImageFileSchema = z.string().regex(/^[0-9a-f]{64}\.(png|jpg|webp)$/);
 export const ModelFileSchema = z.string().regex(/^[0-9a-f]{64}\.glb$/);
+/** Still or moving. */
+export const PictureFileSchema = z.string().regex(/^[0-9a-f]{64}\.(png|jpg|webp|mp4|webm)$/);
+export const PdfFileSchema = z.string().regex(/^[0-9a-f]{64}\.pdf$/);
+export const SoundFileSchema = z.string().regex(/^[0-9a-f]{64}\.(mp3|ogg|wav|m4a)$/);
 
 /** A model that somebody uploaded for a creature. The page fits it to the squares of its token. */
 export const FigureSchema = z.strictObject({
@@ -73,14 +77,17 @@ export const EFFECT_TARGETS = [
   "check",
   "d20",
   "damage",
+  "immunity",
   "initiative",
   "max-hp",
   "off-hand-damage",
+  "resistance",
   "save",
   "skill",
   "speed",
   "spell-attack",
   "spell-dc",
+  "vulnerability",
 ] as const;
 
 /** Every filter that is present must match for the effect to apply. */
@@ -106,7 +113,10 @@ export const EffectSchema = z.strictObject({
   atLeastBonus: z.int().optional(),
   advantage: z.boolean().optional(),
   disadvantage: z.boolean().optional(),
-  /** Damage type for bonus dice; defaults to the type of the attack. */
+  /**
+   * Damage type for bonus dice; defaults to the type of the attack. A resistance, an immunity or a
+   * vulnerability is to this type.
+   */
   damageType: DamageTypeSchema.optional(),
   /** For `ability-score`: which score changes and the value it is raised to. */
   ability: AbilitySchema.optional(),
@@ -197,6 +207,20 @@ export const LightRadiusSchema = z.strictObject({
     .regex(/^#[0-9a-f]{6}$/i)
     .optional()
     .describe("Color of the light; if missing, that of a flame"),
+  angle: z
+    .int()
+    .min(10)
+    .max(360)
+    .optional()
+    .describe("Degrees of a beam, which points where the token looks. Without it, all around"),
+  animation: z
+    .enum(["torch", "pulse", "storm", "none"])
+    .optional()
+    .describe("How it moves; without it, like its own model"),
+  darkness: z
+    .literal(true)
+    .optional()
+    .describe("Magical darkness instead of light, as far as its bright and its dim light reach"),
 });
 export type LightRadius = z.infer<typeof LightRadiusSchema>;
 
@@ -219,6 +243,13 @@ export const RARITIES = [
   "artifact",
   "mythic",
 ] as const;
+
+export const ChargesSchema = z.strictObject({
+  max: z.int().min(1).max(1000),
+  regains: FormulaSchema.optional().describe("How many come back, such as 1d6 + 1; if missing, all"),
+  at: z.enum(["dawn", "long-rest", "short-rest", "never"]).default("dawn"),
+});
+export type Charges = z.infer<typeof ChargesSchema>;
 
 export const ItemSchema = z.strictObject({
   ...definition,
@@ -247,6 +278,7 @@ export const ItemSchema = z.strictObject({
   light: LightRadiusSchema.optional().describe(
     "Light that it gives off on the map, or around whoever has it equipped",
   ),
+  charges: ChargesSchema.optional().describe("If missing, its description tells them"),
   effects: z.array(EffectSchema).default([]),
 });
 export type Item = z.infer<typeof ItemSchema>;

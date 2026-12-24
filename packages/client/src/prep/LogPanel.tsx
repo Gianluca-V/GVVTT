@@ -1,14 +1,14 @@
 import type { LogCategory, LogEntry, LoggedEntity, LogPage } from "@gvvtt/server";
 import { RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import { RollEntry } from "../rolls/RollEntry";
 import { byName, type Entries, listOf, type SeenPlayer, type SeenRoll } from "../table/model";
 import { useTable } from "../table/session";
 import { Button, choicesOf, IconButton, SelectField, TextField, ToggleSet } from "../ui/controls";
 import { describeChange } from "./history";
 
-const TIME = new Intl.DateTimeFormat("es", {
+const TIME = new Intl.DateTimeFormat(locale, {
   day: "numeric",
   month: "short",
   hour: "2-digit",

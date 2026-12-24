@@ -1,6 +1,6 @@
 import { type Character, totalLevel } from "./character";
 import type { CharacterClass, Content, Feat, Feature, Spell, Subclass } from "./content";
-import { deriveCharacter, proficiencyBonusAt } from "./derive";
+import { deriveOwnShape, proficiencyBonusAt } from "./derive";
 import { ABILITIES, type Ability, type Skill, SKILLS } from "./types";
 
 export const HIGHEST_LEVEL = 20;
@@ -332,7 +332,7 @@ export function applyLevel(
   // The sheet counts the average of each level; a rolled die needs the total written down.
   if (character.maxHpOverride === undefined && hitDie === undefined) return patch;
   const { maxHpOverride: _, ...plain } = character;
-  const totalOf = (one: Character) => deriveCharacter(one, content).maxHp.total;
+  const totalOf = (one: Character) => deriveOwnShape(one, content).maxHp.total;
   const [before, after] = [totalOf(plain), totalOf({ ...plain, ...patch })];
   const start = character.maxHpOverride ?? (isNew && !character.classes.length ? 0 : before);
   const gained = after - (start === 0 ? 0 : before) - averageDie + (hitDie ?? averageDie);

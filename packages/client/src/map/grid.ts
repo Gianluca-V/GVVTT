@@ -16,16 +16,37 @@ export const ON_TABLE = /* glsl */ `
  */
 export const gridUpTo = (height?: number) => /* glsl */ `
   vec2 squareStep = max(fwidth(vTable.xz), vec2(0.00001));
-  vec2 toLine = abs(fract(vTable.xz - 0.5) - 0.5) / squareStep;
-  float gridLine = 1.0 - smoothstep(0.6, 1.6, min(toLine.x, toLine.y));
+  float gridLine = 0.0;
+  if (gridShape < 0.5) {
+    vec2 toLine = abs(fract(vTable.xz - 0.5) - 0.5) / squareStep;
+    gridLine = 1.0 - smoothstep(0.6, 1.6, min(toLine.x, toLine.y));
+  } else if (gridShape < 1.5) {
+    float row = floor(vTable.z);
+    vec2 inRow = vec2(fract(vTable.x - mod(row, 2.0) * 0.5), vTable.z - row);
+    float peak = (1.0 - abs(2.0 * inRow.x - 1.0)) / 3.0;
+    // The slanted sides are two units down for every three to the side.
+    float slanted = min(abs(inRow.y - 5.0 / 6.0 - peak), abs(inRow.y - 1.0 / 6.0 + peak)) * 0.83;
+    float upright = abs(inRow.y - 0.5) < 1.0 / 3.0 ? min(inRow.x, 1.0 - inRow.x) : 1.0;
+    gridLine = 1.0 - smoothstep(0.6, 1.6, min(slanted, upright) / max(squareStep.x, squareStep.y));
+  }
   gridLine *= 1.0 - smoothstep(0.08, 0.2, max(squareStep.x, squareStep.y));
   vec3 surface = normalize(cross(dFdx(vTable), dFdy(vTable)));
   if (outside || abs(surface.y) < 0.7) gridLine = 0.0;
   ${height === undefined ? "" : `if (vTable.y > ${height.toFixed(3)}) gridLine = 0.0;`}
   float brightness = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
   vec3 gridColor = brightness > ${height === undefined ? "0.3" : "0.2"} ? vec3(0.078, 0.063, 0.055) : vec3(0.953, 0.902, 0.827);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, gridColor, gridLine * 0.35);
+  if (gridInk.a >= 0.0) gridColor = gridInk.rgb;
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, gridColor, gridLine * abs(gridInk.a));
 `;
+
+/** What `gridUpTo` needs: 0 for squares, 1 for hexagons and 2 for none, and the color of its lines. */
+export const GRID_INPUTS = /* glsl */ `
+  uniform float gridShape;
+  uniform vec4 gridInk;
+`;
+
+/** How much the lines show. With a sign below zero, their color depends on what is under them. */
+export const GRID_INK = -0.35;
 
 /** Floors and rugs show the grid; what stands on them does not. */
 export const FLOOR_HEIGHT = 0.05;

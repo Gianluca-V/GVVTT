@@ -1,4 +1,4 @@
-import { type Character, type Item, type Npc, type NpcInput, type Sides, type Size, squaresOf, tokenOfProp, withoutRarity } from "@gvvtt/rules";
+import { type Character, type Item, type Npc, type NpcInput, SIDE_COLORS, type Sides, type Size, squaresOf, tokenOfProp, withoutRarity } from "@gvvtt/rules";
 import type { Prop } from "@gvvtt/rules/workshop";
 import type { ActorRef, Command } from "@gvvtt/server";
 import {
@@ -12,9 +12,6 @@ import {
 } from "../table/model";
 import { newId } from "../ui/ids";
 import type { Cargo, Placeable } from "./carry";
-
-/** The color of a token tells its side: old copper for the party, blood for its enemies. */
-const COLORS = { character: "#4fa39a", npc: "#e5534b" };
 
 /** How the token of somebody looks: its picture in 2D, and its model in both. */
 const looksOf = ({ portrait, model, figure }: Pick<NpcInput, "portrait" | "model" | "figure">) => ({
@@ -45,7 +42,7 @@ export function placeCommand(
     name: entity.name,
     size,
     position,
-    color: COLORS[actor.kind],
+    color: SIDE_COLORS[actor.kind],
     hidden: actor.kind === "npc",
     ...looksOf(entity),
   };
@@ -75,6 +72,9 @@ export function placeCommand(
           statuses: [],
           legendarySpent: 0,
           resistancesSpent: 0,
+          rechargeSpent: [],
+          spellUses: {},
+          spellSlotsSpent: [],
         },
       },
       { kind: "token", data: { ...token, name, actor: { kind: "npc", id } } },
@@ -95,7 +95,7 @@ export function newCreatureCommand(
     name,
     size,
     position: { ...freeSquare(scene, tokens, wanted, size), elevation: 0 },
-    color: COLORS.npc,
+    color: SIDE_COLORS.npc,
     hidden: true,
     actor: { kind: "npc", id },
     ...looksOf(npc),

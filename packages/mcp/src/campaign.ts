@@ -1,4 +1,4 @@
-import { isFloor, matchesSearch, squaresOf, tokenOfProp } from "@gvvtt/rules";
+import { FORM_KINDS, isFloor, matchesSearch, squaresOf, tokenOfProp } from "@gvvtt/rules";
 import { npcFromMonster, SPANISH_BESTIARY } from "@gvvtt/rules/bestiary";
 import {
   CREATURE_VARIANTS,
@@ -12,11 +12,13 @@ import {
 } from "@gvvtt/rules/workshop";
 import {
   type Actor,
+  Campaigns,
   type Command,
+  hallOf,
   EDITABLE_KINDS,
   EDITABLE_SCHEMAS,
   type EditableKind,
-  type Table,
+  Table,
   TableError,
 } from "@gvvtt/server";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
@@ -40,6 +42,22 @@ To furnish a scene, use search_props: add_prefab builds a whole place, such as a
 walls and doors, and add_props puts single things, people and particles, all with a model in 2D
 and 3D. The "model" of a character, an NPC or a token is how it looks: the id of a prop, or of a
 creature of search_monsters after "creature-".
+The "content" of a journal entry is Markdown: [[Title]] links to another entry or to something with
+that name, [[/r 1d20+3]] is a roll, and what goes between a line ":::secreto" and a line ":::" is
+only for the GM until they reveal it. A "container" holds loot, or sells it with "use" "shop"; an
+"encounter" is a group of NPCs ready for the map. Players see containers, decks and random tables
+only when "open", and so are a "clock", which fills from 0 to its "segments". The "quest" of an entry has
+goals, and players never read the "hidden" ones. The "time" of the campaign and of an entry is in minutes since the first day.
+Over the map of a scene, a "layer" is an image or a video, such as a roof with "above"; a "pin" opens
+a journal entry; a "drawing" is a line, a shape or a text. A "region" is only seen by the GM and makes
+things happen to whoever enters, leaves or begins their turn there: traps, stairs with "teleport" to
+another scene, difficult ground. A scene with "daylight" takes its light from the hour of the campaign, and "start" is
+the square that everybody looks at first. "recharge" in an action of an NPC is the least result of the
+d6 that brings it back. An item has "charges". Scenes with the same "building" in their "floor" are its floors.
+A "record" is a free sheet, for other games or for what the sheets of D&D do not have: its "fields"
+can be rolls such as 1d20 + [Fuerza], which use the number of the field with that label.
+"take_form" turns a character into a beast or another creature, and "summon_creatures" brings the ones
+that somebody calls. An NPC casts what its text says, or what its "spellcasting" lists.
 Text for players should be in the language of the campaign.`;
 
 const Kind = z
@@ -75,11 +93,31 @@ const labelOf = (entity: { id: string; name?: string; title?: string }) => ({
 const withoutDescriptions = (sheet: object): unknown =>
   JSON.parse(JSON.stringify(sheet, (key, value) => (key === "description" ? undefined : value)));
 
-export function createCampaignMcpHandler(table: Table) {
-  return createMcpHandler(() => createCampaignMcpServer(table));
+/** Every request finds the campaign that the agent opened last, or the first one. */
+export function createCampaignMcpHandler(where: Table | Campaigns) {
+  const hall = where instanceof Table ? hallOf(where) : where;
+  let opened = "";
+  const choice = {
+    current: () => (hall.get(opened) ? opened : (hall.ids()[0] ?? "")),
+    open: (id: string) => {
+      opened = id;
+    },
+  };
+  return createMcpHandler(() =>
+    createCampaignMcpServer(
+      hall.get(choice.current()) as Table,
+      where instanceof Campaigns ? { campaigns: where, ...choice } : undefined,
+    ),
+  );
 }
 
-export function createCampaignMcpServer(table: Table): McpServer {
+interface Desk {
+  campaigns: Campaigns;
+  current(): string;
+  open(id: string): void;
+}
+
+export function createCampaignMcpServer(table: Table, desk?: Desk): McpServer {
   const server = new McpServer(
     { name: "gvvtt", version: "0.1.0" },
     { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
@@ -122,6 +160,45 @@ export function createCampaignMcpServer(table: Table): McpServer {
           .map(({ id, name, characterIds }) => ({ id, name, characterIds })),
       })),
   );
+
+  if (desk) {
+    const { campaigns, current, open } = desk;
+    server.registerTool(
+      "list_campaigns",
+      {
+        description: "Lists the campaigns of this server. The other tools work on the open one.",
+        inputSchema: z.object({}),
+        annotations: readOnly,
+      },
+      async () =>
+        reply(() => campaigns.list().map((one) => ({ ...one, open: one.id === current() }))),
+    );
+    server.registerTool(
+      "open_campaign",
+      {
+        description:
+          "Chooses the campaign that the other tools read and change from now on. People at the " +
+          "table stay where they are.",
+        inputSchema: z.object({ id: Id }),
+        annotations: reversible,
+      },
+      async ({ id }) =>
+        reply(() => {
+          if (!campaigns.get(id)) throw new TableError("not-found", `There is no campaign "${id}"`);
+          open(id);
+          return { id };
+        }),
+    );
+    server.registerTool(
+      "back_up_campaign",
+      {
+        description: "Keeps a copy of the open campaign, which the GM can go back to from the page.",
+        inputSchema: z.object({}),
+        annotations: reversible,
+      },
+      async () => reply(() => campaigns.backUp(current())),
+    );
+  }
 
   server.registerTool(
     "describe_kind",
@@ -408,6 +485,68 @@ export function createCampaignMcpServer(table: Table): McpServer {
           entities: tokens.map((data) => ({ kind: "token" as const, data })),
           ...(walls.length ? { walls: { sceneId, walls } } : {}),
         });
+      }),
+  );
+
+  const ActorId = z.object({ kind: z.enum(["character", "npc"]), id: Id });
+  const Creature = {
+    creatureId: Id.optional().describe("From search_monsters. Give this or npcId"),
+    npcId: Id.optional().describe("An NPC of the campaign, which is copied"),
+  };
+
+  server.registerTool(
+    "take_form",
+    {
+      description:
+        "Turns a character into a creature with a wild shape or a polymorph, or back into their " +
+        "own shape when neither creatureId nor npcId is given.",
+      inputSchema: z.object({
+        characterId: Id,
+        ...Creature,
+        kind: z.enum(FORM_KINDS).default("polymorph"),
+        keptBy: ActorId.optional().describe("Whose concentration keeps it going"),
+      }),
+      annotations: reversible,
+    },
+    async ({ characterId, creatureId, npcId, kind, keptBy }) =>
+      execute(
+        creatureId || npcId
+          ? {
+              ...{ type: "form.take", characterId, kind },
+              ...(creatureId ? { creatureId } : {}),
+              ...(npcId ? { npcId } : {}),
+              ...(keptBy ? { keptBy } : {}),
+            }
+          : { type: "form.leave", characterId },
+      ),
+  );
+
+  server.registerTool(
+    "summon_creatures",
+    {
+      description:
+        "Puts creatures on a scene that obey whoever calls them: the player of a character also " +
+        "moves and rolls for them. During a fight they act right after who called them.",
+      inputSchema: z.object({
+        sceneId: Id,
+        ...Creature,
+        by: ActorId.optional().describe("Who calls them"),
+        count: z.int().min(1).max(20).default(1),
+        name: z.string().min(1).max(120).optional(),
+        x: Square,
+        y: Square,
+        concentration: z.boolean().default(false).describe("They leave when who called them loses it"),
+      }),
+      annotations: reversible,
+    },
+    async ({ sceneId, creatureId, npcId, by, count, name, x, y, concentration }) =>
+      execute({
+        ...{ type: "creature.summon", sceneId, count, at: { x, y } },
+        ...(creatureId ? { creatureId } : {}),
+        ...(npcId ? { npcId } : {}),
+        ...(by ? { by } : {}),
+        ...(name ? { name } : {}),
+        ...(concentration ? { concentration } : {}),
       }),
   );
 

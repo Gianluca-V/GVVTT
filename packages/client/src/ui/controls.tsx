@@ -400,9 +400,11 @@ export function ImageField({
   label,
   assetId,
   onChange,
+  withVideos = false,
 }: {
   label: string;
   assetId: string | undefined;
+  withVideos?: boolean;
   onChange(assetId: string | undefined, size?: { width: number; height: number }): void;
 }) {
   const { upload } = useTable();
@@ -423,7 +425,7 @@ export function ImageField({
     <div className="field image-field">
       <span className="field-label">{label}</span>
       <div className="image-field-row">
-        {assetId ? <img src={assetUrl(assetId)} alt="" /> : null}
+        {assetId ? <Picture assetId={assetId} /> : null}
         <label className="button button-plain" htmlFor={id} aria-disabled={busy}>
           {busy ? t.upload.busy : assetId ? t.upload.change : t.upload.choose}
         </label>
@@ -431,7 +433,7 @@ export function ImageField({
           id={id}
           className="visually-hidden"
           type="file"
-          accept="image/png,image/jpeg,image/webp"
+          accept={withVideos ? `${PICTURES},video/mp4,video/webm` : PICTURES}
           disabled={busy}
           onChange={choose}
         />
@@ -445,15 +447,38 @@ export function ImageField({
   );
 }
 
-async function imageSize(file: File): Promise<{ width: number; height: number } | undefined> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const size = { width: bitmap.width, height: bitmap.height };
-    bitmap.close();
+const PICTURES = "image/png,image/jpeg,image/webp";
+
+const isVideo = (assetId: string): boolean => /\.(mp4|webm)$/.test(assetId);
+
+/** An image, or a video without sound that begins again. */
+export function Picture({ assetId, className }: { assetId: string; className?: string }) {
+  return isVideo(assetId) ? (
+    <video className={className} src={assetUrl(assetId)} autoPlay loop muted playsInline />
+  ) : (
+    <img className={className} src={assetUrl(assetId)} alt="" draggable={false} />
+  );
+}
+
+/** The size of an image or of a video that somebody chose. */
+export async function imageSize(
+  file: File,
+): Promise<{ width: number; height: number } | undefined> {
+  if (!file.type.startsWith("video/")) {
+    const bitmap = await createImageBitmap(file).catch(() => undefined);
+    const size = bitmap && { width: bitmap.width, height: bitmap.height };
+    bitmap?.close();
     return size;
-  } catch {
-    return undefined;
   }
+  const video = document.createElement("video");
+  const url = URL.createObjectURL(file);
+  const size = await new Promise<{ width: number; height: number } | undefined>((resolve) => {
+    video.onloadedmetadata = () => resolve({ width: video.videoWidth, height: video.videoHeight });
+    video.onerror = () => resolve(undefined);
+    video.src = url;
+  });
+  URL.revokeObjectURL(url);
+  return size;
 }
 
 export function assetUrl(assetId: string): string {

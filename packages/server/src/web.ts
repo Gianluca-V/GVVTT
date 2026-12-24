@@ -1,11 +1,12 @@
-import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, readdirSync, rmSync } from "node:fs";
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { extname, join, relative, sep } from "node:path";
 import { pipeline } from "node:stream";
 import { createGzip } from "node:zlib";
-import { checkModel, isGlb } from "./glb";
+import { ASSET_PATH, formatOf, nameOf, storeAsset, typeOf } from "./assets";
+import { isGlb } from "./glb";
+import type { Platform } from "./platform";
 import type { Actor } from "./table";
 
 const MEGABYTE = 1024 * 1024;
@@ -27,27 +28,14 @@ const PAGE_TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
   ".woff": "font/woff",
   ".wasm": "application/wasm",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
 };
 
 /** The rest are already compressed. */
 const COMPRESSIBLE = new Set([".html", ".js", ".css", ".svg"]);
 /** The build puts here the files whose name changes with their content. */
 const NAMED_BY_CONTENT = /^\/assets\/.+-[\w-]{8}\.\w+$/;
-
-/** Formats are recognized by their content. SVG is left out because it can carry scripts. */
-const IMAGES = [
-  { extension: "png", type: "image/png", matches: (b: Buffer) => hex(b, 0, 8) === "89504e470d0a1a0a" },
-  { extension: "jpg", type: "image/jpeg", matches: (b: Buffer) => hex(b, 0, 3) === "ffd8ff" },
-  {
-    extension: "webp",
-    type: "image/webp",
-    matches: (b: Buffer) =>
-      b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP",
-  },
-];
-const hex = (buffer: Buffer, start: number, end: number) => buffer.toString("hex", start, end);
-const MODEL = { extension: "glb", type: "model/gltf-binary" };
-const ASSET_PATH = /^\/assets\/([0-9a-f]{64}\.(png|jpg|webp|glb))$/;
 
 const FOREVER = "private, max-age=31536000, immutable";
 
@@ -75,6 +63,7 @@ export interface WebOptions {
 export function createWebHandler(
   { clientFolder, assetsFolder, playerQuota = PLAYER_QUOTA }: WebOptions,
   authenticate: (key: string) => Actor | undefined,
+  platform?: Platform,
 ): RequestListener {
   // Requests only choose among these files, so no path can reach anything else.
   const pages = clientFolder ? listFiles(clientFolder) : new Map<string, string>();
@@ -107,13 +96,20 @@ export function createWebHandler(
       });
       return;
     }
+    if (path.startsWith("/api/") && platform) return platform.answer(request, response);
+    const own = path.startsWith("/modules/") ? platform?.moduleFile(path) : undefined;
+    if (reading && own) {
+      response.setHeader("content-security-policy", "default-src 'none'");
+      response.setHeader("cache-control", "no-cache");
+      const extension = extname(own);
+      return sendFile(request, response, own, PAGE_TYPES[extension] ?? typeOf(extension.slice(1)));
+    }
     const asset = ASSET_PATH.exec(path);
     if (reading && asset?.[1] && assetsFolder) {
-      const type = [...IMAGES, MODEL].find(({ extension }) => extension === asset[2])?.type;
       response.setHeader("content-security-policy", "default-src 'none'");
       // The name is the hash of the content, so it can never change.
       response.setHeader("cache-control", FOREVER);
-      return sendFile(request, response, join(assetsFolder, asset[1]), type);
+      return sendAsset(request, response, join(assetsFolder, asset[1]), typeOf(asset[2]));
     }
     const page = pages.get(path === "/" ? "/index.html" : path);
     if (reading && page) {
@@ -158,48 +154,21 @@ async function upload(
   }
 
   const content = Buffer.concat(chunks);
-  const format = isGlb(content) ? MODEL : IMAGES.find(({ matches }) => matches(content));
-  if (!format) return finish(response, 415, "not an image or a model");
-  if (format === MODEL) {
-    const verdict = checkModel(content);
-    if (verdict === "damaged") return finish(response, 415, "damaged model");
-    if (verdict === "unsupported") return finish(response, 422, "compressed or incomplete model");
+  const format = formatOf(content);
+  if (format === "unknown") return finish(response, 415, "not a file that the table can use");
+  if (format === "damaged") return finish(response, 415, "damaged model");
+  if (format === "unsupported") return finish(response, 422, "compressed or incomplete model");
+  if (format.isFilm && actor.role === "player") {
+    return finish(response, 403, "only the GM adds sounds and videos");
   }
-  const assetId = `${createHash("sha256").update(content).digest("hex")}.${format.extension}`;
+  const assetId = nameOf(content, format.extension);
   if (actor.role === "player" && !existsSync(join(folder, assetId))) {
     // Counted before writing, so simultaneous uploads cannot pass the limit together.
     if (!reserve(actor.playerId, content.length)) return finish(response, 429, "too many files");
   }
-  await store(folder, assetId, content);
+  await storeAsset(folder, assetId, content);
   response.writeHead(201, { "content-type": "application/json" });
   response.end(JSON.stringify({ assetId }));
-}
-
-/** Files being written now. Windows refuses two renames to the same name at the same time. */
-const writing = new Map<string, Promise<void>>();
-
-function store(folder: string, name: string, content: Buffer): Promise<void> {
-  const file = join(folder, name);
-  const current = writing.get(file);
-  if (current) return current;
-  const write = writeOnce(folder, name, content).finally(() => writing.delete(file));
-  writing.set(file, write);
-  return write;
-}
-
-async function writeOnce(folder: string, name: string, content: Buffer): Promise<void> {
-  await mkdir(folder, { recursive: true });
-  // A power cut can leave a file with its final name and without all its content.
-  const current = await stat(join(folder, name)).catch(() => undefined);
-  if (current?.size === content.length) return;
-  // Written apart first, so an interruption never leaves half a file under its final name.
-  const partial = join(folder, `${randomUUID()}.partial`);
-  try {
-    await writeFile(partial, content, { flush: true });
-    await rename(partial, join(folder, name));
-  } finally {
-    await rm(partial, { force: true });
-  }
 }
 
 /**
@@ -228,9 +197,43 @@ function refuse(
   request.resume();
 }
 
-function finish(response: ServerResponse, status: number, text: string): void {
+export function finish(response: ServerResponse, status: number, text: string): void {
   response.writeHead(status, { "content-type": "text/plain" });
   response.end(text);
+}
+
+/** Players of sound and video ask for parts of a file, for example to begin in the middle. */
+function sendAsset(
+  request: IncomingMessage,
+  response: ServerResponse,
+  file: string,
+  type: string | undefined,
+): void {
+  stat(file).then(
+    ({ size }) => {
+      const [, first = "", last = ""] =
+        /^bytes=(\d*)-(\d*)$/.exec(String(request.headers.range ?? "")) ?? [];
+      response.setHeader("accept-ranges", "bytes");
+      if (!first && !last) {
+        response.setHeader("content-length", size);
+        return sendFile(request, response, file, type);
+      }
+      const start = first ? Number(first) : Math.max(0, size - Number(last));
+      const end = first && last ? Math.min(Number(last), size - 1) : size - 1;
+      if (start > end) {
+        response.setHeader("content-range", `bytes */${size}`);
+        response.removeHeader("cache-control");
+        return finish(response, 416, "not in the file");
+      }
+      response.setHeader("content-range", `bytes ${start}-${end}/${size}`);
+      response.setHeader("content-length", end - start + 1);
+      sendFile(request, response, file, type, false, { start, end });
+    },
+    () => {
+      response.removeHeader("cache-control");
+      finish(response, 404, "not found");
+    },
+  );
 }
 
 function sendFile(
@@ -239,8 +242,9 @@ function sendFile(
   file: string,
   type = "application/octet-stream",
   compress = false,
+  part?: { start: number; end: number },
 ): void {
-  const stream = createReadStream(file);
+  const stream = createReadStream(file, part);
   stream.once("error", () => {
     if (response.headersSent) {
       response.destroy();
@@ -250,7 +254,7 @@ function sendFile(
     finish(response, 404, "not found");
   });
   stream.once("open", () => {
-    response.writeHead(200, {
+    response.writeHead(part ? 206 : 200, {
       "content-type": type,
       ...(compress ? { "content-encoding": "gzip" } : {}),
     });

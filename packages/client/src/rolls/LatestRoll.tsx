@@ -5,10 +5,11 @@ import { listOf, newestFirst, type SeenRoll } from "../table/model";
 import { useTable } from "../table/session";
 import { IconButton } from "../ui/controls";
 import { Embers } from "../ui/Embers";
+import { ApplyButton } from "./ApplyDialog";
 import { DiceThrow, type Throw } from "./DiceThrow";
 import { diceOf, MOST_DICE } from "./dice";
 import { shortSum } from "./explain";
-import { summarize } from "./RollEntry";
+import { AgainButton, markOf, summarize, totalText } from "./RollEntry";
 
 const SHOWN_FOR = 12_000;
 
@@ -51,9 +52,9 @@ export function LatestRoll() {
 }
 
 function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
-  const { title, total, mark, warning, lines, notes } = summarize(roll);
+  const { title, total, mark, warning, lines, notes, text } = summarize(roll);
   return (
-    <div className={`slip plate ${mark ? `slip-${mark}` : ""} ${roll.secret ? "slip-secret" : ""}`}>
+    <div className={`slip plate ${mark ? `slip-${mark}` : ""} ${markOf(roll) ? "slip-secret" : ""}`}>
       {mark === "critical" ? <Embers count={14} /> : null}
       <p className="slip-who">
         <strong>{roll.actorName}</strong>
@@ -61,9 +62,10 @@ function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
       </p>
       <p className="slip-title">
         {title}
-        {roll.secret ? <em> · {t.rolls.secret}</em> : null}
+        {markOf(roll) ? <em> · {markOf(roll)}</em> : null}
       </p>
-      <p className="slip-total">{total}</p>
+      <p className="slip-total">{totalText(roll, total)}</p>
+      {text ? <p className="slip-means">{text}</p> : null}
       {mark ? <p className="slip-mark">{t.rolls[mark]}</p> : null}
       {warning ? <p className="slip-warning">{warning}</p> : null}
       {lines.length ? <p className="slip-sum">{shortSum(lines)}</p> : null}
@@ -72,6 +74,8 @@ function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
           {note}
         </p>
       ))}
+      <ApplyButton roll={roll} />
+      <AgainButton roll={roll} />
       <IconButton label={t.close} onClick={onClose}>
         <X aria-hidden />
       </IconButton>

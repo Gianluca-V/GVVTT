@@ -30,11 +30,13 @@ export interface Author {
   playerId?: string | undefined;
 }
 
-export interface StoredRoll {
+/** A roll or a message, which are not part of the history. */
+export interface StoredEntry {
   id: number;
   at: string;
   data: unknown;
 }
+export type StoredRoll = StoredEntry;
 
 const keyOf = (kind: Kind, id: string) => `${kind}:${id}`;
 
@@ -56,6 +58,11 @@ const SCHEMA = `
   ) STRICT;
   CREATE INDEX IF NOT EXISTS history_undoes ON history (undoes);
   CREATE TABLE IF NOT EXISTS rolls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    data TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     at TEXT NOT NULL,
     data TEXT NOT NULL
@@ -415,6 +422,26 @@ export class Store {
     }
   }
 
+  /** Who can come in. */
+  keys(): { playerId: string; hash: string }[] {
+    return this.db.prepare("SELECT player_id AS playerId, key_hash AS hash FROM player_keys").all() as {
+      playerId: string;
+      hash: string;
+    }[];
+  }
+
+  /** Those of now, so that going back in time does not open the door to an old key. */
+  replaceKeys(keys: readonly { playerId: string; hash: string }[]): void {
+    this.db.exec("DELETE FROM player_keys");
+    const add = this.db.prepare("INSERT INTO player_keys (player_id, key_hash) VALUES (?, ?)");
+    for (const { playerId, hash } of keys) add.run(playerId, hash);
+  }
+
+  /** Writes a copy of the campaign as it is now in another file. */
+  copyTo(path: string): void {
+    this.db.prepare("VACUUM INTO ?").run(path);
+  }
+
   close(): void {
     this.db.close();
   }
@@ -492,12 +519,16 @@ export class Store {
       : { result, changeId: this.commit(author, label, changes, null) };
   }
 
+  /** What undoing reverts: one change, or the latest one that is still in effect. */
+  undoable(changeId?: number): HistoryEntry | undefined {
+    return changeId === undefined
+      ? this.history(1, "undoable")[0]
+      : this.history(1, "all", changeId)[0];
+  }
+
   /** Reverts one change, or the latest one that is still in effect. */
   undo(author: string | Author, changeId?: number): { changeId: number; label: string } {
-    const target =
-      changeId === undefined
-        ? this.history(1, "undoable")[0]
-        : this.history(1, "all", changeId)[0];
+    const target = this.undoable(changeId);
     if (!target || target.undone || target.changes.length === 0) {
       throw new TableError("nothing-to-undo", "There is no change to undo");
     }
@@ -542,17 +573,45 @@ export class Store {
   }
 
   addRoll(data: unknown): StoredRoll {
-    const at = this.now();
-    const { lastInsertRowid } = this.db
-      .prepare("INSERT INTO rolls (at, data) VALUES (?, ?)")
-      .run(at, JSON.stringify(data));
-    return { id: Number(lastInsertRowid), at, data };
+    return this.append("rolls", data);
+  }
+
+  /** Every roll of the campaign, one at a time. */
+  *everyRoll(): Generator<unknown> {
+    for (const row of this.db.prepare("SELECT data FROM rolls ORDER BY id").iterate()) {
+      yield JSON.parse((row as { data: string }).data);
+    }
   }
 
   /** The latest rolls, oldest first. */
   rolls(limit: number): StoredRoll[] {
+    return this.latestOf("rolls", limit);
+  }
+
+  addMessage(data: unknown): StoredEntry {
+    return this.append("messages", data);
+  }
+
+  /** The latest messages, oldest first. */
+  messages(limit: number): StoredEntry[] {
+    return this.latestOf("messages", limit);
+  }
+
+  removeMessage(id: number): void {
+    this.db.prepare("DELETE FROM messages WHERE id = ?").run(id);
+  }
+
+  private append(list: "rolls" | "messages", data: unknown): StoredEntry {
+    const at = this.now();
+    const { lastInsertRowid } = this.db
+      .prepare(`INSERT INTO ${list} (at, data) VALUES (?, ?)`)
+      .run(at, JSON.stringify(data));
+    return { id: Number(lastInsertRowid), at, data };
+  }
+
+  private latestOf(list: "rolls" | "messages", limit: number): StoredEntry[] {
     const rows = this.db
-      .prepare("SELECT id, at, data FROM rolls ORDER BY id DESC LIMIT ?")
+      .prepare(`SELECT id, at, data FROM ${list} ORDER BY id DESC LIMIT ?`)
       .all(limit) as { id: number; at: string; data: string }[];
     return rows.reverse().map((row) => ({ ...row, data: JSON.parse(row.data) }));
   }

@@ -1,6 +1,8 @@
 import {
   createLineOfSight,
   createWatch,
+  daylightAt,
+  distanceBetween,
   type Lamp,
   type LineOfSight,
   type Viewer,
@@ -29,10 +31,25 @@ export interface SceneVision {
 
 export const seesAlone = ({ fog, autoVision }: Scene): boolean => fog && autoVision;
 
+/** Walls only matter while the scene works out what everybody sees. */
+export const wallsOf = (scene: Scene): Scene["walls"] => (seesAlone(scene) ? (scene.walls ?? []) : []);
+
+/** What sees works by squares. Somebody can stand between them in a scene that has none. */
+export function onSquares<T extends { position: Token["position"] }>(token: T): T {
+  const { position } = token;
+  const [x, y] = [Math.round(position.x), Math.round(position.y)];
+  return x === position.x && y === position.y ? token : { ...token, position: { ...position, x, y } };
+}
+
+interface Looking {
+  token: Token;
+  viewer: Viewer;
+}
+
 /** Works out what each player sees. The same walls and squares are computed only once. */
 export class Watch {
   private readonly lines = new Map<string, { walls: Scene["walls"]; grid: string; see: LineOfSight }>();
-  private readonly cache = new Map<string, Watched>();
+  private readonly cache = new Map<string, Watched & { looking: Looking[] }>();
   private revision = "";
 
   constructor(private readonly table: Table) {}
@@ -42,14 +59,27 @@ export class Watch {
     return this.look(scene, playerId).sight;
   }
 
-  private look(scene: Scene, playerId?: string): Watched {
+  /** The light of a scene, which outdoors is the one of the hour. */
+  private light({ light, daylight }: Scene): Scene["light"] {
+    const time = daylight ? this.table.store.get("campaign", "main")?.time : undefined;
+    return time === undefined ? light : daylightAt(time);
+  }
+
+  /** What a single token sees, whoever it is, and nothing that it remembers. */
+  eyes(scene: Scene, tokenId: string): SceneVision {
+    const { sight, edges, lit } = this.look(scene, undefined, tokenId);
+    return { id: scene.id, explored: scene.revealed, sight, edges, light: this.light(scene), ...(lit ? { lit } : {}) };
+  }
+
+  private look(scene: Scene, playerId?: string, tokenId?: string): Watched & { looking: Looking[] } {
     const { store, walks } = this.table;
+    if (playerId !== undefined && store.get("campaign", "main")?.sharesSight) playerId = undefined;
     const revision = `${store.revision} ${walks.revision}`;
     if (this.revision !== revision) {
       this.cache.clear();
       this.revision = revision;
     }
-    const key = `${scene.id}:${playerId ?? ""}`;
+    const key = `${scene.id}:${playerId ?? ""}:${tokenId ?? ""}`;
     const known = this.cache.get(key);
     if (known) return known;
     const watchers =
@@ -57,22 +87,48 @@ export class Watch {
     const tokens = store
       .list("token")
       .filter(({ sceneId }) => sceneId === scene.id)
-      .map((token) => walks.placed(token));
-    const viewers = tokens
-      .filter(({ id }) => watchers.some((watcher) => this.table.ownsToken(watcher, id)))
-      .map((token) => this.viewer(token));
+      .map((token) => onSquares(walks.placed(token)));
+    const looking = tokens
+      .filter(({ id }) =>
+        tokenId === undefined
+          ? watchers.some((watcher) => this.table.ownsToken(watcher, id))
+          : id === tokenId,
+      )
+      .map((token) => ({ token, viewer: this.viewer(token) }));
     const lamps = tokens.flatMap((token): Lamp[] => {
       const light = this.table.lightOf(token);
-      const { position, size } = token;
-      return light ? [{ position, size, bright: light.bright, dim: light.dim }] : [];
+      const { position, size, rotation: facing } = token;
+      if (!light) return [];
+      const { bright, dim, angle, darkness } = light;
+      return [{ position, size, facing, bright, dim, angle, darkness }];
     });
-    const seen = createWatch({ ...scene, lamps }, this.lineOfSight(scene))(viewers);
+    const watch = createWatch({ ...scene, light: this.light(scene), lamps }, this.lineOfSight(scene));
+    const seen = { ...watch(looking.map(({ viewer }) => viewer)), looking };
     this.cache.set(key, seen);
     return seen;
   }
 
   isInSight(scene: Scene, playerId: string, square: { x: number; y: number }): boolean {
     return (this.sight(scene, playerId)[square.y]?.[square.x] ?? "0") !== "0";
+  }
+
+  /** Whether somebody of a player sees a creature in sight that is invisible. */
+  spots(scene: Scene, playerId: string, token: Token): boolean {
+    return this.look(scene, playerId).looking.some(({ token: own, viewer }) => {
+      const { blind, blindsight = 0, truesight = 0, seesInvisible = 0 } = viewer;
+      const reach = Math.max(blindsight, blind ? 0 : Math.max(truesight, seesInvisible));
+      return reach > 0 && distanceBetween(own, token, scene.grid) <= reach;
+    });
+  }
+
+  /** Whether somebody of a player feels a creature through the ground, whatever is between them. */
+  feels(scene: Scene, playerId: string, token: Token): boolean {
+    const isDown = ({ position }: Token) => position.elevation === 0;
+    if (!token.actor || !isDown(token)) return false;
+    return this.look(scene, playerId).looking.some(
+      ({ token: own, viewer: { tremorsense = 0 } }) =>
+        tremorsense > 0 && isDown(own) && distanceBetween(own, token, scene.grid) <= tremorsense,
+    );
   }
 
   /** Whether a player sees that square or the party has been there. */
@@ -104,7 +160,7 @@ export class Watch {
       explored: merge(scene, (x, y) => revealed[y]?.[x] === "1" || explored[y]?.[x] === "1"),
       sight,
       edges,
-      light: scene.light,
+      light: this.light(scene),
       ...(isLit ? { lit: known } : {}),
     };
   }
@@ -143,17 +199,17 @@ export class Watch {
   private viewer(token: Token): Viewer {
     const { position, size } = token;
     const sheet = this.table.trySheet(token);
-    const blind =
-      sheet !== undefined &&
-      (sheet.currentHp <= 0 ||
-        sheet.conditions.includes("blinded") ||
-        sheet.conditions.includes("unconscious"));
-    return { position, size, darkvision: sheet?.darkvision ?? 0, blind };
+    if (!sheet) return { position, size, darkvision: 0, blind: false };
+    const { currentHp, conditions, darkvision, senses } = sheet;
+    if (currentHp <= 0 || conditions.includes("unconscious")) {
+      return { position, size, darkvision: 0, blind: true };
+    }
+    return { position, size, ...senses, darkvision, blind: conditions.includes("blinded") };
   }
 
   private lineOfSight(scene: Scene): LineOfSight {
     const { id, walls, columns, rows } = scene;
-    const grid = `${columns}x${rows}`;
+    const grid = `${columns}x${rows} ${JSON.stringify(scene.grid)}`;
     const known = this.lines.get(id);
     if (known?.walls === walls && known.grid === grid) return known.see;
     const see = createLineOfSight(scene);

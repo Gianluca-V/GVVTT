@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { type Cargo, draggable } from "../prep/carry";
 import { Picture } from "../prep/Picture";
 import { shotOfLook } from "../prep/shots";
-import { challengeText } from "../sheet/NpcView";
+import { challengeText } from "../sheet/challenge";
 import { type Subject, useTable } from "../table/session";
 import { Button, choicesOf, SelectField, TextField } from "../ui/controls";
 import {

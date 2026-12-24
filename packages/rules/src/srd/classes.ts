@@ -54,6 +54,9 @@ export const SRD_CLASSES: ClassInput[] = [
           },
           { target: "check", when: { abilities: ["str"] }, advantage: true },
           { target: "save", when: { abilities: ["str"] }, advantage: true },
+          { target: "resistance", damageType: "bludgeoning" },
+          { target: "resistance", damageType: "piercing" },
+          { target: "resistance", damageType: "slashing" },
         ],
       },
       {

@@ -3,21 +3,27 @@ import {
   Activity,
   ChevronDown,
   ChevronUp,
+  Copy,
   Crosshair,
+  Dices,
   Eye,
   EyeOff,
   Flame,
   Info,
   NotebookPen,
+  Footprints,
   Pencil,
   RotateCw,
+  ScanEye,
+  Swords,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
+import { AskDialog } from "../rolls/Requests";
 import { type OwnStates, StatePicker } from "../sheet/States";
 import { turnCommand } from "../prep/place";
-import type { SeenToken } from "../table/model";
+import { combatOf, type SeenToken } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { Button, IconButton } from "../ui/controls";
@@ -34,17 +40,25 @@ const sidesText = (token: SeenToken): [columns: number, rows: number] => {
 
 /** Who the chosen token is, as far as this person knows, and what can be done with it. */
 export function SelectedToken() {
-  const { scene, selected, target, aim, controls, isGm, run, openSheet, edit, inspect, entries } =
+  const { scene, selected, targets, aimAt, controls, moves, isGm, run, openSheet, edit, inspect, entries, duplicate } =
     useTable();
+  const { tokens, eyesOf, lookThrough } = useTable();
   const { remove } = useRemoval();
   const [statesOf, setStatesOf] = useState<string>();
+  const [asking, setAsking] = useState(false);
   if (!selected) return null;
   const { id, name, position, actor, hidden, hp, health, light, conditions } = selected;
   const statuses = selected.statuses ?? [];
-  const isTarget = target?.id === id;
+  const isTarget = targets.some((one) => one.id === id);
   const mine = actor && controls(actor) ? actor : undefined;
   const states = mine && (entries.get(`${mine.kind}:${mine.id}`) as OwnStates | undefined);
   const about = selected.details?.description ?? selected.description;
+  const combat = scene && combatOf(entries, scene.id);
+  const canJoin = combat && actor && !combat.entries.some(({ tokenId }) => tokenId === id);
+  const leader = tokens.find((one) => one.id === selected.follows);
+  const [ahead] = targets.length === 1 ? targets : [];
+  const canFollow = ahead && ahead.id !== id && ahead.actor && ahead.sceneId === selected.sceneId;
+  const isLooking = eyesOf === id;
   const climb = (feet: number) =>
     run({
       type: "token.move",
@@ -82,7 +96,7 @@ export function SelectedToken() {
           </span>
         </div>
         <div className="selected-actions">
-          {controls(actor) ? (
+          {moves(selected) ? (
             <div className="stepper" role="group" aria-label={t.token.elevation}>
               <IconButton label={`${t.token.elevation} −${CLIMB}`} onClick={() => climb(-CLIMB)}>
                 <ChevronDown aria-hidden />
@@ -106,7 +120,7 @@ export function SelectedToken() {
               <Activity aria-hidden />
             </IconButton>
           ) : null}
-          {scene?.autoVision && controls(actor) ? (
+          {scene?.autoVision && moves(selected) ? (
             <IconButton
               label={t.token.torch}
               aria-pressed={light !== undefined}
@@ -117,10 +131,38 @@ export function SelectedToken() {
               <Flame aria-hidden />
             </IconButton>
           ) : null}
+          {moves(selected) && (leader || canFollow) ? (
+            <IconButton
+              label={leader ? t.token.unfollow(leader.name) : t.token.follow(ahead?.name ?? "")}
+              aria-pressed={leader !== undefined}
+              onClick={() =>
+                run({
+                  type: "token.follow",
+                  tokenIds: [id],
+                  ...(leader || !ahead ? {} : { leaderId: ahead.id }),
+                })
+              }
+            >
+              <Footprints aria-hidden />
+            </IconButton>
+          ) : null}
+          {isGm && actor && scene?.fog && scene.autoVision ? (
+            <IconButton
+              label={isLooking ? t.token.lookAll : t.token.look(name)}
+              kind="gm"
+              aria-pressed={isLooking}
+              onClick={() => lookThrough(isLooking ? undefined : id)}
+            >
+              <ScanEye aria-hidden />
+            </IconButton>
+          ) : null}
           <IconButton
             label={isTarget ? t.options.clearTarget : t.token.aim}
             aria-pressed={isTarget}
-            onClick={() => aim(isTarget ? undefined : id)}
+            onClick={(event) => {
+              const others = event.ctrlKey || event.metaKey ? targets.map((one) => one.id) : [];
+              aimAt([...others.filter((one) => one !== id), ...(isTarget ? [] : [id])]);
+            }}
           >
             <Crosshair aria-hidden />
           </IconButton>
@@ -144,6 +186,23 @@ export function SelectedToken() {
               >
                 {hidden ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
               </IconButton>
+              {actor ? (
+                <IconButton label={t.requests.title} kind="gm" onClick={() => setAsking(true)}>
+                  <Dices aria-hidden />
+                </IconButton>
+              ) : null}
+              {canJoin ? (
+                <IconButton
+                  label={t.combat.join}
+                  kind="gm"
+                  onClick={() => run({ type: "combat.join", sceneId: scene.id, tokenIds: [id] })}
+                >
+                  <Swords aria-hidden />
+                </IconButton>
+              ) : null}
+              <IconButton label={`${t.group.copy} (Ctrl+D)`} kind="gm" onClick={duplicate}>
+                <Copy aria-hidden />
+              </IconButton>
               <IconButton label={t.edit} kind="gm" onClick={() => edit({ kind: "token", id })}>
                 <Pencil aria-hidden />
               </IconButton>
@@ -161,9 +220,15 @@ export function SelectedToken() {
               <NotebookPen aria-hidden />
               {t.token.openSheet}
             </Button>
+          ) : selected.record ? (
+            <Button onClick={() => inspect({ kind: "token", id })}>
+              <NotebookPen aria-hidden />
+              {t.token.openSheet}
+            </Button>
           ) : null}
         </div>
       </div>
+      {asking ? <AskDialog tokenIds={[id]} onClose={() => setAsking(false)} /> : null}
     </section>
   );
 }

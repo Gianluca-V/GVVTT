@@ -114,6 +114,52 @@ describe("live server", () => {
     expect(ana.state.get("token:t-aria")).toMatchObject({ position });
   });
 
+  it("tells who is there, with one place for all the pages of a person, and who wants to speak", async () => {
+    const [gm, ana, other] = [connect(), connect(), connect()];
+    const people = (client: Client) =>
+      (client.received.findLast(({ type }) => type === "people")?.people ?? []) as object[];
+    await gm.join("gm-key");
+    await ana.join(context.invite.key);
+    const { playerId } = context.invite;
+    await gm.until(() => people(gm).length === 2);
+    expect(people(gm)).toEqual([
+      { id: ":gm", name: "GM", self: true },
+      { id: playerId, name: "Ana" },
+    ]);
+    await other.join(context.invite.key);
+    await ana.send({ type: "hand", up: true });
+    await gm.until(() => JSON.stringify(people(gm)).includes("hand"));
+    expect(people(gm)).toEqual([
+      { id: playerId, name: "Ana", hand: true },
+      { id: ":gm", name: "GM", self: true },
+    ]);
+    // Only the GM lowers the hand of somebody else.
+    await gm.send({ type: "hand", up: false, of: playerId });
+    await ana.until(() => !JSON.stringify(people(ana)).includes("hand"));
+
+    await ana.send({ type: "hand", up: true });
+    await gm.until(() => JSON.stringify(people(gm)).includes("hand"));
+    ana.close();
+    other.close();
+    await gm.until(() => people(gm).length === 1);
+    expect(people(gm)).toEqual([{ id: ":gm", name: "GM", self: true }]);
+  });
+
+  it("does not count whoever looks as a player, and asks everybody to stop without a name", async () => {
+    const [gm, watcher, ana] = [connect(), connect(), connect()];
+    await gm.join("gm-key");
+    await watcher.send({ type: "hello", key: "gm-key", as: context.invite.playerId });
+    await watcher.until(() => watcher.state.size > 0);
+    expect(gm.received.filter(({ type }) => type === "people").at(-1)?.people).toHaveLength(1);
+    await ana.join(context.invite.key);
+    expect(await ana.run({ type: "signal.stop" })).toMatchObject({ ok: true });
+    await gm.until(() => gm.received.some(({ type }) => type === "signal"));
+    expect(gm.received.find(({ type }) => type === "signal")).toEqual({
+      type: "signal",
+      signal: { kind: "stop" },
+    });
+  });
+
   it("adds and removes a token when the GM shows or hides it", async () => {
     const [gm, ana] = [connect(), connect()];
     await Promise.all([gm.join("gm-key"), ana.join(context.invite.key)]);
@@ -238,5 +284,76 @@ describe("live server", () => {
     context.gm({ type: "player.new-key", playerId: context.invite.playerId });
     await again.until(() => again.closeCode !== undefined);
     expect(again.closeCode).toBe(4001);
+  });
+
+  it("lets the GM look at the table as a player, without touching anything", async () => {
+    const watcher = connect();
+    await watcher.send({ type: "hello", key: "gm-key", as: "ana" });
+    await watcher.until(() => watcher.state.size > 0);
+    expect(watcher.received[0]).toMatchObject({ type: "welcome", role: "player", isWatching: true });
+    expect(watcher.state.has("npc:goblin")).toBe(false);
+    expect(watcher.state.has("sheet:character:aria")).toBe(true);
+    const moved = await watcher.run({ type: "token.move", tokenId: "t-aria", path: [{ x: 1, y: 1 }] });
+    expect(moved).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  });
+
+  it("does not let a player look as another", async () => {
+    const spy = connect();
+    await spy.send({ type: "hello", key: context.invite.key, as: "beto" });
+    await spy.until(() => spy.closeCode !== undefined);
+    expect(spy.closeCode).toBe(4001);
+  });
+
+  describe("voice", () => {
+    type Member = { id: string; name: string; self?: true };
+    const membersOf = (client: Client) =>
+      (client.received.findLast(({ type }) => type === "voice")?.members ?? []) as Member[];
+    const joined = async () => {
+      const [gm, ana] = [connect(), connect()];
+      await Promise.all([gm.join("gm-key"), ana.join(context.invite.key)]);
+      return { gm, ana };
+    };
+
+    it("tells everybody who is talking, also those who come later", async () => {
+      const { gm, ana } = await joined();
+      await ana.send({ type: "voice.join" });
+      await gm.until(() => membersOf(gm).length === 1);
+      expect(membersOf(gm)[0]).toMatchObject({ name: "Ana" });
+      expect(membersOf(gm)[0]).not.toHaveProperty("self");
+      await ana.until(() => membersOf(ana)[0]?.self === true);
+      const late = connect();
+      await late.join("gm-key");
+      await late.until(() => membersOf(late).length === 1);
+      ana.close();
+      await gm.until(() => membersOf(gm).length === 0);
+    });
+
+    it("carries what two of them need to connect, and only between them", async () => {
+      const { gm, ana } = await joined();
+      await ana.send({ type: "voice.join" });
+      await gm.until(() => membersOf(gm).length === 1);
+      const [target] = membersOf(gm);
+      // Whoever is not talking cannot reach those who are.
+      await gm.send({ type: "voice.signal", to: target?.id, data: { early: true } });
+      await gm.send({ type: "voice.join" });
+      await ana.until(() => membersOf(ana).length === 2);
+      await gm.send({ type: "voice.signal", to: target?.id, data: { sdp: "offer" } });
+      const signals = () => ana.received.filter(({ type }) => type === "voice.signal");
+      await ana.until(() => signals().length > 0);
+      const from = membersOf(ana).find(({ self }) => !self)?.id;
+      expect(signals()).toEqual([{ type: "voice.signal", from, data: { sdp: "offer" } }]);
+      expect(gm.received.some(({ type }) => type === "voice.signal")).toBe(false);
+      await gm.send({ type: "voice.leave" });
+      await ana.until(() => membersOf(ana).length === 1);
+    });
+
+    it("does not let somebody who only looks talk", async () => {
+      const watcher = connect();
+      await watcher.send({ type: "hello", key: "gm-key", as: "ana" });
+      await watcher.until(() => watcher.state.size > 0);
+      await watcher.send({ type: "voice.join" });
+      expect(await watcher.run({ type: "roll.formula", formula: "1d6" })).toMatchObject({ ok: false });
+      expect(membersOf(watcher)).toEqual([]);
+    });
   });
 });

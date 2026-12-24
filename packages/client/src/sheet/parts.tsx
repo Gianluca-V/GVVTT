@@ -6,7 +6,7 @@ import {
   SKILLS,
 } from "@gvvtt/rules";
 import type { ActorRef, EditableKind } from "@gvvtt/server";
-import { ChevronDown, Pencil, Sparkles } from "lucide-react";
+import { ChevronDown, Pencil, Printer, Sparkles } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { t } from "../i18n";
 import { explainDamage, explainParts, explainStat, type RollLine, signed } from "../rolls/explain";
@@ -16,20 +16,29 @@ import { HealthIcon } from "../ui/HealthIcon";
 import { Button, IconButton, NumberField } from "../ui/controls";
 import { type OwnStates, StatePicker } from "./States";
 
+/** Besides darkvision, which has its own sum. */
+const SENSES = ["blindsight", "tremorsense", "truesight", "seesInvisible"] as const;
+
 /** A part of the sheet that folds. */
 export function Section({
   title,
   extra,
   children,
   closed = false,
+  onToggle,
 }: {
   title: string;
   extra?: ReactNode;
   children: ReactNode;
   closed?: boolean;
+  onToggle?(isOpen: boolean): void;
 }) {
   return (
-    <details className="section" open={!closed}>
+    <details
+      className="section"
+      open={!closed}
+      onToggle={({ currentTarget, target }) => target === currentTarget && onToggle?.(currentTarget.open)}
+    >
       <summary>
         <h3>{title}</h3>
         {extra ? <span className="section-extra">{extra}</span> : null}
@@ -70,11 +79,14 @@ export function SheetHead({
   lines,
   portrait,
   onEdit,
+  onPrint,
 }: {
   name: string;
   lines: string[];
   portrait: string | undefined;
-  onEdit(): void;
+  /** Missing for whoever only plays with it. */
+  onEdit?: (() => void) | undefined;
+  onPrint?: () => void;
 }) {
   return (
     <header className="sheet-head">
@@ -85,9 +97,16 @@ export function SheetHead({
           <p key={line}>{line}</p>
         ))}
       </div>
-      <IconButton label={t.edit} onClick={onEdit}>
-        <Pencil aria-hidden />
-      </IconButton>
+      {onPrint ? (
+        <IconButton label={t.sheet.print} onClick={onPrint}>
+          <Printer aria-hidden />
+        </IconButton>
+      ) : null}
+      {onEdit ? (
+        <IconButton label={t.edit} onClick={onEdit}>
+          <Pencil aria-hidden />
+        </IconButton>
+      ) : null}
     </header>
   );
 }
@@ -146,6 +165,11 @@ export function Vitals({
           sum={{ lines: [{ label: origin.darkvision, value: t.feet(sheet.darkvision) }] }}
         />
       ) : null}
+      {SENSES.map((sense) =>
+        sheet.senses[sense] ? (
+          <Box key={sense} label={t.sheet.senses[sense]} value={t.feet(sheet.senses[sense] ?? 0)} />
+        ) : null,
+      )}
     </div>
   );
 }
@@ -374,7 +398,7 @@ export function damageFacts(damage: readonly DamageComponent[]): string[] {
 }
 
 /** The dice of the damage, with their types only when they are different. */
-function damageText(damage: readonly DamageComponent[]): string {
+export function damageText(damage: readonly DamageComponent[]): string {
   return damage
     .map(({ formula, parts, type }) => {
       const flat = parts.reduce((sum, { value }) => sum + value, 0);

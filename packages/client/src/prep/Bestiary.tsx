@@ -3,7 +3,7 @@ import type { Monster } from "@gvvtt/rules/bestiary";
 import { ArrowLeft, Info } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
-import { challengeText } from "../sheet/NpcView";
+import { challengeText } from "../sheet/challenge";
 import { Section } from "../sheet/parts";
 import { useTable } from "../table/session";
 import { Button, IconButton, SelectField, TextField } from "../ui/controls";

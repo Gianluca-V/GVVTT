@@ -1,17 +1,22 @@
-import { FlagOff, VenetianMask } from "lucide-react";
+import { FlagOff, ListOrdered, Pause, Play, StepBack, VenetianMask } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
-import { combatOf } from "../table/model";
+import { combatOf, speedOf } from "../table/model";
 import { useTable } from "../table/session";
-import { Button, CheckField } from "../ui/controls";
+import { Button, CheckField, IconButton } from "../ui/controls";
+import { SoundButton } from "../sound/SoundButton";
 import { Dialog } from "../ui/Dialog";
 import { Embers } from "../ui/Embers";
+import { Floors } from "./Floors";
 import { TokenFace } from "./TokenFace";
+import { TurnOrder } from "./TurnOrder";
 
 /** The scene and, during a fight, one medallion for each turn. */
 export function CombatStrip() {
-  const { scenes, scene, openScene, entries, tokens, isGm, select, selected, run } = useTable();
+  const { scenes, scene, openScene, entries, tokens, isGm, select, chosenIds, run, controls, isWatching, isPaused } =
+    useTable();
   const [choosing, setChoosing] = useState(false);
+  const [ordering, setOrdering] = useState(false);
   const turns = useRef<HTMLOListElement>(null);
   const combat = scene && combatOf(entries, scene.id);
   const current = combat && `${combat.round}:${combat.currentTokenId}`;
@@ -29,6 +34,11 @@ export function CombatStrip() {
   }, [current]);
   if (!scene) return null;
   const byId = new Map(tokens.map((token) => [token.id, token]));
+  const mover = byId.get(combat?.currentTokenId ?? "");
+  const acting = mover?.actor;
+  const speed = mover && speedOf(entries, mover);
+  const walked = (mover && combat?.walked?.[mover.id]) ?? 0;
+  const isOwnTurn = !isWatching && acting !== undefined && controls(acting);
 
   return (
     <header className={combat ? "strip strip-fight plate" : "strip plate"}>
@@ -49,10 +59,18 @@ export function CombatStrip() {
         ) : (
           <h1>{scene.name}</h1>
         )}
+        <Floors />
       </div>
       {combat ? (
         <>
-          <span className="strip-round">{t.combat.round(combat.round)}</span>
+          <span className="strip-round">
+            {t.combat.round(combat.round)}
+            {speed === undefined ? null : (
+              <small className={walked > speed ? "strip-ran" : ""} title={t.combat.walkedLong(walked, speed)}>
+                {t.combat.walked(walked, speed)}
+              </small>
+            )}
+          </span>
           <ol ref={turns} className="turns" aria-label={t.combat.label}>
             {combat.currentTokenId === null ? (
               <li>
@@ -73,7 +91,7 @@ export function CombatStrip() {
                 now ? "turn-now" : "",
                 token.hidden ? "turn-hidden" : "",
                 token.health === "down" ? "turn-down" : "",
-                selected?.id === tokenId ? "turn-selected" : "",
+                chosenIds.has(tokenId) ? "turn-selected" : "",
               ];
               return (
                 <li key={tokenId}>
@@ -101,6 +119,16 @@ export function CombatStrip() {
         <div className="strip-actions">
           {combat ? (
             <>
+              <IconButton
+                label={t.combat.previous}
+                kind="gm"
+                onClick={() => run({ type: "combat.previous", sceneId: scene.id })}
+              >
+                <StepBack aria-hidden />
+              </IconButton>
+              <IconButton label={t.combat.order} kind="gm" onClick={() => setOrdering(true)}>
+                <ListOrdered aria-hidden />
+              </IconButton>
               <Button
                 kind="gm"
                 onClick={() => run({ type: "combat.next", sceneId: scene.id })}
@@ -123,8 +151,26 @@ export function CombatStrip() {
               {t.combat.start}
             </Button>
           ) : null}
+          <IconButton
+            label={isPaused ? t.pause.stop : t.pause.start}
+            kind="gm"
+            aria-pressed={isPaused}
+            onClick={() =>
+              run({ type: "entity.update", kind: "campaign", id: "main", patch: { paused: !isPaused } })
+            }
+          >
+            {isPaused ? <Play aria-hidden /> : <Pause aria-hidden />}
+          </IconButton>
+        </div>
+      ) : isOwnTurn ? (
+        <div className="strip-actions">
+          <Button kind="primary" onClick={() => run({ type: "combat.next", sceneId: scene.id })}>
+            {t.combat.endTurn}
+          </Button>
         </div>
       ) : null}
+      <SoundButton />
+      {ordering && combat ? <TurnOrder onClose={() => setOrdering(false)} /> : null}
       {choosing ? <StartCombat onClose={() => setChoosing(false)} /> : null}
     </header>
   );
@@ -134,6 +180,8 @@ function StartCombat({ onClose }: { onClose(): void }) {
   const { tokens, scene, run } = useTable();
   const fighters = tokens.filter(({ actor }) => actor);
   const [out, setOut] = useState<string[]>([]);
+  const [skipsFallen, setSkipsFallen] = useState(true);
+  const [together, setTogether] = useState(true);
   const chosen = fighters.filter(({ id }) => !out.includes(id));
 
   return (
@@ -144,7 +192,7 @@ function StartCombat({ onClose }: { onClose(): void }) {
           event.preventDefault();
           if (!scene) return;
           const tokenIds = chosen.map(({ id }) => id);
-          if (await run({ type: "combat.start", sceneId: scene.id, tokenIds })) onClose();
+          if (await run({ type: "combat.start", sceneId: scene.id, tokenIds, skipsFallen, together })) onClose();
         }}
       >
         <div className="form-body check-list">
@@ -156,6 +204,8 @@ function StartCombat({ onClose }: { onClose(): void }) {
               onChange={(on) => setOut(on ? out.filter((other) => other !== id) : [...out, id])}
             />
           ))}
+          <CheckField label={t.combat.together} checked={together} onChange={setTogether} />
+          <CheckField label={t.combat.skipsFallen} checked={skipsFallen} onChange={setSkipsFallen} />
         </div>
         <footer className="form-foot">
           <Button onClick={onClose}>{t.cancel}</Button>

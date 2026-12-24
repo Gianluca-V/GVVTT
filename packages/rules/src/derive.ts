@@ -1,4 +1,5 @@
-import { type Character, type InventoryEntry, totalLevel } from "./character";
+import { type Character, conditionsOf, type InventoryEntry, totalLevel } from "./character";
+import type { Form } from "./creature";
 import type {
   Armor,
   ArmorTraining,
@@ -11,6 +12,7 @@ import type {
   Weapon,
 } from "./content";
 import { hiddenMark } from "./details";
+import { bestSenses, type Senses, sensesIn } from "./senses";
 import { brighterOf } from "./vision";
 import { sumOf } from "./dice";
 import {
@@ -30,6 +32,7 @@ import {
   ABILITIES,
   type Ability,
   type Condition,
+  type DamageType,
   type DicePart,
   type FlatPart,
   SKILL_ABILITY,
@@ -94,11 +97,25 @@ export interface Sheet {
   passivePerception: number;
   passiveParts: FlatPart[];
   darkvision: number;
+  /** The other ones, in feet. */
+  senses: Omit<Senses, "darkvision">;
   /** The brightest light among what it has equipped. */
   light?: LightRadius;
   conditions: Condition[];
+  defenses: { resistances: DamageType[]; immunities: DamageType[]; vulnerabilities: DamageType[] };
   effects: ResolvedEffect[];
   facts: Pick<FilterFacts, "armor" | "shield">;
+}
+
+export interface KnownSpell {
+  spell: Spell;
+  classId?: string;
+  prepared: boolean;
+  /** Only for creatures: the version that they always cast. */
+  slotLevel?: number;
+  /** Only for creatures: times a day, and those that are left today. */
+  uses?: number;
+  left?: number;
 }
 
 export interface CharacterSheet extends Sheet {
@@ -106,15 +123,29 @@ export interface CharacterSheet extends Sheet {
   weapons: EquippedWeapon[];
   martialArtsDie?: string;
   spellcasting: Spellcasting[];
-  spells: { spell: Spell; classId?: string; prepared: boolean }[];
+  spells: KnownSpell[];
   /** Maximum slots by spell level, starting at level 1. */
   spellSlots: number[];
   pactMagic?: { slots: number; level: number };
   carriedWeight: number;
   carryingCapacity: number;
   attunedItems: number;
+  /** What it has turned into: it attacks with the actions of that creature. */
+  form?: Pick<Form, "kind" | "name" | "movement" | "actions" | "traits">;
   /** References to content that no longer exists, as `kind:id`. */
   missingContent: string[];
+}
+
+/** Those of its body, and those that something gives it for a while. */
+export function sensesOf(
+  { senses, activeEffects }: { senses?: string | undefined; activeEffects: Character["activeEffects"] },
+  darkvision = 0,
+): Pick<Sheet, "darkvision" | "senses"> {
+  const { darkvision: best = 0, ...others } = bestSenses(
+    { darkvision },
+    ...[senses, ...activeEffects.map((effect) => effect.senses)].map((text = "") => sensesIn(text)),
+  );
+  return { darkvision: best, senses: others };
 }
 
 export function abilityModifier(score: number): number {
@@ -130,7 +161,8 @@ export interface DeriveOptions {
   activate?: readonly string[];
 }
 
-export function deriveCharacter(
+/** The numbers of a character with its own body. */
+export function deriveOwnShape(
   character: Character,
   content: Content,
   options: DeriveOptions = {},
@@ -235,11 +267,12 @@ export function deriveCharacter(
     (bodyCategory !== undefined && !armorTraining.has(bodyCategory)) ||
     (shield !== undefined && !armorTraining.has("shield"));
 
+  const conditions = conditionsOf(character);
   const effects = [
     ...raw.map(({ effect, source, classLevel }) =>
       resolveEffect(effect, source, contextFor(classLevel)),
     ),
-    ...conditionEffects(character.conditions, character.exhaustion),
+    ...conditionEffects(conditions, character.exhaustion),
     ...(untrained ? untrainedArmorEffects() : []),
     ...(body?.armor?.stealthDisadvantage ? [noisyArmorEffect()] : []),
   ];
@@ -256,7 +289,7 @@ export function deriveCharacter(
     proficiencyBonus,
     effects,
     facts,
-    conditions: character.conditions,
+    conditions,
     saveProficiencies,
     skillTraining,
   });
@@ -287,7 +320,7 @@ export function deriveCharacter(
         ? [{ source: { kind: "situation", id: "heavy-armor" } as const, value: -10 }]
         : []),
     ],
-    character.conditions,
+    conditions,
   );
 
   const light = brighterOf(
@@ -318,9 +351,10 @@ export function deriveCharacter(
     temporaryHp: character.temporaryHp,
     speed: speed.total,
     speedParts: speed.parts,
-    darkvision: species?.darkvision ?? 0,
+    ...sensesOf(character, species?.darkvision),
     ...(light ? { light } : {}),
-    conditions: expandConditions(character.conditions),
+    conditions: expandConditions(conditions),
+    defenses: defensesOf(effects),
     effects,
     facts,
     features: leveled.map(({ feature }) => feature),
@@ -436,6 +470,26 @@ interface SharedInput {
   conditions: readonly Condition[];
   saveProficiencies: ReadonlySet<Ability>;
   skillTraining: Partial<Record<Skill, "proficient" | "expertise">>;
+}
+
+/** The types of damage that a creature takes in another way, its own and those of its effects. */
+export function defensesOf(
+  effects: readonly ResolvedEffect[],
+  own: Partial<Sheet["defenses"]> = {},
+): Sheet["defenses"] {
+  const from = (target: ResolvedEffect["target"], known: readonly DamageType[] = []) => [
+    ...new Set([
+      ...known,
+      ...effects.flatMap((effect) =>
+        effect.target === target && effect.damageType ? [effect.damageType] : [],
+      ),
+    ]),
+  ];
+  return {
+    resistances: from("resistance", own.resistances),
+    immunities: from("immunity", own.immunities),
+    vulnerabilities: from("vulnerability", own.vulnerabilities),
+  };
 }
 
 /** Checks, saves, skills and initiative, which work the same for everyone. */

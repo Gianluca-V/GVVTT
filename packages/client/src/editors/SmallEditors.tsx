@@ -1,8 +1,8 @@
-import { isFloor, type Item, nameColorOf, shownFacts, sidesOf, TOKEN_FACTS } from "@gvvtt/rules";
+import { type Grid, isFloor, type Item, nameColorOf, shownFacts, sidesOf, TOKEN_FACTS } from "@gvvtt/rules";
 import type { EntityOf } from "@gvvtt/server";
 import { useWorkshop } from "../catalog/Details";
 import { t } from "../i18n";
-import { type Campaign, isFigure, type SeenScene } from "../table/model";
+import { byName, type Campaign, isFigure, listOf, type SeenScene } from "../table/model";
 import { useTable } from "../table/session";
 import {
   AreaField,
@@ -12,14 +12,19 @@ import {
   choicesOf,
   ImageField,
   NumberField,
+  RangeField,
   SelectField,
   TextField,
   ToggleSet,
 } from "../ui/controls";
 import { useDraft } from "../ui/draft";
 import { EMBLEMS } from "../ui/emblems";
+import { FolderField } from "../ui/folders";
 import { ItemName } from "../ui/ItemName";
+import { Group } from "./CharacterEditor";
 import { type EditorProps, EntityForm } from "./EntityForm";
+import { SoundFields } from "../sound/SoundFields";
+import { CalendarFields } from "../story/CalendarFields";
 import { LightFields } from "./LightFields";
 import { LookField } from "./LookField";
 import { FogFields } from "./FogFields";
@@ -61,43 +66,27 @@ export function CampaignEditor({ id, saved }: EditorProps<EntityOf<"campaign">>)
         onChange={(shows) => set({ shows })}
       />
       <p className="field-hint">{t.details.showsAlwaysHint}</p>
-    </EntityForm>
-  );
-}
-
-export function JournalEditor({ id, saved }: EditorProps<EntityOf<"journal">>) {
-  const { draft, set, changes } = useDraft(saved);
-  return (
-    <EntityForm
-      kind="journal"
-      id={id}
-      title={id ? t.journal.entry : t.journal.newEntry}
-      changes={changes}
-    >
-      <TextField
-        label={t.journal.entryTitle}
-        value={draft.title}
-        onChange={(title) => set({ title })}
-        maxLength={120}
+      <SelectField
+        label={t.bars.all}
+        value={draft.bars ?? "hurt"}
+        onChange={(bars) => set({ bars })}
+        choices={choicesOf(t.bars.when)}
+        hint={t.bars.hint}
         required
       />
-      <AreaField
-        label={t.journal.text}
-        value={draft.content}
-        onChange={(content) => set({ content })}
-        rows={14}
-      />
       <CheckField
-        label={t.journal.shared}
-        checked={draft.visibility === "players"}
-        onChange={(shared) => set({ visibility: shared ? "players" : "gm" })}
+        label={t.journal.sharesSight}
+        checked={draft.sharesSight ?? false}
+        onChange={(sharesSight) => set({ sharesSight })}
       />
+      <CalendarFields value={draft.calendar} onChange={(calendar) => set({ calendar })} />
     </EntityForm>
   );
 }
 
 export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
-  const { openScene, run } = useTable();
+  const { entries, openScene, run, scene, center } = useTable();
+  const playlists = listOf<{ id: string; name: string }>(entries, "playlist").sort(byName);
   const { draft, set, changes } = useDraft<SeenScene>({ columns: 30, rows: 20, ...saved });
   const { columns, rows } = draft;
   const coverAll = (revealed: boolean) =>
@@ -124,9 +113,11 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
         maxLength={120}
         required
       />
+      <FolderField kind="scene" value={draft.folder} onChange={(folder) => set({ folder })} />
       <ImageField
         label={t.scene.map}
         assetId={draft.map2d?.assetId}
+        withVideos
         onChange={(assetId, size) =>
           set({
             map2d: assetId ? { assetId } : undefined,
@@ -153,7 +144,6 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
           min={1}
           max={200}
           required
-          hint={t.scene.gridHint}
         />
         <NumberField
           label={t.scene.rows}
@@ -170,12 +160,75 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
         onChange={(visible) => set({ visible })}
       />
       <FogFields draft={draft} set={set} />
+      {draft.fog && draft.autoVision ? (
+        <CheckField
+          label={t.scene.passWalls}
+          checked={draft.passWalls ?? false}
+          onChange={(passWalls) => set({ passWalls })}
+        />
+      ) : null}
       {id && saved.fog ? (
         <div className="button-row">
           <Button onClick={() => coverAll(true)}>{t.scene.revealAll}</Button>
           <Button onClick={() => coverAll(false)}>{t.scene.coverAll}</Button>
         </div>
       ) : null}
+      <GridFields grid={draft.grid} onChange={(grid) => set({ grid })} />
+      <Group title={t.scene.place}>
+        <div className="fields">
+          <TextField
+            label={t.scene.building}
+            hint={t.scene.buildingHint}
+            value={draft.floor?.building}
+            maxLength={120}
+            onChange={(building) =>
+              set({ floor: building ? { building, level: draft.floor?.level ?? 0 } : undefined })
+            }
+          />
+          {draft.floor ? (
+            <NumberField
+              label={t.scene.level}
+              value={draft.floor.level}
+              min={-50}
+              max={200}
+              required
+              onChange={(level = 0) => draft.floor && set({ floor: { ...draft.floor, level } })}
+            />
+          ) : null}
+          <SelectField
+            label={t.scene.transition}
+            value={draft.transition}
+            empty={t.scene.transitions.fade}
+            choices={choicesOf(t.scene.transitions).filter(([id]) => id !== "fade" || draft.transition === "fade")}
+            onChange={(transition) => set({ transition })}
+          />
+          <SelectField
+            label={t.scene.music}
+            hint={t.scene.musicHint}
+            value={draft.playlistId}
+            empty={t.scene.noMusic}
+            choices={playlists.map(({ id: list, name }) => [list, name] as const)}
+            onChange={(playlistId) => set({ playlistId })}
+          />
+        </div>
+        <p className="facts">
+          {draft.start ? t.scene.startAt(draft.start.x + 1, draft.start.y + 1) : t.scene.noStart}
+        </p>
+        <div className="button-row">
+          {id && scene?.id === id ? (
+            <Button
+              onClick={() => {
+                const within = (at: number, most = 1) => Math.min(most - 1, Math.max(0, Math.round(at)));
+                const { x, y } = center.current;
+                set({ start: { x: within(x, columns), y: within(y, rows) } });
+              }}
+            >
+              {t.scene.startHere}
+            </Button>
+          ) : null}
+          {draft.start ? <Button onClick={() => set({ start: undefined })}>{t.scene.forgetStart}</Button> : null}
+        </div>
+      </Group>
       <AreaField
         label={t.description}
         value={draft.description}
@@ -190,10 +243,77 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
   );
 }
 
+const SQUARES: Grid = { shape: "square", size: 5, unit: "ft" };
+
+/** Which shape has what everybody stands on, and how much it measures. */
+function GridFields({ grid, onChange }: { grid: Grid | undefined; onChange(grid: Grid | undefined): void }) {
+  const { shape, size, unit, color, opacity } = grid ?? SQUARES;
+  const change = (next: Partial<Grid>) => {
+    const { color: tint, opacity: strength, ...rest } = { ...SQUARES, ...grid, ...next };
+    const all = {
+      ...rest,
+      ...(tint === undefined ? {} : { color: tint }),
+      ...(strength === undefined ? {} : { opacity: strength }),
+    };
+    const isPlain = JSON.stringify(all) === JSON.stringify(SQUARES);
+    onChange(isPlain ? undefined : all);
+  };
+  return (
+    <Group title={t.scene.grid}>
+      <div className="fields">
+        <SelectField
+          label={t.scene.shape}
+          value={shape}
+          choices={choicesOf(t.scene.shapes)}
+          required
+          onChange={(next) => next && change({ shape: next })}
+        />
+        <NumberField
+          label={t.scene.measures}
+          value={size}
+          min={0.1}
+          max={10_000}
+          step={0.1}
+          required
+          onChange={(next) => next && change({ size: next })}
+        />
+        <SelectField
+          label={t.scene.unit}
+          value={unit}
+          choices={choicesOf(t.scene.units)}
+          required
+          onChange={(next) => next && change({ unit: next })}
+        />
+      </div>
+      {shape === "none" ? null : (
+        <>
+          <RangeField
+            label={t.scene.lines}
+            value={opacity ?? 0.35}
+            min={0}
+            max={1}
+            step={0.05}
+            onChange={(next) => change({ opacity: next })}
+          />
+          <CheckField
+            label={t.scene.lineColor}
+            checked={color !== undefined}
+            onChange={(on) => change({ color: on ? "#000000" : undefined } as Partial<Grid>)}
+          />
+          {color ? (
+            <ColorField label={t.token.color} value={color} onChange={(next) => change({ color: next })} />
+          ) : null}
+        </>
+      )}
+    </Group>
+  );
+}
+
 export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
   const { draft, set, changes } = useDraft(saved);
   const { entries } = useTable();
   const campaign = entries.get("campaign:main") as Campaign | undefined;
+  const records = listOf<{ id: string; name: string }>(entries, "record").sort(byName);
   const workshop = useWorkshop(true);
   const models = workshop?.PROP_CATEGORIES.filter(({ group }) => group !== "people")
     .flatMap(({ name: category, props }) =>
@@ -263,7 +383,27 @@ export function TokenEditor({ id, saved }: EditorProps<EntityOf<"token">>) {
           />
         </label>
       </div>
+      {draft.actor ? (
+        <SelectField
+          label={t.bars.one}
+          value={draft.bar}
+          onChange={(bar) => set({ bar })}
+          choices={choicesOf(t.bars.when)}
+          empty={t.bars.same}
+        />
+      ) : null}
+      {records.length || draft.record ? (
+        <SelectField
+          label={t.records.one}
+          hint={t.records.tokenHint}
+          value={draft.record}
+          onChange={(record) => set({ record })}
+          choices={records.map(({ id: sheet, name }) => [sheet, name] as const)}
+          empty={t.none}
+        />
+      ) : null}
       <LightFields light={draft.light} onChange={(light) => set({ light })} />
+      <SoundFields sound={draft.sound} onChange={(sound) => set({ sound })} />
       {isSomebody ? (
         <LookField value={draft} onChange={set} />
       ) : (
@@ -343,7 +483,7 @@ const DELIVERIES = [
 
 export function ItemEditor({ id, saved }: EditorProps<Item>) {
   const { draft, set, changes } = useDraft<Item>(saved, { kind: "gear" });
-  const { weapon, armor } = draft;
+  const { weapon, armor, charges } = draft;
   const setWeapon = (change: Partial<NonNullable<Item["weapon"]>>) =>
     weapon && set({ weapon: { ...weapon, ...change } });
   const setArmor = (change: Partial<NonNullable<Item["armor"]>>) =>
@@ -538,6 +678,41 @@ export function ItemEditor({ id, saved }: EditorProps<Item>) {
           />
         </div>
       ) : null}
+      <div className="fields">
+        <NumberField
+          label={t.item.charges}
+          hint={t.item.chargesHint}
+          value={charges?.max}
+          onChange={(max) =>
+            set({ charges: max === undefined ? undefined : { ...(charges ?? { at: "dawn" }), max } })
+          }
+          min={1}
+          max={1000}
+        />
+        {charges ? (
+          <>
+            <SelectField
+              label={t.item.chargesAt}
+              value={charges.at}
+              choices={choicesOf(t.item.chargesWhen)}
+              onChange={(at) => at && set({ charges: { ...charges, at } })}
+              required
+            />
+            {charges.at === "never" ? null : (
+              <TextField
+                label={t.item.regains}
+                hint={t.item.regainsHint}
+                value={charges.regains}
+                maxLength={100}
+                onChange={(regains) => {
+                  const { regains: _, ...rest } = charges;
+                  set({ charges: regains ? { ...rest, regains } : rest });
+                }}
+              />
+            )}
+          </>
+        ) : null}
+      </div>
       <CheckField
         label={t.item.attunement}
         checked={draft.attunement ?? false}
