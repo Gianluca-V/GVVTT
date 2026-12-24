@@ -21,6 +21,7 @@ export * from "./level-up";
 export * from "./npc";
 export * from "./particles";
 export * from "./powers";
+export * from "./reactions";
 export * from "./recharge";
 export * from "./rest";
 export * from "./rolls";

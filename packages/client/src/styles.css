@@ -4807,6 +4807,37 @@ text.drawing {
   display: none;
 }
 
+.reaction {
+  border-left: 3px solid var(--gv-oro);
+}
+
+.reaction header svg {
+  width: 1em;
+  height: 1em;
+  color: var(--gv-llama);
+  vertical-align: -0.1em;
+}
+
+.reaction-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.reaction-options small {
+  margin-left: 0.35em;
+}
+
+.turn-reacted {
+  position: absolute;
+  top: -0.2rem;
+  right: -0.2rem;
+  width: 0.85rem;
+  height: 0.85rem;
+  color: var(--gv-llama);
+}
+
 .effect > span {
   display: grid;
   line-height: 1.25;

@@ -13,6 +13,8 @@ import {
   BURNING,
   type Condition,
   isFloor,
+  isReaction,
+  isReactionFeature,
   type CharacterSheet,
   concentrationDc,
   conditionsOf,
@@ -142,6 +144,7 @@ import type { RollRequest } from "./requests";
 import { CHAT_SIZE, type ChatRecord } from "./chat";
 import { GM_ID, idOfActor, type Signal } from "./signals";
 import { RealDice } from "./real-dice";
+import { Reactions } from "./reactions";
 import { type DiceStatistics, statisticsOf } from "./statistics";
 import { crossingOf, type Deed, type Region, roughFor, wakingOf } from "./places";
 import { inOrder, withEntries, withPlace } from "./turns";
@@ -285,6 +288,14 @@ export class Table {
   /** By id, from the oldest. */
   private readonly asked = new Map<string, RollRequest>();
   private lastRequest = 0;
+  /** Only for the GM. */
+  readonly reactions: Reactions = new Reactions({
+    trySheet: (token) => this.trySheet(token),
+    isOfParty: (ref) => this.isOfParty(ref),
+    isInSight: (from, to) => this.coverOf({ role: "gm", name: "" }, from, to) !== "total",
+    find: (kind, id) => this.store.get(kind, id),
+    list: (kind) => this.store.list(kind),
+  });
   private cachedContent: { revision: number; content: Content } | undefined;
 
   constructor(
@@ -996,6 +1007,17 @@ export class Table {
         return this.lightToken(actor, command);
       case "token.follow":
         return this.follow(actor, command);
+      case "reaction.spend": {
+        const { sceneId, tokenId, spent } = command;
+        this.placeIn(this.find("combat", sceneId), tokenId);
+        this.reactions.setSpent(sceneId, tokenId, spent);
+        return {};
+      }
+      case "reaction.dismiss":
+        if (!this.reactions.dismiss(command.reactionId, command.tokenId)) {
+          throw notFound("reaction", command.reactionId);
+        }
+        return {};
       case "token.attach":
         return this.attach(actor, command);
       case "token.detach":
@@ -1144,12 +1166,14 @@ export class Table {
         return this.change(actor, "previous turn", (tx) => {
           const combat = this.find("combat", command.sceneId);
           const turn = previousTurn(combat, combat.entries.length, this.skipsIn(combat));
+          this.reactions.beginTurn(command.sceneId, undefined);
           return tx.put("combat", { ...combat, ...turn, acted: [] });
         });
       case "combat.turn":
         return this.change(actor, "give turn", (tx) => {
           const combat = this.find("combat", command.sceneId);
           const turn = this.placeIn(combat, command.tokenId);
+          this.reactions.beginTurn(command.sceneId, command.tokenId);
           return this.beginTurn(tx, { ...combat, turn });
         });
       case "combat.join":
@@ -1207,6 +1231,7 @@ export class Table {
         return this.change(actor, "end combat", (tx) => {
           this.find("combat", command.sceneId);
           tx.delete("combat", command.sceneId);
+          this.reactions.end(command.sceneId);
           return { id: command.sceneId };
         });
       case "roll.test": {
@@ -1805,7 +1830,13 @@ export class Table {
     });
     this.beginWalks([going, ...behind]);
     for (const one of [going, ...behind]) this.unleash(one);
+    this.tellWalk(going);
     return result;
+  }
+
+  /** Nobody strikes whoever is taken somewhere else without a way. */
+  private tellWalk({ token, way }: Going): void {
+    if (way.length > 0) this.reactions.moved(token, [token.position, ...way]);
   }
 
   /** Everybody walks at once, and what they carry goes with them. */
@@ -2113,6 +2144,7 @@ export class Table {
     });
     this.beginWalks(going);
     for (const one of going) this.unleash(one);
+    for (const one of going) this.tellWalk(one);
     return result;
   }
 
@@ -2824,6 +2856,7 @@ export class Table {
       if (entering) this.letPass(tx, (clock) => isSame(clock, entering), "start");
       return this.beginTurn(tx, { ...combat, ...next });
     });
+    this.reactions.beginTurn(sceneId, combat.entries[next.turn % count]?.tokenId);
     recharging?.tell(combat.entries[next.turn % count]?.tokenId);
     // Whoever burns at the end of their turn does it before the next one begins.
     if (count > 0) {
@@ -2993,6 +3026,7 @@ export class Table {
       this.recoverLegendary(tx, tokenIds);
       return tx.put("combat", { id: sceneId, entries, ...(skipsFallen ? { skipsFallen } : {}) });
     });
+    this.reactions.end(sceneId);
     this.logInitiative(rolled);
     return combat;
   }
@@ -3046,7 +3080,21 @@ export class Table {
       ...(distance === undefined ? {} : { distance }),
       attack: roll,
     });
+    const isReacting = command.attack.kind === "action" && this.isReactionOf(command.actor, command.attack.actionId);
+    if (isReacting) this.reactions.used(command.actor, command.tokenId);
+    const from =
+      token ?? this.tokensOf(command.actor).find(({ sceneId }) => sceneId === target?.sceneId);
+    if (from && target) {
+      const { delivery } = attack;
+      this.reactions.struck(from, target, { name, roll, delivery, damage: typesOf(attack.damage) });
+    }
     return { ...result, ...(ammunition ? { ammunition } : {}) };
+  }
+
+  private isReactionOf(ref: ActorRef, abilityId: string): boolean {
+    const body = ref.kind === "npc" ? this.trySheet({ actor: ref } as Token) : this.characterSheet(ref.id).form;
+    const actions = body && "actions" in body ? body.actions : [];
+    return isReactionFeature(abilityId) || actions.some(({ id, kind }) => id === abilityId && kind === "reaction");
   }
 
   /** What the walls and whoever stands between them leave in sight of a target. */
@@ -3329,6 +3377,8 @@ export class Table {
       spellCue(prepared, prepared.attack ? "circle" : "full"),
     );
     this.castings.set(`${ref.kind}:${ref.id}`, { spellId: command.spellId, at: Date.now() });
+    if (isReaction(prepared.spell.castingTime)) this.reactions.used(ref, command.tokenId);
+    this.reactions.cast(ref, command.tokenId, prepared.spell.name);
     return {
       name: prepared.spell.name,
       slotLevel: prepared.slotLevel,
@@ -3348,6 +3398,9 @@ export class Table {
       this.store.note(this.authorOf(actor), `use ${ability}`, { kind, id, name });
     }
     this.stage(actor, command, happening);
+    if (this.isReactionOf(command.actor, command.abilityId)) {
+      this.reactions.used(command.actor, command.tokenId);
+    }
     return { name: ability };
   }
 

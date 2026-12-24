@@ -16,7 +16,7 @@ Assumptions:
 
 ## Tasks
 - [x] T1 (S1) attach to a token · inline
-- [ ] T2 (S2) reactions for the GM · inline
+- [x] T2 (S2) reactions for the GM · inline
 - [ ] T3 (S3) bar of actions · inline
 - [ ] T4 (S4) edit many at once · inline
 - [ ] T5 (S1, S2, S3, S4) browser and documents · inline
@@ -26,3 +26,4 @@ Assumptions:
   > quiero el aviso de reacciones pero que solo lo vea el GM, la barra de acciones, pegar cosas a un token es indispensable, edicion masiva puede ser util.
 - Of the list offered before, auras with effects, items that cast spells and languages in the chat were not chosen.
 - T1: 19 new tests in `server/test/cargo.test.ts` (RED seen on turning and on the quay before the fixes) and 3 in the client; server 398, client 1643, rules 320, mcp 14 green, typecheck clean. Decisions: `attachedTo` on tokens, layers, drawings, pins, regions and walls; `carry` runs once per change, so any way of moving a token takes its cargo; a creature that walks off the deck is let go; what would leave the map stops the move with the code `carried`. A test of blind rolls that failed when the clock had an 87 was fixed.
+- T2: 11 new tests in `server/test/reactions.test.ts`; server 409, client 1643, rules 320, mcp 14 green, typecheck clean. Decisions: the notices are not saved and are sent only to the page of the GM; what a creature can answer is read from the trigger that its stat block writes ("Detonante: …"), so it also works with creatures made at the table; an answer that would not help, such as a shield against a critical hit, is not told; a reaction is spent on its own when it is used from the card or its spell is cast, and is back when the turn of its owner begins; the campaign can turn the notices off.

@@ -1,7 +1,8 @@
-import { ArrowDown, ArrowUp, Play, UserMinus } from "lucide-react";
+import { ArrowDown, ArrowUp, Play, UserMinus, ZapOff } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { combatOf } from "../table/model";
+import { reactedIn } from "../rolls/Reactions";
 import { useTable } from "../table/session";
 import { Button, CheckField, IconButton } from "../ui/controls";
 import { Dialog } from "../ui/Dialog";
@@ -13,6 +14,7 @@ export function TurnOrder({ onClose }: { onClose(): void }) {
   const combat = scene && combatOf(entries, scene.id);
   if (!scene || !combat) return null;
   const sceneId = scene.id;
+  const reacted = reactedIn(entries, sceneId);
   const nameOf = (id: string) => tokens.find((token) => token.id === id)?.name ?? id;
   const isIn = (id: string) => combat.entries.some(({ tokenId }) => tokenId === id);
   const others = tokens.filter(({ id, actor }) => actor && !isIn(id));
@@ -43,6 +45,15 @@ export function TurnOrder({ onClose }: { onClose(): void }) {
                   }}
                 />
                 <span className="row-name">{name}</span>
+                <IconButton
+                  label={reacted.includes(tokenId) ? t.reactions.back(name) : t.reactions.spent(name)}
+                  aria-pressed={reacted.includes(tokenId)}
+                  onClick={() =>
+                    run({ type: "reaction.spend", sceneId, tokenId, spent: !reacted.includes(tokenId) })
+                  }
+                >
+                  <ZapOff aria-hidden />
+                </IconButton>
                 <IconButton
                   label={t.combat.up(name)}
                   disabled={index === 0}

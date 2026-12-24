@@ -1,7 +1,8 @@
-import { FlagOff, ListOrdered, Pause, Play, StepBack, VenetianMask } from "lucide-react";
+import { FlagOff, ListOrdered, Pause, Play, StepBack, VenetianMask, ZapOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
 import { combatOf, speedOf } from "../table/model";
+import { reactedIn } from "../rolls/Reactions";
 import { useTable } from "../table/session";
 import { Button, CheckField, IconButton } from "../ui/controls";
 import { SoundButton } from "../sound/SoundButton";
@@ -33,6 +34,7 @@ export function CombatStrip() {
     return () => observer.disconnect();
   }, [current]);
   if (!scene) return null;
+  const reacted = reactedIn(entries, scene.id);
   const byId = new Map(tokens.map((token) => [token.id, token]));
   const mover = byId.get(combat?.currentTokenId ?? "");
   const acting = mover?.actor;
@@ -106,6 +108,9 @@ export function CombatStrip() {
                     <span className="medal">
                       <TokenFace token={token} />
                       <span className="turn-total">{total}</span>
+                      {reacted.includes(tokenId) ? (
+                        <ZapOff className="turn-reacted" aria-label={t.reactions.spent(token.name)} />
+                      ) : null}
                     </span>
                     <span className="turn-name">{token.name}</span>
                   </button>

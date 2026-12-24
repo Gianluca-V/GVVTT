@@ -314,6 +314,19 @@ export const CommandSchema = z.discriminatedUnion("type", [
     /** Without it, the token gives off no light. */
     light: LightRadiusSchema.optional(),
   }),
+  /** Whether somebody already used their reaction, which they have back when their turn begins. */
+  z.strictObject({
+    type: z.literal("reaction.spend"),
+    sceneId: IdSchema,
+    tokenId: IdSchema,
+    spent: z.boolean().default(true),
+  }),
+  z.strictObject({
+    type: z.literal("reaction.dismiss"),
+    reactionId: z.string().min(1).max(80),
+    /** Without it, for everybody. */
+    tokenId: IdSchema.optional(),
+  }),
   z.strictObject({
     type: z.literal("token.follow"),
     /** They walk in a line, in this order. */

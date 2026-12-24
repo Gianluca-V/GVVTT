@@ -10,6 +10,7 @@ export * from "./errors";
 export * from "./live";
 export * from "./log";
 export * from "./requests";
+export type { ReactionNotice } from "./reactions";
 export * from "./signals";
 export type { SeenMusic, SeenNoise } from "./sound";
 export * from "./store";

@@ -79,6 +79,12 @@ export function CampaignEditor({ id, saved }: EditorProps<EntityOf<"campaign">>)
         checked={draft.sharesSight ?? false}
         onChange={(sharesSight) => set({ sharesSight })}
       />
+      <CheckField
+        label={t.reactions.setting}
+        checked={draft.reactions ?? true}
+        onChange={(reactions) => set({ reactions })}
+      />
+      <p className="field-hint">{t.reactions.settingHint}</p>
       <CalendarFields value={draft.calendar} onChange={(calendar) => set({ calendar })} />
     </EntityForm>
   );

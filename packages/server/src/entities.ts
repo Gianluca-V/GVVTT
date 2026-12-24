@@ -125,6 +125,10 @@ export const CampaignSchema = z.strictObject({
     .boolean()
     .optional()
     .describe("Where the scene works out what they see, each player sees what the whole party does"),
+  reactions: z
+    .boolean()
+    .optional()
+    .describe("In a fight, the GM is told who could use their reaction. Players never are. On if missing"),
   modules: z.array(IdSchema).max(50).optional().describe("Those that are in use, by their folder"),
   /** The macros and the dice of the GM. */
   ...profileShape,

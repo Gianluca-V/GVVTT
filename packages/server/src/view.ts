@@ -94,6 +94,11 @@ function gmView(table: Table): View {
     if (kind !== "player") view.set(`trash:${kind}:${id}`, { kind, id, name, deletedAt });
   }
   for (const request of table.requests()) view.set(`request:${request.id}`, request);
+  for (const notice of table.reactions.list()) view.set(`reaction:${notice.id}`, notice);
+  for (const { id } of table.store.list("combat")) {
+    const tokenIds = table.reactions.spentIn(id);
+    if (tokenIds.length > 0) view.set(`reacted:${id}`, { id, tokenIds });
+  }
   for (const { id, at, data } of table.messages()) {
     view.set(`chat:${id}`, { id, at, ...(data as ChatRecord) });
   }

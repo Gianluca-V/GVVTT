@@ -9,14 +9,19 @@ import { useTable } from "../table/session";
 import { Button, CheckField, IconButton, NumberField, SelectField, TextField } from "../ui/controls";
 import { FormDialog } from "../ui/FormDialog";
 import { testName } from "./explain";
+import { noticesIn, ReactionCard } from "./Reactions";
 
 /** What the table waits for: who has to roll, and how it goes. */
 export function Requests() {
   const { entries, scene } = useTable();
   const open = listOf<SeenRequest>(entries, "request").filter(({ sceneId }) => sceneId === scene?.id);
-  if (open.length === 0) return null;
+  const notices = noticesIn(entries, scene?.id);
+  if (open.length === 0 && notices.length === 0) return null;
   return (
     <div className="requests">
+      {notices.map((notice) => (
+        <ReactionCard key={notice.id} notice={notice} />
+      ))}
       {open.map((request) => (
         <Card key={request.id} request={request} />
       ))}
