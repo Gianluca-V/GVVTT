@@ -13,6 +13,23 @@ Everything is inside the folder of `GVVTT_DATA`, which is `data` by default.
 | `assets/` | Images, models and sounds, shared by all of them |
 | `modules/<id>/` | Modules |
 
+## Home screen
+
+It lists the campaigns of each person with their role and whether they are online.
+
+| Key | Whose | Until when |
+|---|---|---|
+| Of the GM | All the campaigns of the server | The server stops: each start makes another |
+| Of a player | One player in one campaign | The GM makes a new link for that player |
+
+- A player gives their key only once, by opening the link or with **Join a campaign**. The browser keeps
+  it, so another browser or device asks for it again.
+- A campaign that is not hosted, or whose server is off, is **Offline**. **Wait and enter** goes in as
+  soon as it opens.
+- **Stop hosting** takes the players and assistants out. Nothing is deleted.
+- The list belongs to one address: the campaigns joined at `localhost` are not listed at a tunnel.
+- The browser of the server's computer keeps the key of the GM. Any other keeps it only in its tab.
+
 ## Backups
 
 The server makes one each day and keeps the last 10. It makes another before something big, such as

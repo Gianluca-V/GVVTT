@@ -50,6 +50,7 @@ export function createApi(key: string, warn: (message: string) => void) {
     createFrom: (file: File) =>
       json<CampaignInfo & { missing: number }>("POST", "/campaigns?file", file),
     remove: (id: string) => json<object>("DELETE", at(id)),
+    host: (id: string, isOpen: boolean) => json<object>(isOpen ? "POST" : "DELETE", `${at(id)}/host`),
     bring: (id: string, file: File) => json<Received>("POST", `${at(id)}/import`, file),
     bringModule: (id: string, module: string) =>
       json<Received>("POST", `${at(id)}/import?module=${encodeURIComponent(module)}`),

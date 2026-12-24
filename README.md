@@ -22,7 +22,9 @@ npm install
 npm start
 ```
 
-It prints the link of the GM. From the page, the GM invites each player with a link of their own.
+It prints the link of the GM, which opens the home screen with every campaign. **Host** lets the players
+of a campaign come in, and **Prepare** takes only the GM in. Nothing is hosted when the server starts.
+Inside a campaign, the GM invites each player with a link of their own.
 
 Everything is saved in the folder `data`: several campaigns, their images and a backup of each day.
 Options, as environment variables:

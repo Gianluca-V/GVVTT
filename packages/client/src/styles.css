@@ -577,24 +577,245 @@ input[type="color"] {
   --rise: 70dvh;
 }
 
-.welcome-form {
-  position: relative;
-  display: grid;
-  gap: 1rem;
-  width: min(100%, 27rem);
-  padding: 2rem;
-  border-radius: 4px;
-  box-shadow: 0 18px 50px rgb(0 0 0 / 55%);
-}
-
-.welcome-form h1 {
-  font-size: 1.875rem;
-}
-
 .welcome-wait {
   position: relative;
   padding: 1rem 1.5rem;
   font-weight: 700;
+}
+
+/* The lair fills the page, and the campaigns are iron plates over its dark side. */
+.home {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 31rem) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  align-content: start;
+  gap: 1.5rem;
+  min-height: 100dvh;
+  padding: 1.75rem clamp(1rem, 3vw, 2.75rem) 2.5rem;
+  --rise: 80dvh;
+}
+
+.home > .embers,
+.lair {
+  position: fixed;
+  inset: 0;
+}
+
+.home > .embers {
+  background: radial-gradient(80% 50% at 72% 108%, rgb(232 100 28 / 30%), transparent 70%);
+}
+
+.lair canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 900ms var(--ease);
+}
+
+.lair-ready canvas {
+  opacity: 1;
+}
+
+.lair::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(20 16 14 / 86%), rgb(20 16 14 / 62%) 32%, transparent 58%);
+  content: "";
+}
+
+/* What the plates leave free. The dragon goes there. */
+.home-view {
+  position: fixed;
+  inset: 3rem 0 0 min(33rem, 48vw);
+  pointer-events: none;
+}
+
+.home-head,
+.home-tools,
+.home-campaigns {
+  position: relative;
+}
+
+.home-head h1 {
+  font-size: clamp(3rem, 6.5vw, 5.25rem);
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-shadow: 0 3px 0 rgb(0 0 0 / 55%);
+}
+
+.home-head p {
+  margin-top: 0.375rem;
+  font-size: 1.1875rem;
+}
+
+.home-tools {
+  display: flex;
+  align-items: end;
+  align-self: start;
+  justify-content: end;
+  gap: 0.75rem;
+}
+
+.home-campaigns {
+  display: grid;
+  align-content: start;
+  gap: 0.875rem;
+}
+
+.home-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.campaign,
+.home-form {
+  position: relative;
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.875rem 1.125rem 1rem;
+  border-radius: 4px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 45%);
+}
+
+.campaign {
+  transition: border-color 140ms var(--ease);
+}
+
+.campaign:hover {
+  border-color: var(--gv-llama);
+}
+
+.campaign h3 {
+  overflow-wrap: anywhere;
+  color: var(--gv-hueso);
+  font-size: 1.375rem;
+}
+
+.campaign-role,
+.home-hint {
+  color: var(--gv-ceniza);
+}
+
+.campaign-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+}
+
+.campaign-state svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--gv-ceniza);
+}
+
+.campaign-state span {
+  overflow-wrap: anywhere;
+}
+
+/* Heated from below, as everything that is happening now. */
+.campaign-lit {
+  border-color: var(--gv-brasa);
+  background:
+    radial-gradient(90% 85% at 50% 118%, rgb(232 100 28 / 38%), transparent 75%),
+    var(--gv-panel);
+}
+
+.campaign-lit .campaign-state :is(svg, b) {
+  color: var(--gv-llama);
+}
+
+.campaign-wait {
+  font-weight: 700;
+}
+
+.campaign-actions,
+.home-form-foot,
+.home-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.campaign-actions {
+  margin-top: 0.375rem;
+}
+
+.home-form {
+  gap: 0.875rem;
+}
+
+.home-hint {
+  max-width: 28rem;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+}
+
+.home-help {
+  gap: 0;
+}
+
+.home-help details {
+  border-bottom: 1px solid var(--gv-hierro);
+}
+
+.home-help summary {
+  padding: 0.75rem 0;
+  color: var(--gv-oro);
+  font-family: var(--gv-font-titulo);
+  font-weight: 700;
+}
+
+.home-help ol {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 65ch;
+  padding: 0 0 1rem 1.375rem;
+  list-style: decimal;
+}
+
+.screen-part .strip-home {
+  display: none;
+}
+
+/* On a phone the lair is on top, and the campaigns come below it. */
+@media (max-width: 48rem) {
+  .home {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: 1rem;
+    padding: 1rem 1rem 2rem;
+  }
+
+  .lair {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 27rem;
+  }
+
+  .lair::after {
+    background: linear-gradient(rgb(20 16 14 / 55%), transparent 30%, transparent 62%, var(--gv-obsidiana));
+  }
+
+  .home-view {
+    position: absolute;
+    inset: 7rem 0 auto;
+    height: 16rem;
+  }
+
+  .home-head h1 {
+    font-size: 2.75rem;
+  }
+
+  .home-tools {
+    justify-content: space-between;
+    order: 1;
+  }
+
+  .home-campaigns {
+    margin-top: 15.5rem;
+  }
 }
 
 .notices {

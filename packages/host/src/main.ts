@@ -34,7 +34,7 @@ const mcp = await listenMcp(campaigns, ports.mcp);
 
 console.log(`Campañas:   ${folder}`);
 // The key goes after the hash so that browsers do not send it in requests or logs.
-console.log(`Enlace GM:  http://localhost:${live.port}/#key=${gmKey}`);
+console.log(`Enlace GM:  http://localhost:${live.port}/#gm=${gmKey}`);
 console.log(`MCP:        http://127.0.0.1:${mcp.port}/mcp`);
 
 let stopping = false;

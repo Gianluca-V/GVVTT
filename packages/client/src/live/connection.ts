@@ -5,7 +5,8 @@ export type VoiceRequest =
   | { type: "voice.join" | "voice.leave" }
   | { type: "voice.signal"; to: string; data: unknown };
 
-export type ConnectionStatus = "connecting" | "online" | "reconnecting" | "unauthorized";
+/** While it is `offline`, the key is good and the GM does not host the campaign. */
+export type ConnectionStatus = "connecting" | "online" | "reconnecting" | "unauthorized" | "offline";
 
 /** What this person can see. Every change produces a new object. */
 export interface Snapshot {
@@ -18,6 +19,8 @@ export interface Snapshot {
   isAssistant?: boolean;
   /** The one of this table, among those of the server. */
   campaign?: string;
+  /** For the GM: whether the players can come in. */
+  isHosted?: boolean;
   /** Who has their page open, and who has their hand up first. */
   people?: readonly Person[];
 }
@@ -49,6 +52,8 @@ export interface ConnectionOptions {
 
 /** Same value as CLOSE_UNAUTHORIZED in the server, which cannot be loaded in a browser. */
 const CLOSE_UNAUTHORIZED = 4001;
+/** Same value as CLOSE_OFFLINE in the server. */
+const CLOSE_OFFLINE = 4002;
 const RETRY_DELAYS = [500, 1000, 2000, 5000];
 
 interface Pending {
@@ -183,6 +188,9 @@ export class LiveConnection {
       case "people":
         this.publish({ people: message.people });
         return;
+      case "hosting":
+        this.publish({ isHosted: message.isHosted });
+        return;
       case "voice":
       case "voice.signal":
         for (const hearer of this.hearers) hearer(message);
@@ -203,7 +211,8 @@ export class LiveConnection {
       this.publish({ status: "unauthorized", role: undefined, entries: new Map() });
       return;
     }
-    if (this.snapshot.status === "online") this.publish({ status: "reconnecting" });
+    if (code === CLOSE_OFFLINE) this.publish({ status: "offline", role: undefined, entries: new Map() });
+    else if (this.snapshot.status === "online") this.publish({ status: "reconnecting" });
     const delays = this.options.retryDelays ?? RETRY_DELAYS;
     const delay = delays[Math.min(this.attempts, delays.length - 1)] ?? 1000;
     this.attempts += 1;

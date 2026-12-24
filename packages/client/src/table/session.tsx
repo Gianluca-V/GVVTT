@@ -26,7 +26,7 @@ import type { Draft } from "../map/areas";
 import { type Api, createApi } from "../platform/api";
 import type { Workbench } from "../platform/workbench";
 import { useWorkbench } from "../platform/useWorkbench";
-import { lastTable, rememberTable } from "./last";
+import { saveOwnerKey, saveTable } from "../home/saved";
 import { linkAs, linkOnly, linkTo } from "./link";
 import { type Step, stepOf } from "./profile";
 import {
@@ -97,6 +97,10 @@ export interface TableSession {
   isGm: boolean;
   /** Has the page of the GM, without who plays, the campaigns or their copies. */
   isAssistant: boolean;
+  /** Whether the players can come in. Only the GM knows. */
+  isHosted: boolean | undefined;
+  /** What this person comes in with. */
+  accessKey: string;
   /** The id of this campaign. */
   campaign: string;
   /** For the GM: another campaign, in this same window. */
@@ -257,6 +261,7 @@ export function TableProvider({
     entries,
     isWatching = false,
     isAssistant = false,
+    isHosted,
     campaign = "main",
     people = NOBODY,
   } = useSyncExternalStore(
@@ -472,13 +477,12 @@ export function TableProvider({
 
   useEffect(() => {
     const name = (entries.get("campaign:main") as { name?: string } | undefined)?.name;
-    document.title = name ?? t.welcome.title;
-    // The key of the GM opens everything, so it is only where they put it.
-    if (role === "player" && !isWatching && name) rememberTable({ key: accessKey, name });
-  }, [entries, role, isWatching, accessKey]);
-  useEffect(() => {
-    if (status === "unauthorized" && lastTable()?.key === accessKey) rememberTable(undefined);
-  }, [status, accessKey]);
+    document.title = name ?? "GVVTT";
+    if (!name || !role || isWatching) return;
+    if (role === "player" || isAssistant) {
+      saveTable({ origin: location.origin, key: accessKey, name, role: isAssistant ? "assistant" : "player" });
+    } else saveOwnerKey(accessKey);
+  }, [entries, role, isAssistant, isWatching, accessKey]);
 
   const openTab = (next: Tab) => {
     setTab(next);
@@ -540,6 +544,8 @@ export function TableProvider({
     status,
     isGm,
     isAssistant,
+    isHosted,
+    accessKey,
     campaign,
     goTo: (id) => {
       location.href = linkTo(accessKey, id);

@@ -1,6 +1,8 @@
-import { Eye, Pause, TriangleAlert, X } from "lucide-react";
+import { Eye, FlameKindling, Pause, TriangleAlert, X } from "lucide-react";
+import { useState } from "react";
 import { Details } from "../catalog/Details";
 import { Editor } from "../editors/Editor";
+import { Home } from "../home/Home";
 import { t } from "../i18n";
 import { CombatStrip } from "../map/CombatStrip";
 import { MapView } from "../map/MapView";
@@ -9,7 +11,7 @@ import { ApplyDialog } from "../rolls/ApplyDialog";
 import { LatestRoll } from "../rolls/LatestRoll";
 import { RealDiceDialog } from "../rolls/RealDice";
 import { Requests } from "../rolls/Requests";
-import { IconButton } from "../ui/controls";
+import { Button, IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
 import { Shown } from "../story/ShowDialog";
 import { Sounds } from "../sound/Sounds";
@@ -23,13 +25,14 @@ import { QuickBar } from "./QuickBar";
 import { listOf, type SeenPlayer } from "./model";
 import { useTable } from "./session";
 import { useShortcuts } from "./shortcuts";
-import { Welcome } from "./Welcome";
 
 export function TableScreen({ only }: { only?: string | undefined }) {
-  const { status, failure, clearFailure, editing, edit, inspected, inspect, entries, isWatching, isPaused } =
+  const { status, failure, clearFailure, editing, edit, inspected, inspect, entries, isWatching, isPaused, accessKey } =
     useTable();
   useShortcuts();
-  if (status === "unauthorized") return <Welcome rejected />;
+  if (status === "unauthorized") return <Home refused={accessKey} />;
+  // The connection keeps trying, so the table takes its place as soon as the campaign opens.
+  if (status === "offline") return <Home waiting={accessKey} />;
   if (status === "connecting") {
     return (
       <main className="welcome">
@@ -74,6 +77,7 @@ export function TableScreen({ only }: { only?: string | undefined }) {
               {t.watching(listOf<SeenPlayer>(entries, "player").find(({ self }) => self)?.name ?? "")}
             </p>
           ) : null}
+          {only === undefined ? <ClosedNotice /> : null}
           <PeopleNotices />
           {only === undefined ? <OwnTurn /> : null}
           {isPaused ? (
@@ -111,6 +115,25 @@ export function TableScreen({ only }: { only?: string | undefined }) {
       <Confirmation />
       <RealDiceDialog />
       <Finders />
+    </div>
+  );
+}
+
+/** For the GM of a campaign that nobody else can come into, because it is easy to forget. */
+function ClosedNotice() {
+  const { isHosted, api, campaign } = useTable();
+  const [isHidden, setHidden] = useState(false);
+  if (isHosted !== false || isHidden) return null;
+  return (
+    <div className="notice" role="status">
+      <FlameKindling aria-hidden />
+      <p>{t.home.closed}</p>
+      <Button kind="primary" onClick={() => api.host(campaign, true)}>
+        {t.home.host}
+      </Button>
+      <IconButton label={t.close} onClick={() => setHidden(true)}>
+        <X aria-hidden />
+      </IconButton>
     </div>
   );
 }

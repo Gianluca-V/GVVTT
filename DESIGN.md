@@ -106,7 +106,7 @@ The base variables (`--gv-*`) are at the top of `packages/client/src/styles.css`
 
 **The Heat in the Frame Rule.** Warm glow and sparks belong to the frame. On the map, brasa is only a flat ring around whoever is acting, and a halo of at most 25% at the edge of the fog.
 
-**The Lit Means Active Rule.** Glow marks what is happening now: the current turn, a roll that just landed, a critical. Nothing glows as decoration. Embers rise only in the initiative strip during a fight, in a critical roll and on the welcome page.
+**The Lit Means Active Rule.** Glow marks what is happening now: the current turn, a roll that just landed, a critical. Nothing glows as decoration. Embers rise only in the initiative strip during a fight, in a critical roll and on the home screen, where a brazier burns for each campaign that is hosted.
 
 **The Not Only Red Rule.** Hit points always come with an icon that changes shape (heart, broken heart, skull) and with a number, or a word when the number is private.
 

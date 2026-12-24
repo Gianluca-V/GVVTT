@@ -1,7 +1,7 @@
-import { FlagOff, ListOrdered, Pause, Play, StepBack, VenetianMask, ZapOff } from "lucide-react";
+import { FlagOff, House, ListOrdered, Pause, Play, StepBack, VenetianMask, ZapOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
-import { combatOf, speedOf } from "../table/model";
+import { type Campaign, combatOf, speedOf } from "../table/model";
 import { reactedIn } from "../rolls/Reactions";
 import { useTable } from "../table/session";
 import { Button, CheckField, IconButton } from "../ui/controls";
@@ -33,7 +33,16 @@ export function CombatStrip() {
     observer.observe(list);
     return () => observer.disconnect();
   }, [current]);
-  if (!scene) return null;
+  if (!scene) {
+    return (
+      <header className="strip plate">
+        <div className="strip-scene">
+          <HomeButton />
+          <h1>{(entries.get("campaign:main") as Campaign | undefined)?.name}</h1>
+        </div>
+      </header>
+    );
+  }
   const reacted = reactedIn(entries, scene.id);
   const byId = new Map(tokens.map((token) => [token.id, token]));
   const mover = byId.get(combat?.currentTokenId ?? "");
@@ -46,6 +55,7 @@ export function CombatStrip() {
     <header className={combat ? "strip strip-fight plate" : "strip plate"}>
       {combat ? <Embers /> : null}
       <div className="strip-scene">
+        <HomeButton />
         {scenes.length > 1 ? (
           <select
             aria-label={t.scenes.label}
@@ -220,5 +230,13 @@ function StartCombat({ onClose }: { onClose(): void }) {
         </footer>
       </form>
     </Dialog>
+  );
+}
+
+function HomeButton() {
+  return (
+    <IconButton className="strip-home" label={t.home.back} onClick={() => (location.hash = "")}>
+      <House aria-hidden />
+    </IconButton>
   );
 }

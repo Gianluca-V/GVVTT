@@ -14,13 +14,15 @@ Branch: `feat/pantalla-de-inicio`, on top of `feat/mesa-agil`. Delivery: `ask-on
 
 ## Tasks
 
-- [ ] T1 (S1, S2, S4, S6) server: hosted campaigns, what a key opens, and who is there · inline
-- [ ] T2 (S1, S2, S4, S6) page: list of campaigns, joining, hosting and waiting · inline
-- [ ] T3 (S5) the lair · inline
-- [ ] T4 (S3) help · inline
-- [ ] T5 (S1-S6) browser and documents · inline
+- [x] T1 (S1, S2, S4, S6) server: hosted campaigns, what a key opens, and who is there · inline · edb456b
+- [x] T2 (S1, S2, S4, S6) page: list of campaigns, joining, hosting and waiting · inline
+- [x] T3 (S5) the lair · inline
+- [x] T4 (S3) help · inline
+- [x] T5 (S1-S6) browser and documents · inline
 
 ## Log
 
 - L1 (2026-12-24), the user: "ahora mismo el gvvtt enciende directamente en la campaña creada, pero que pasa si se tiene mas de 1? los jugadores nuevos que pantalla ven? agrega una pantalla de inicio que cuente con una seccion de campañas, donde se indique tu rol, la opcion de hostear la campaña, un menu de ayuda, un boton de unirse a una campaña nueva con la key (la key es unica por campaña o cambia cada vez? si es unica por campaña solo pedirla una vez y luego agrear la campaña al menu de campañas, si no se esta hosteando marcala como ofline). El diseño de la pantalla de inicio debe ser llamativo."
 - Found: the server opened every campaign at once; the link of the GM went to the first one, and that of a player to theirs. The page only remembered the last table of a player.
+- Decided: hosting is explicit for each campaign and off at each start; Host stays on the home screen so that the GM sees the brazier light and can open several. The key of the GM stays in the browser only on the computer of the server.
+- Checked: server 415, client 1660 and mcp 14 tests. In the browser: a new player with a closed campaign goes in alone when it opens and comes back when it closes; joining with a bad, unknown, unreachable and good link, also of another address; hosting two at once; old key of the GM; help; removing; phone, desktop and English.

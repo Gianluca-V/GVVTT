@@ -3,6 +3,8 @@
 What the page can do, by moment of the game. `?` shows the shortcuts and `Ctrl+K` finds any scene,
 sheet, spell, note or tab by its name.
 
+The house at the top left goes back to the [home screen](campaigns.md#home-screen).
+
 ## Talking and rolling
 
 The chat takes messages and commands. The GM reads every whisper.

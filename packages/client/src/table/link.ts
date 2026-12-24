@@ -10,6 +10,9 @@ function said(link: string, name: string): string | undefined {
  */
 export const linkKey = (link: string) => said(link, "key");
 
+/** The key of the GM of a server, which opens the home screen with all their campaigns. */
+export const linkOwner = (link: string) => said(link, "gm");
+
 /** Whose view a link of the GM opens, if it is not their own. */
 export const linkViewer = (link: string) => said(link, "as");
 
