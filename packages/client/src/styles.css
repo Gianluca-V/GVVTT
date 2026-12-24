@@ -5551,3 +5551,134 @@ text.drawing {
   display: grid;
   gap: 0.75rem;
 }
+
+/* People, search and statistics */
+
+.people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.person {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--gv-hierro);
+  border-radius: 1rem;
+}
+
+.person svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--gv-llama);
+}
+
+.person-hand {
+  border-color: var(--gv-llama);
+}
+
+.person small {
+  color: var(--gv-ceniza);
+}
+
+.notice-stop {
+  border: 2px solid var(--gv-llama);
+}
+
+.finder > input {
+  width: 100%;
+}
+
+.finder ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.finder li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0.625rem;
+  cursor: pointer;
+}
+
+.finder li small {
+  flex: none;
+  color: var(--gv-ceniza);
+}
+
+.finder li[aria-selected="true"] {
+  background: var(--gv-placa);
+  box-shadow: inset 3px 0 0 var(--gv-llama);
+}
+
+.keys {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+}
+
+.keys > div {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.keys dt {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.keys dd {
+  margin: 0;
+}
+
+.keys kbd {
+  padding: 0 0.375rem;
+  border: 1px solid var(--gv-hierro);
+  border-radius: 3px;
+  background: var(--gv-carbon);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.real-dice {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr));
+  gap: 0.5rem;
+}
+
+.faces {
+  display: grid;
+  grid-template-columns: repeat(20, 1fr);
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.faces li {
+  display: grid;
+  grid-template-rows: 4rem auto;
+  align-items: end;
+  text-align: center;
+}
+
+.faces i {
+  display: block;
+  min-height: 1px;
+  background: var(--gv-llama);
+}
+
+.faces span {
+  color: var(--gv-ceniza);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}

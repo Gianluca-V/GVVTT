@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import { ModulePanels } from "../platform/Modules";
 import { Section } from "../sheet/parts";
 import { byName, listOf } from "../table/model";
+import { PeopleSection } from "../table/People";
 import { useTable } from "../table/session";
 import { Button, IconButton, NumberField, ToggleSet } from "../ui/controls";
 import { Folders } from "../ui/folders";
@@ -24,6 +25,7 @@ export function GroupPanel() {
   const { isGm } = useTable();
   return (
     <div className="prepare">
+      <PeopleSection />
       <CalendarSection />
       <Members />
       <Containers />

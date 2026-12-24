@@ -7,8 +7,9 @@ import { type Campaigns, type Hall, hallOf } from "./campaigns";
 import type { Command } from "./commands";
 import type { Cue, StagedCue } from "./cues";
 import { TableError } from "./errors";
+import { People, type PeopleMessage } from "./people";
 import { Platform } from "./platform";
-import { idOfActor, type Signal, signalFor } from "./signals";
+import { GM_ID, idOfActor, type Signal, signalFor } from "./signals";
 import { type Actor, Table } from "./table";
 import { cueFor } from "./view";
 import { type VoiceMessage, VoiceRoom } from "./voice";
@@ -24,6 +25,12 @@ const ClientMessageSchema = z.discriminatedUnion("type", [
     campaign: z.string().max(100).optional(),
   }),
   z.strictObject({ type: z.literal("command"), id: z.int().min(0), command: z.unknown() }),
+  z.strictObject({
+    type: z.literal("hand"),
+    up: z.boolean(),
+    /** For the GM: whose hand goes down. */
+    of: z.string().max(100).optional(),
+  }),
   z.strictObject({ type: z.literal("voice.join") }),
   z.strictObject({ type: z.literal("voice.leave") }),
   z.strictObject({ type: z.literal("voice.signal"), to: z.string().max(100), data: z.unknown() }),
@@ -45,6 +52,7 @@ export type ServerMessage =
       stun?: string[];
     }
   | VoiceMessage
+  | PeopleMessage
   /** Changes to the view of this person; the first one contains everything. */
   | { type: "patch"; set: Record<string, unknown>; remove: string[] }
   /** Something to show once. Whoever is not there misses it. */
@@ -87,15 +95,23 @@ interface Seat {
   actor: Actor;
 }
 
+/** An assistant is there as themselves, although they do what the GM does. */
+const personOf = (actor: Actor): string =>
+  actor.role === "gm" ? (actor.assistant ?? GM_ID) : actor.playerId;
+
 /** Everybody who is at one table. */
 class Place {
   readonly connections = new Set<Connection>();
   readonly room = new VoiceRoom<Connection>((connection, message) => connection.send(message));
+  readonly people = new People<Connection>();
   private readonly stops: (() => void)[];
 
-  constructor(table: Table) {
+  constructor(readonly table: Table) {
     this.stops = [
-      table.subscribe(() => this.each((connection) => connection.refresh())),
+      table.subscribe(() => {
+        this.each((connection) => connection.refresh());
+        this.showPeople();
+      }),
       table.onCue((cue) => this.each((connection) => connection.show(cue))),
       table.onSignal((signal) => this.each((connection) => connection.point(signal))),
     ];
@@ -103,6 +119,12 @@ class Place {
 
   showVoice(): void {
     this.each((connection) => connection.showVoice());
+  }
+
+  /** Only to those for whom something changed. */
+  showPeople(): void {
+    const nameOf = (id: string) => this.table.store.get("player", id)?.name ?? "GM";
+    this.each((connection) => connection.showPeople(this.people, nameOf));
   }
 
   close(): void {
@@ -201,6 +223,7 @@ class Connection {
   private place: Place | undefined;
   /** What the client already has, serialized, to send only the differences. */
   private sent = new Map<string, string>();
+  private sentPeople = "";
   private alive = true;
   private readonly helloTimer: NodeJS.Timeout;
 
@@ -222,6 +245,8 @@ class Connection {
   leave(): void {
     this.session = undefined;
     this.place?.connections.delete(this);
+    this.place?.people.leave(this);
+    this.place?.showPeople();
     if (this.place?.room.leave(this)) this.place.showVoice();
   }
 
@@ -325,6 +350,9 @@ class Connection {
         ...(this.stun?.length ? { stun: this.stun } : {}),
       });
       this.refresh();
+      // Whoever only looks at the table as somebody else is not another one there.
+      if (as === undefined) this.place.people.sit(this, personOf(actor));
+      this.place.showPeople();
       if (!this.place.room.isEmpty) this.showVoice();
       return;
     }
@@ -335,6 +363,14 @@ class Connection {
     }
     if (message?.type === "command") {
       this.execute(this.session, message.id, message.command);
+      return;
+    }
+    if (message?.type === "hand") {
+      const { actor, as } = this.session;
+      const own = personOf(actor);
+      const id = actor.role === "gm" && !message.up ? (message.of ?? own) : own;
+      if (as === undefined) this.place?.people.raise(id, message.up);
+      this.place?.showPeople();
       return;
     }
     if (message?.type.startsWith("voice.")) {
@@ -353,6 +389,15 @@ class Connection {
 
   showVoice(): void {
     if (this.session) this.place?.room.show(this);
+  }
+
+  showPeople(people: People<Connection>, nameOf: (id: string) => string): void {
+    if (!this.session) return;
+    const list = people.list(personOf(this.session.actor), nameOf);
+    const text = JSON.stringify(list);
+    if (text === this.sentPeople) return;
+    this.sentPeople = text;
+    this.send({ type: "people", people: list });
   }
 
   private talk(message: ClientMessage): void {

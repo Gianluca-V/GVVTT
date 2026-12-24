@@ -1,4 +1,4 @@
-import type { Command, Cue, ServerMessage, Signal, VoiceMessage } from "@gvvtt/server";
+import type { Command, Cue, Person, ServerMessage, Signal, VoiceMessage } from "@gvvtt/server";
 
 /** What a page says about its voice. */
 export type VoiceRequest =
@@ -18,6 +18,8 @@ export interface Snapshot {
   isAssistant?: boolean;
   /** The one of this table, among those of the server. */
   campaign?: string;
+  /** Who has their page open, and who has their hand up first. */
+  people?: readonly Person[];
 }
 
 /**
@@ -111,6 +113,12 @@ export class LiveConnection {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   }
 
+  /** Asks for the word, or lets it go. The GM can also lower the hand of somebody else. */
+  raiseHand(up: boolean, of?: string): void {
+    const { socket } = this;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "hand", up, of }));
+  }
+
   execute(command: Command): Promise<unknown> {
     const { socket } = this;
     if (this.snapshot.status !== "online" || socket?.readyState !== WebSocket.OPEN) {
@@ -171,6 +179,9 @@ export class LiveConnection {
         return;
       case "signal":
         for (const watcher of this.pointers) watcher(message.signal);
+        return;
+      case "people":
+        this.publish({ people: message.people });
         return;
       case "voice":
       case "voice.signal":

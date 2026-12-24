@@ -6,6 +6,7 @@ import {
   type Rng,
   type RollPart,
   rollD20,
+  rollD20Again,
   rollDicePart,
   sumOf,
 } from "./dice";
@@ -92,6 +93,8 @@ export interface AttackRoll {
   d20: D20Roll;
   /** The attack hits and its damage dice double. */
   critical: boolean;
+  /** Only when it is lower than 20. */
+  criticalFrom?: number;
   /** Natural 1. */
   automaticMiss: boolean;
   /** If the attack hits, it is a critical hit because of the state of the target. */
@@ -158,6 +161,18 @@ export function rollAttack(
       ...(cover === "total" ? (["total-cover"] as const) : []),
     ],
     ...(cover === "none" ? {} : { cover }),
+    ...(attack.criticalFrom < 20 ? { criticalFrom: attack.criticalFrom } : {}),
+  };
+}
+
+/** The same attack with another throw of the d20 that counted. */
+export function rollAttackAgain(roll: AttackRoll, rng: Rng): AttackRoll {
+  const d20 = rollD20Again(roll.d20, rng);
+  return {
+    ...roll,
+    d20,
+    critical: d20.natural >= (roll.criticalFrom ?? 20),
+    automaticMiss: d20.natural === 1,
   };
 }
 

@@ -26,6 +26,7 @@ import {
 } from "./entities";
 import { LOG_CATEGORIES } from "./log";
 import { DrawingSchema, MAX_SQUARES, StretchSchema } from "./places";
+import { RealDiceSchema } from "./real-dice";
 import { TestSchema } from "./trials";
 
 const EditableKindSchema = z.enum(EDITABLE_KINDS);
@@ -77,6 +78,7 @@ const rollShape = {
   /** Only the GM sees the roll. */
   secret: z.boolean().optional(),
   tokenId: IdSchema.optional(),
+  dice: RealDiceSchema,
 };
 
 const attackShape = {
@@ -209,6 +211,8 @@ export const CommandSchema = z.discriminatedUnion("type", [
     /** None when the measuring is over. */
     points: z.array(PointSchema).max(50),
   }),
+  /** Asks everybody to stop for a moment, without saying who asks. */
+  z.strictObject({ type: z.literal("signal.stop") }),
   z.strictObject({
     type: z.literal("signal.show"),
     title: z.string().min(1).max(200),
@@ -366,6 +370,8 @@ export const CommandSchema = z.discriminatedUnion("type", [
     /** Without one, everybody who has not rolled yet. */
     tokenId: IdSchema.optional(),
     options: RollOptionsSchema.optional(),
+    /** Only when one token rolls. */
+    dice: RealDiceSchema,
   }),
   z.strictObject({ type: z.literal("request.close"), requestId: IdSchema }),
   z.strictObject({
@@ -490,7 +496,16 @@ export const CommandSchema = z.discriminatedUnion("type", [
     label: z.string().max(120).default(""),
     secret: z.boolean().optional(),
     blind,
+    dice: RealDiceSchema,
   }),
+  z.strictObject({
+    type: z.literal("roll.again"),
+    /** A test or an attack of a character, whose heroic inspiration pays for it. */
+    rollId: z.int().min(1),
+    dice: RealDiceSchema,
+  }),
+  /** How the d20s of each one have fallen. */
+  z.strictObject({ type: z.literal("dice.statistics") }),
   z.strictObject({
     type: z.literal("ability.use"),
     actor: ActorRefSchema,

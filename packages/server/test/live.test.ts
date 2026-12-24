@@ -114,6 +114,52 @@ describe("live server", () => {
     expect(ana.state.get("token:t-aria")).toMatchObject({ position });
   });
 
+  it("tells who is there, with one place for all the pages of a person, and who wants to speak", async () => {
+    const [gm, ana, other] = [connect(), connect(), connect()];
+    const people = (client: Client) =>
+      (client.received.findLast(({ type }) => type === "people")?.people ?? []) as object[];
+    await gm.join("gm-key");
+    await ana.join(context.invite.key);
+    const { playerId } = context.invite;
+    await gm.until(() => people(gm).length === 2);
+    expect(people(gm)).toEqual([
+      { id: ":gm", name: "GM", self: true },
+      { id: playerId, name: "Ana" },
+    ]);
+    await other.join(context.invite.key);
+    await ana.send({ type: "hand", up: true });
+    await gm.until(() => JSON.stringify(people(gm)).includes("hand"));
+    expect(people(gm)).toEqual([
+      { id: playerId, name: "Ana", hand: true },
+      { id: ":gm", name: "GM", self: true },
+    ]);
+    // Only the GM lowers the hand of somebody else.
+    await gm.send({ type: "hand", up: false, of: playerId });
+    await ana.until(() => !JSON.stringify(people(ana)).includes("hand"));
+
+    await ana.send({ type: "hand", up: true });
+    await gm.until(() => JSON.stringify(people(gm)).includes("hand"));
+    ana.close();
+    other.close();
+    await gm.until(() => people(gm).length === 1);
+    expect(people(gm)).toEqual([{ id: ":gm", name: "GM", self: true }]);
+  });
+
+  it("does not count whoever looks as a player, and asks everybody to stop without a name", async () => {
+    const [gm, watcher, ana] = [connect(), connect(), connect()];
+    await gm.join("gm-key");
+    await watcher.send({ type: "hello", key: "gm-key", as: context.invite.playerId });
+    await watcher.until(() => watcher.state.size > 0);
+    expect(gm.received.filter(({ type }) => type === "people").at(-1)?.people).toHaveLength(1);
+    await ana.join(context.invite.key);
+    expect(await ana.run({ type: "signal.stop" })).toMatchObject({ ok: true });
+    await gm.until(() => gm.received.some(({ type }) => type === "signal"));
+    expect(gm.received.find(({ type }) => type === "signal")).toEqual({
+      type: "signal",
+      signal: { kind: "stop" },
+    });
+  });
+
   it("adds and removes a token when the GM shows or hides it", async () => {
     const [gm, ana] = [connect(), connect()];
     await Promise.all([gm.join("gm-key"), ana.join(context.invite.key)]);

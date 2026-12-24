@@ -122,6 +122,12 @@ export interface SeenRoll {
   blind?: true;
   /** What a blind roll was for. */
   test?: Test;
+  /** Whose roll it is, for the GM and for whoever rolled it. */
+  actor?: ActorRef;
+  /** Somebody typed what their real dice showed. */
+  byHand?: true;
+  /** The roll that this one replaces. */
+  again?: number;
   /** The colors that whoever rolled chose for their dice. */
   dice?: { body: string; ink: string };
 }

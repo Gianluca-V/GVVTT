@@ -94,6 +94,8 @@ export function describeChange(
       return t.history.dismiss(rest.split(", ").map(actorName).join(", "));
     case "shoot":
       return t.history.shoot(actorName(rest));
+    case "heroic":
+      return t.history.inspiration(actorName(words.at(-1) ?? ""));
     case "gather":
       return t.history.gather(actorName(words.at(-1) ?? ""));
     case "erase":

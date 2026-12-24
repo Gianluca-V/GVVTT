@@ -53,6 +53,8 @@ import {
   type Rng,
   type RollPart,
   rollAttack,
+  rollAttackAgain,
+  rollD20Again,
   rollDamage,
   rollFormula,
   rollHealing,
@@ -115,6 +117,8 @@ import { numbered } from "./copies";
 import type { RollRequest } from "./requests";
 import { CHAT_SIZE, type ChatRecord } from "./chat";
 import { GM_ID, idOfActor, type Signal } from "./signals";
+import { RealDice } from "./real-dice";
+import { type DiceStatistics, statisticsOf } from "./statistics";
 import { crossingOf, type Deed, type Region, roughFor, wakingOf } from "./places";
 import { inOrder, withEntries, withPlace } from "./turns";
 import { onSquares, Watch, wallsOf } from "./vision";
@@ -155,6 +159,10 @@ export interface RollRecord {
   blind?: true;
   /** The request whose results tell who takes this damage. */
   requestId?: string;
+  /** Real dice, whose faces somebody typed. */
+  byHand?: true;
+  /** The roll that this one replaces, paid with heroic inspiration. */
+  again?: number;
   result: RollResult;
 }
 
@@ -226,7 +234,10 @@ interface Going {
 /** Every change to a campaign goes through `execute`, whoever asks for it. */
 export class Table {
   readonly watch = new Watch(this);
-  private readonly rng: Rng;
+  private readonly tableDice: Rng;
+  /** The dice of whoever threw them by hand, while their command runs. */
+  private realDice: RealDice | undefined;
+  private readonly rng: Rng = (sides) => (this.realDice?.next ?? this.tableDice)(sides);
   /** Who is still on the way to where they are saved. */
   readonly walks: Walks;
   private readonly listeners = new Set<() => void>();
@@ -256,7 +267,7 @@ export class Table {
       (id) => store.get("token", id),
       () => this.look(),
     );
-    this.rng = options.rng ?? secureRng;
+    this.tableDice = options.rng ?? secureRng;
     this.rollLog = store.rolls(ROLL_LOG_SIZE);
     this.chatLog = store.messages(CHAT_SIZE);
     this.player = new Player(store);
@@ -345,9 +356,11 @@ export class Table {
       this.authorize(actor, command);
       // Reading changes nothing, so nobody needs a new view.
       if (command.type === "log.query") return this.readLog(command);
+      if (command.type === "dice.statistics") return this.countDice(actor);
       if (command.type === "signal.ping" || command.type === "signal.ruler") {
         return this.signal(actor, command);
       }
+      if (command.type === "signal.stop") return this.emit({ kind: "stop" });
       if (command.type === "sound.effect") return this.playOnce(command);
       if (command.type === "signal.show") {
         const { type: _, title, text, assetId, to } = command;
@@ -359,12 +372,16 @@ export class Table {
         });
       }
       this.staged = [];
+      const faces = "dice" in command && Array.isArray(command.dice) ? command.dice : undefined;
+      this.realDice = faces && new RealDice(faces);
       const result = this.run(actor, command);
       this.look();
       this.showStaged();
       return actor.role === "gm" ? result : withoutHiddenSources(result);
     } catch (error) {
       throw toTableError(error);
+    } finally {
+      this.realDice = undefined;
     }
   }
 
@@ -530,6 +547,11 @@ export class Table {
     });
   }
 
+  private countDice(actor: Actor): { people: DiceStatistics[] } {
+    const viewer = actor.role === "player" ? { playerId: actor.playerId } : {};
+    return { people: statisticsOf(this.store.everyRoll() as Iterable<RollRecord>, viewer) };
+  }
+
   private readLog({ type: _, ...filter }: CommandOf<"log.query">) {
     const player = filter.playerId ? this.store.get("player", filter.playerId) : undefined;
     return this.store.log({ ...filter, characterIds: player?.characterIds ?? [] });
@@ -681,6 +703,8 @@ export class Table {
         );
       case "roll.formula":
       case "profile.set":
+      case "dice.statistics":
+      case "signal.stop":
       case "signal.ruler":
         return true;
       case "chat.say":
@@ -703,6 +727,12 @@ export class Table {
         const effects = this.store.get(kind, id)?.activeEffects ?? [];
         const source = effects.find((one) => one.id === command.effectId)?.source?.actor;
         return controls(command.actor) || (source !== undefined && controls(source));
+      }
+      case "roll.again": {
+        const record = this.rollOf(command.rollId);
+        const isTheirs = record.playerId === playerId && !record.blind;
+        if (record.secret && !isTheirs) throw notFound("roll", String(command.rollId));
+        return isTheirs && record.actor !== undefined && controls(record.actor);
       }
       case "request.open":
         return (
@@ -808,7 +838,16 @@ export class Table {
     actor: Actor,
     command: Exclude<
       ParsedCommand,
-      { type: "log.query" | "signal.ping" | "signal.ruler" | "signal.show" | "sound.effect" }
+      {
+        type:
+          | "log.query"
+          | "dice.statistics"
+          | "signal.ping"
+          | "signal.ruler"
+          | "signal.show"
+          | "signal.stop"
+          | "sound.effect";
+      }
     >,
   ): unknown {
     switch (command.type) {
@@ -1104,6 +1143,8 @@ export class Table {
         const roll = rollFormula(command.formula, this.rng);
         return this.record(actor, command, { kind: "formula", name: command.label, roll });
       }
+      case "roll.again":
+        return this.rollAgain(actor, command.rollId);
       case "spell.cast":
         return this.castSpell(actor, command);
       case "ability.use":
@@ -2215,9 +2256,63 @@ export class Table {
     };
   }
 
+  private rollOf(id: number): RollRecord {
+    const stored = this.rollLog.find((one) => one.id === id);
+    if (!stored) throw notFound("roll", String(id));
+    return stored.data as RollRecord;
+  }
+
+  /** A character spends its heroic inspiration on another throw of the die that counted. */
+  private rollAgain(actor: Actor, rollId: number): object {
+    const { again: _, byHand: __, ...record } = this.rollOf(rollId);
+    const { actor: ref, result } = record;
+    if (ref?.kind !== "character" || (result.kind !== "test" && result.kind !== "attack")) {
+      throw new TableError("invalid", "Only the d20 of a character is rolled again");
+    }
+    if (this.rollLog.some(({ data }) => (data as RollRecord).again === rollId)) {
+      throw new TableError("invalid", "That was already rolled again");
+    }
+    if (!this.find("character", ref.id).heroicInspiration) {
+      throw new TableError("no-inspiration", `Character "${ref.id}" has no heroic inspiration`);
+    }
+    const next: RollResult =
+      result.kind === "test"
+        ? { ...result, d20: rollD20Again(result.d20, this.rng) }
+        : { ...result, attack: rollAttackAgain(result.attack, this.rng) };
+    this.change(actor, `heroic inspiration of ${ref.id}`, (tx) =>
+      tx.put("character", { ...this.find("character", ref.id), heroicInspiration: false }),
+    );
+    if (result.kind === "test" && next.kind === "test") this.correctRequest(record, result, next);
+    const { rollId: id } = this.log({ ...record, again: rollId, result: next });
+    return { rollId: id, ...next };
+  }
+
+  /** Whoever answered a request with the first roll answers it with the second one. */
+  private correctRequest(
+    { tokenId }: RollRecord,
+    before: Extract<RollResult, { kind: "test" }>,
+    after: Extract<RollResult, { kind: "test" }>,
+  ): void {
+    const { total } = after.d20;
+    for (const request of this.asked.values()) {
+      if (!isDeepStrictEqual(request.test, before.test)) continue;
+      const entries = request.entries.map((one) => {
+        if (one.tokenId !== tokenId || one.total !== before.d20.total) return one;
+        const { dc } = request;
+        const success = after.automaticFailure.length === 0 && dc !== undefined && total >= dc;
+        return { ...one, total, ...(dc === undefined ? {} : { success }) };
+      });
+      if (request.concentration && entries.every(({ success }) => success)) this.asked.delete(request.id);
+      else this.asked.set(request.id, { ...request, entries });
+    }
+  }
+
   private answerRequest(actor: Actor, { requestId, tokenId, options }: CommandOf<"request.roll">) {
     const request = this.asked.get(requestId);
     if (!request) throw notFound("request", requestId);
+    if (this.realDice && tokenId === undefined) {
+      throw new TableError("invalid", "Real dice are for one token at a time");
+    }
     const entry = request.entries.find((one) => one.tokenId === tokenId);
     if (tokenId !== undefined && !entry) throw notFound("token", tokenId);
     if (entry?.total !== undefined) throw new TableError("invalid", "They have already rolled");
@@ -3025,6 +3120,8 @@ export class Table {
   }
 
   private log(record: RollRecord): { rollId: number } {
+    this.realDice?.check();
+    if (this.realDice?.wereUsed) record = { ...record, byHand: true };
     const stored = this.store.addRoll(record);
     this.rollLog = [...this.rollLog, stored].slice(-ROLL_LOG_SIZE);
     return { rollId: stored.id };
@@ -3058,6 +3155,7 @@ export class Table {
   }
 
   private transact<T>(actor: Actor, label: string, run: (tx: Transaction) => T) {
+    this.realDice?.check();
     let warnings: ReadonlyMap<string, string[]> = new Map();
     const outcome = this.store.transact(this.authorOf(actor), label, (tx) => {
       const result = run(tx);

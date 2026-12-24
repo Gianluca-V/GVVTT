@@ -10,6 +10,8 @@ export interface SignalPoint {
 export type Signal =
   | Pointing
   | { kind: "sound"; assetId: string; volume: number }
+  /** Somebody needs the game to stop. Nobody learns who. */
+  | { kind: "stop" }
   /** The GM holds it up for the players, or for some of them. */
   | { kind: "show"; title: string; text?: string; assetId?: string; to?: string[] };
 
@@ -31,7 +33,7 @@ export const idOfActor = (actor: Actor): string => (actor.role === "gm" ? GM_ID 
 
 /** What this person sees of a signal, or nothing. */
 export function signalFor(table: Table, actor: Actor, signal: Signal): Signal | undefined {
-  if (signal.kind === "sound") return signal;
+  if (signal.kind === "sound" || signal.kind === "stop") return signal;
   if (signal.kind === "show") {
     if (actor.role === "gm") return signal;
     const { to, ...shown } = signal;

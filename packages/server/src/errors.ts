@@ -6,11 +6,15 @@ export type TableErrorCode =
   /** A wall is in the way. */
   | "blocked"
   | "conflict"
+  /** Somebody rolls with real dice, and the table does not know all their faces yet. */
+  | "dice"
   /** Nobody is close enough to touch it. */
   | "far"
   | "forbidden"
   | "invalid"
   | "locked"
+  /** The character has no heroic inspiration to spend. */
+  | "no-inspiration"
   /** The weapon has nothing left to shoot. */
   | "no-ammunition"
   | "no-spell-slots"

@@ -1,8 +1,10 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Sparkle } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
-import type { SeenRoll } from "../table/model";
+import { listOf, type SeenCharacter, type SeenRoll } from "../table/model";
+import { useTable } from "../table/session";
 import { Breakdown } from "../ui/Box";
+import { Button } from "../ui/controls";
 import { ApplyButton } from "./ApplyDialog";
 import { type ExplainedRoll, explainRoll, testName } from "./explain";
 
@@ -26,6 +28,26 @@ export const totalText = (roll: SeenRoll, total: number): string =>
   roll.blind && !roll.result ? "?" : String(total);
 export const markOf = ({ blind, secret }: SeenRoll): string | undefined =>
   blind ? t.rolls.blind : secret ? t.rolls.secret : undefined;
+/** Where its dice come from, when it is not from the table. */
+const originOf = ({ byHand, again }: SeenRoll): string =>
+  [again === undefined ? "" : t.rolls.again, byHand ? t.realDice.mark : ""].filter(Boolean).join(" · ");
+
+/** Spends the heroic inspiration of whoever made the roll. Nothing when it cannot be done. */
+export function AgainButton({ roll }: { roll: SeenRoll }) {
+  const { entries, controls, run, isWatching } = useTable();
+  const { actor, result, id } = roll;
+  const isD20 = result?.kind === "test" || result?.kind === "attack";
+  if (!isD20 || actor?.kind !== "character" || isWatching || !controls(actor)) return null;
+  const character = entries.get(`character:${actor.id}`) as SeenCharacter | undefined;
+  const isDone = listOf<SeenRoll>(entries, "roll").some(({ again }) => again === id);
+  if (!character?.heroicInspiration || isDone) return null;
+  return (
+    <Button onClick={() => run({ type: "roll.again", rollId: id })}>
+      <Sparkle aria-hidden />
+      {t.rolls.rollAgain}
+    </Button>
+  );
+}
 
 export function RollEntry({ roll }: { roll: SeenRoll }) {
   const [open, setOpen] = useState(false);
@@ -43,6 +65,7 @@ export function RollEntry({ roll }: { roll: SeenRoll }) {
           {mark ? <b> · {t.rolls[mark]}</b> : null}
           {warning ? <b> · {warning}</b> : null}
           {markOf(roll) ? <em> · {markOf(roll)}</em> : null}
+          {originOf(roll) ? <small> · {originOf(roll)}</small> : null}
         </span>
       </span>
       {explained ? <ChevronDown className="box-arrow" aria-hidden /> : null}
@@ -66,6 +89,7 @@ export function RollEntry({ roll }: { roll: SeenRoll }) {
       {text ? <p className="roll-means prose">{text}</p> : null}
       {open && explained ? <Breakdown lines={lines} notes={notes} /> : null}
       {open ? <ApplyButton roll={roll} /> : null}
+      {open ? <AgainButton roll={roll} /> : null}
     </li>
   );
 }

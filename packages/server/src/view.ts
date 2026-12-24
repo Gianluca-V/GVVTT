@@ -618,6 +618,9 @@ function publicRoll(
     actorName,
     ...(target === undefined ? {} : { targetName: target, targetTokenId: record.targetTokenId }),
     ...(own && record.requestId ? { requestId: record.requestId } : {}),
+    ...(own && record.actor?.kind === "character" ? { actor: record.actor } : {}),
+    ...(record.byHand ? { byHand: true } : {}),
+    ...(record.again === undefined ? {} : { again: record.again }),
     ...diceOf(table, record),
   };
   if (record.blind) {

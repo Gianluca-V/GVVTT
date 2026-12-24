@@ -7,6 +7,7 @@ import { MapView } from "../map/MapView";
 import { LegendaryBar } from "../map/LegendaryBar";
 import { ApplyDialog } from "../rolls/ApplyDialog";
 import { LatestRoll } from "../rolls/LatestRoll";
+import { RealDiceDialog } from "../rolls/RealDice";
 import { Requests } from "../rolls/Requests";
 import { IconButton } from "../ui/controls";
 import { Guard } from "../ui/Guard";
@@ -14,7 +15,10 @@ import { Shown } from "../story/ShowDialog";
 import { Sounds } from "../sound/Sounds";
 import { Faces } from "../voice/Faces";
 import { Confirmation } from "./Confirmation";
+import { Finders } from "./FindDialog";
+import { OwnTurn } from "./OwnTurn";
 import { Panel } from "./Panel";
+import { PeopleNotices } from "./People";
 import { QuickBar } from "./QuickBar";
 import { listOf, type SeenPlayer } from "./model";
 import { useTable } from "./session";
@@ -70,6 +74,8 @@ export function TableScreen({ only }: { only?: string | undefined }) {
               {t.watching(listOf<SeenPlayer>(entries, "player").find(({ self }) => self)?.name ?? "")}
             </p>
           ) : null}
+          <PeopleNotices />
+          {only === undefined ? <OwnTurn /> : null}
           {isPaused ? (
             <p className="notice" role="status">
               <Pause aria-hidden />
@@ -103,6 +109,8 @@ export function TableScreen({ only }: { only?: string | undefined }) {
       <ApplyDialog />
       {only === undefined && !isWatching ? <Shown /> : null}
       <Confirmation />
+      <RealDiceDialog />
+      <Finders />
     </div>
   );
 }

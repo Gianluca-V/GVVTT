@@ -1,7 +1,7 @@
 import type { Content } from "@gvvtt/rules";
 import type { Monster } from "@gvvtt/rules/bestiary";
 import type { Prop } from "@gvvtt/rules/workshop";
-import type { ActorRef, Command, EditableKind, RollResult } from "@gvvtt/server";
+import type { ActorRef, Command, EditableKind, Person, RollResult } from "@gvvtt/server";
 import type { LucideIcon } from "lucide-react";
 import {
   createContext,
@@ -20,6 +20,7 @@ import { Call } from "../voice/Call";
 import { CommandFailure, type LiveConnection, type Snapshot } from "../live/connection";
 import { explainRoll } from "../rolls/explain";
 import { whenDiceLand } from "../rolls/falling";
+import { canUseRealDice, realDice, rollByHand } from "../rolls/real";
 import { buildRoll, isBonus, PLAIN_OPTIONS, type RollOptions, type RollRequest } from "../rolls/request";
 import type { Draft } from "../map/areas";
 import { type Api, createApi } from "../platform/api";
@@ -104,6 +105,8 @@ export interface TableSession {
   scenes: SeenScene[];
   scene: SeenScene | undefined;
   openScene(id: string): void;
+  /** Chooses a token, wherever it is, and looks at it. */
+  goToToken(id: string, sceneId: string): void;
   tokens: SeenToken[];
   selected: SeenToken | undefined;
   select(id: string | undefined): void;
@@ -187,6 +190,15 @@ export interface TableSession {
   onSignal: LiveConnection["onSignal"];
   /** Where the GM brought everybody. The number changes each time. */
   called: { sceneId: string; at: { x: number; y: number }; time: number } | undefined;
+  /** Who has their page open, and first those with their hand up. */
+  people: readonly Person[];
+  raiseHand(up: boolean, of?: string): void;
+  /** Asks everybody to stop. Nobody learns who asks. */
+  stopGame(): void;
+  /** The sides of the real dice whose faces are missing. */
+  wantedDice: { sides: number[]; time: number } | undefined;
+  /** Nothing when the person does not roll after all. */
+  giveDice(faces: number[] | undefined): void;
   /** The clock of the server, in milliseconds. */
   serverNow(): number;
   /** The voices of the table. */
@@ -206,6 +218,8 @@ function nameOfAction(command: Command, result: unknown, content: Content): stri
   if (rolled) return explainRoll(rolled).title;
   return name ?? t.macros.title;
 }
+
+const NOBODY: readonly Person[] = [];
 
 const SessionContext = createContext<TableSession | undefined>(undefined);
 
@@ -234,6 +248,7 @@ export function TableProvider({
     isWatching = false,
     isAssistant = false,
     campaign = "main",
+    people = NOBODY,
   } = useSyncExternalStore(
     connection.subscribe,
     connection.getSnapshot,
@@ -268,6 +283,8 @@ export function TableProvider({
   const [question, setQuestion] = useState<Question>();
   const [lastAction, setLastAction] = useState<{ step: Step; command: Command; result: unknown }>();
   const answering = useRef<(answer: Answer) => void>(undefined);
+  const [wantedDice, setWantedDice] = useState<TableSession["wantedDice"]>();
+  const throwing = useRef<(faces: number[] | undefined) => void>(undefined);
   const center = useRef({ x: 0, y: 0 });
 
   const scenes = useMemo(() => listOf<SeenScene>(entries, "scene").sort(byName), [entries]);
@@ -322,10 +339,30 @@ export function TableProvider({
     controls(ref) || record !== undefined;
   const actor = wanted ?? (firstOwn ? { kind: "character" as const, id: firstOwn } : undefined);
 
+  const giveDice = useCallback((faces: number[] | undefined) => {
+    setWantedDice(undefined);
+    throwing.current?.(faces);
+    throwing.current = undefined;
+  }, []);
+  const askDice = useCallback(
+    (sides: number[]) => {
+      giveDice(undefined);
+      setWantedDice({ sides, time: Date.now() });
+      return new Promise<number[] | undefined>((resolve) => {
+        throwing.current = resolve;
+      });
+    },
+    [giveDice],
+  );
+
   const run = useCallback(
     async <Result,>(command: Command): Promise<Result | undefined> => {
       try {
-        const result = await connection.execute(command);
+        const isByHand = realDice.get() && canUseRealDice(command);
+        const result = isByHand
+          ? await rollByHand(command, (next) => connection.execute(next), askDice)
+          : await connection.execute(command);
+        if (isByHand && result === undefined) return undefined;
         // The log asks on its own, so it must not clear what the person has not read yet.
         if (command.type !== "log.query") setFailure(undefined);
         const step = stepOf(command);
@@ -338,7 +375,7 @@ export function TableProvider({
         return undefined;
       }
     },
-    [connection],
+    [connection, askDice],
   );
 
   const api = useMemo(() => createApi(accessKey, setFailure), [accessKey]);
@@ -505,6 +542,15 @@ export function TableProvider({
       setGroupIds([]);
       setSceneId(id);
     },
+    goToToken: (id, where) => {
+      const token = entries.get(`token:${id}`) as SeenToken | undefined;
+      if (!token) return;
+      const { x, y } = token.position;
+      setGroupIds([]);
+      setSceneId(where);
+      setSelectedId(id);
+      setCalled({ sceneId: where, at: { x: x + 0.5, y: y + 0.5 }, time: Date.now() });
+    },
     tokens,
     selected,
     select,
@@ -599,6 +645,11 @@ export function TableProvider({
     onCue,
     onSignal: connection.onSignal,
     called,
+    people,
+    raiseHand: (up, of) => connection.raiseHand(up, of),
+    stopGame: () => point({ type: "signal.stop" }),
+    wantedDice,
+    giveDice,
     serverNow: connection.now,
     call,
     floor,

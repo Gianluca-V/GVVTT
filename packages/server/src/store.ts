@@ -576,6 +576,13 @@ export class Store {
     return this.append("rolls", data);
   }
 
+  /** Every roll of the campaign, one at a time. */
+  *everyRoll(): Generator<unknown> {
+    for (const row of this.db.prepare("SELECT data FROM rolls ORDER BY id").iterate()) {
+      yield JSON.parse((row as { data: string }).data);
+    }
+  }
+
   /** The latest rolls, oldest first. */
   rolls(limit: number): StoredRoll[] {
     return this.latestOf("rolls", limit);

@@ -9,7 +9,7 @@ import { ApplyButton } from "./ApplyDialog";
 import { DiceThrow, type Throw } from "./DiceThrow";
 import { diceOf, MOST_DICE } from "./dice";
 import { shortSum } from "./explain";
-import { markOf, summarize, totalText } from "./RollEntry";
+import { AgainButton, markOf, summarize, totalText } from "./RollEntry";
 
 const SHOWN_FOR = 12_000;
 
@@ -75,6 +75,7 @@ function Slip({ roll, onClose }: { roll: SeenRoll; onClose(): void }) {
         </p>
       ))}
       <ApplyButton roll={roll} />
+      <AgainButton roll={roll} />
       <IconButton label={t.close} onClick={onClose}>
         <X aria-hidden />
       </IconButton>

@@ -279,6 +279,8 @@ export interface D20Roll {
   natural: number;
   parts: RollPart[];
   total: number;
+  /** Lower faces counted as this one. */
+  minimumDie?: number;
   advantage: Source[];
   disadvantage: Source[];
 }
@@ -301,9 +303,23 @@ export function rollD20(input: D20Input, rng: Rng): D20Roll {
     ...(input.parts ?? []),
     ...(input.dice ?? []).map((part) => rollDicePart(part, rng)),
   ];
-  const counted = Math.max(natural, input.minimumDie ?? 1);
+  const { minimumDie } = input;
+  const counted = Math.max(natural, minimumDie ?? 1);
   const total = counted + sumOf(parts.map((part) => part.value));
-  return { mode, dice, rerolled, natural, parts, total, advantage, disadvantage };
+  return {
+    ...{ mode, dice, rerolled, natural, parts, total, advantage, disadvantage },
+    ...(minimumDie === undefined ? {} : { minimumDie }),
+  };
+}
+
+/** The same roll with another throw of the die that counted. The new face stays, whatever it is. */
+export function rollD20Again(roll: D20Roll, rng: Rng): D20Roll {
+  const { mode, natural: old, minimumDie = 1 } = roll;
+  const place = roll.dice.indexOf(old);
+  const dice = roll.dice.map((face, index) => (index === place ? rng(20) : face));
+  const natural = mode === "disadvantage" ? Math.min(...dice) : Math.max(...dice);
+  const total = roll.total - Math.max(old, minimumDie) + Math.max(natural, minimumDie);
+  return { ...roll, dice, rerolled: roll.rerolled + 1, natural, total };
 }
 
 function d20Mode(advantage: Source[], disadvantage: Source[]): D20Mode {
