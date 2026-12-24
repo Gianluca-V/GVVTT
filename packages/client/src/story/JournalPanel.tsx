@@ -9,6 +9,7 @@ import { Folders } from "../ui/folders";
 import { dateText, useCalendar } from "./dates";
 import { mentions } from "./links";
 import { Prose, SecretProse, useVisit } from "./Prose";
+import { QuestGoals, questText } from "./Quest";
 import { type Showable, ShowDialog } from "./ShowDialog";
 
 const isPdf = (assetId: string) => assetId.endsWith(".pdf");
@@ -97,7 +98,7 @@ function Entry({
   const { entries, isGm, edit, run, reading, read } = useTable();
   const visit = useVisit();
   const calendar = useCalendar();
-  const { id, title, content, visibility, attachments = [], time, own, canWrite } = entry;
+  const { id, title, content, visibility, attachments = [], time, own, canWrite, quest } = entry;
   const isRead = reading === id;
   const box = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -130,6 +131,7 @@ function Entry({
     <details ref={box} className={visibility === "gm" && isGm ? "entry entry-gm" : "entry"}>
       <summary>
         {title}
+        {quest ? <small>{questText(quest)}</small> : null}
         {mark ? <small>{mark}</small> : null}
       </summary>
       <div className="note">
@@ -154,6 +156,7 @@ function Entry({
               : undefined
           }
         />
+        {quest ? <QuestGoals id={id} quest={quest} /> : null}
         {attachments.length ? (
           <ul className="attachments">
             {attachments.map(({ assetId, name }) => (

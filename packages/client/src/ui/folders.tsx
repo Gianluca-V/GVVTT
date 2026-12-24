@@ -54,6 +54,7 @@ export function FolderField({
   onChange,
 }: {
   kind:
+    | "clock"
     | "container"
     | "deck"
     | "encounter"

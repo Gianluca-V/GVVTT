@@ -1,6 +1,7 @@
 import {
   createLineOfSight,
   createWatch,
+  daylightAt,
   distanceBetween,
   type Lamp,
   type LineOfSight,
@@ -58,14 +59,21 @@ export class Watch {
     return this.look(scene, playerId).sight;
   }
 
+  /** The light of a scene, which outdoors is the one of the hour. */
+  private light({ light, daylight }: Scene): Scene["light"] {
+    const time = daylight ? this.table.store.get("campaign", "main")?.time : undefined;
+    return time === undefined ? light : daylightAt(time);
+  }
+
   /** What a single token sees, whoever it is, and nothing that it remembers. */
   eyes(scene: Scene, tokenId: string): SceneVision {
     const { sight, edges, lit } = this.look(scene, undefined, tokenId);
-    return { id: scene.id, explored: scene.revealed, sight, edges, light: scene.light, ...(lit ? { lit } : {}) };
+    return { id: scene.id, explored: scene.revealed, sight, edges, light: this.light(scene), ...(lit ? { lit } : {}) };
   }
 
   private look(scene: Scene, playerId?: string, tokenId?: string): Watched & { looking: Looking[] } {
     const { store, walks } = this.table;
+    if (playerId !== undefined && store.get("campaign", "main")?.sharesSight) playerId = undefined;
     const revision = `${store.revision} ${walks.revision}`;
     if (this.revision !== revision) {
       this.cache.clear();
@@ -94,7 +102,7 @@ export class Watch {
       const { bright, dim, angle, darkness } = light;
       return [{ position, size, facing, bright, dim, angle, darkness }];
     });
-    const watch = createWatch({ ...scene, lamps }, this.lineOfSight(scene));
+    const watch = createWatch({ ...scene, light: this.light(scene), lamps }, this.lineOfSight(scene));
     const seen = { ...watch(looking.map(({ viewer }) => viewer)), looking };
     this.cache.set(key, seen);
     return seen;
@@ -152,7 +160,7 @@ export class Watch {
       explored: merge(scene, (x, y) => revealed[y]?.[x] === "1" || explored[y]?.[x] === "1"),
       sight,
       edges,
-      light: scene.light,
+      light: this.light(scene),
       ...(isLit ? { lit: known } : {}),
     };
   }

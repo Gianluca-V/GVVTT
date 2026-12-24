@@ -1,6 +1,5 @@
-import { CharacterSchema } from "@gvvtt/rules";
+import { CharacterSchema, restPatch } from "@gvvtt/rules";
 import { describe, expect, it } from "vitest";
-import { restPatch } from "../src/sheet/rest";
 
 describe("rests", () => {
   const tired = CharacterSchema.parse({

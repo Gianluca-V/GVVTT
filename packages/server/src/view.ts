@@ -134,6 +134,9 @@ function playerView(table: Table, playerId: string): View {
     const shown = publicRecord(record, playerId);
     if (shown) view.set(`record:${record.id}`, shown);
   }
+  for (const { id, name, segments, filled, open } of store.list("clock")) {
+    if (open) view.set(`clock:${id}`, { id, name, segments, filled });
+  }
   for (const { id, name, open } of store.list("random-table")) {
     if (open) view.set(`random-table:${id}`, { id, name });
   }
@@ -208,7 +211,7 @@ function playerView(table: Table, playerId: string): View {
   for (const scene of store.list("scene")) {
     if (!scene.visible) continue;
     const { id, name, description, columns, rows, map2d, map3d } = scene;
-    const { fog, fogStyle, autoVision, revealed, grid, floor, transition } = scene;
+    const { fog, fogStyle, autoVision, revealed, grid, floor, transition, start } = scene;
     const doors = doorsOf(table, playerId, scene);
     view.set(`scene:${id}`, {
       id,
@@ -225,6 +228,7 @@ function playerView(table: Table, playerId: string): View {
       ...(grid ? { grid } : {}),
       ...(floor ? { floor } : {}),
       ...(transition ? { transition } : {}),
+      ...(start ? { start } : {}),
       ...(doors.length > 0 ? { doors } : {}),
     });
     if (seesAlone(scene)) view.set(`vision:${id}`, table.watch.vision(scene, playerId));
@@ -533,11 +537,12 @@ function publicEntry(
 ): object | undefined {
   const { reads, writes, owns } = accessTo(entry, playerId);
   if (!reads) return undefined;
-  const { id, title, content, order, folder, attachments, time, visibility, readers, writers } = entry;
+  const { id, title, content, order, folder, attachments, time, visibility, readers, writers, quest } = entry;
   const author = entry.playerId === undefined ? undefined : store.get("player", entry.playerId);
   return {
     ...{ id, title, content: publicText(content), order },
     ...(folder ? { folder } : {}),
+    ...(quest ? { quest: { ...quest, goals: quest.goals.filter(({ hidden }) => !hidden) } } : {}),
     ...(attachments ? { attachments } : {}),
     ...(time === undefined ? {} : { time }),
     ...(author ? { by: author.name } : {}),

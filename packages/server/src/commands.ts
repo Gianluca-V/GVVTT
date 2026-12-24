@@ -266,6 +266,15 @@ export const CommandSchema = z.discriminatedUnion("type", [
     experience: z.int().min(-1_000_000).max(1_000_000),
   }),
   z.strictObject({
+    type: z.literal("party.rest"),
+    characterIds: z.array(IdSchema).min(1).max(50),
+    rest: z.enum(["short", "long"]),
+    /** Whether the hours of the rest go by, for the GM. */
+    takesTime: z.boolean().default(false),
+  }),
+  /** Takes everybody to a scene, with its music. */
+  z.strictObject({ type: z.literal("scene.open"), sceneId: IdSchema }),
+  z.strictObject({
     type: z.literal("time.advance"),
     minutes: z.int().min(-5_256_000).max(5_256_000),
   }),

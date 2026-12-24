@@ -244,6 +244,13 @@ export const RARITIES = [
   "mythic",
 ] as const;
 
+export const ChargesSchema = z.strictObject({
+  max: z.int().min(1).max(1000),
+  regains: FormulaSchema.optional().describe("How many come back, such as 1d6 + 1; if missing, all"),
+  at: z.enum(["dawn", "long-rest", "short-rest", "never"]).default("dawn"),
+});
+export type Charges = z.infer<typeof ChargesSchema>;
+
 export const ItemSchema = z.strictObject({
   ...definition,
   kind: z.enum(["weapon", "armor", "gear", "consumable", "tool", "treasure"]),
@@ -271,6 +278,7 @@ export const ItemSchema = z.strictObject({
   light: LightRadiusSchema.optional().describe(
     "Light that it gives off on the map, or around whoever has it equipped",
   ),
+  charges: ChargesSchema.optional().describe("If missing, its description tells them"),
   effects: z.array(EffectSchema).default([]),
 });
 export type Item = z.infer<typeof ItemSchema>;

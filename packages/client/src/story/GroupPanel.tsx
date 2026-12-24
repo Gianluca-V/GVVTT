@@ -1,17 +1,18 @@
 import { levelForExperience } from "@gvvtt/rules";
 import type { EntityOf } from "@gvvtt/server";
-import { Dices, EyeOff, Pencil, Sparkles } from "lucide-react";
+import { BedDouble, Dices, EyeOff, Pencil, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { ModulePanels } from "../platform/Modules";
 import { Section } from "../sheet/parts";
-import { byName, listOf } from "../table/model";
+import { byName, type Campaign, listOf } from "../table/model";
 import { PeopleSection } from "../table/People";
 import { useTable } from "../table/session";
-import { Button, IconButton, NumberField, ToggleSet } from "../ui/controls";
+import { Button, CheckField, choicesOf, IconButton, NumberField, SelectField, ToggleSet } from "../ui/controls";
 import { Folders } from "../ui/folders";
 import { FormDialog } from "../ui/FormDialog";
 import { CalendarSection } from "./CalendarSection";
+import { Clocks } from "./Clocks";
 import { ContainerView, type SeenContainer } from "./ContainerView";
 import { DeckView, type SeenDeck } from "./DeckView";
 import { Records } from "./Records";
@@ -27,6 +28,7 @@ export function GroupPanel() {
     <div className="prepare">
       <PeopleSection />
       <CalendarSection />
+      <Clocks />
       <Members />
       <Containers />
       <Tables />
@@ -41,7 +43,8 @@ export function GroupPanel() {
 function Members() {
   const { isGm, openSheet, controls } = useTable();
   const party = useParty();
-  const [giving, setGiving] = useState(false);
+  const [dialog, setDialog] = useState<"xp" | "rest">();
+  const close = () => setDialog(undefined);
   const languages = [...new Set(party.flatMap((member) => member.languages))].sort((a, b) =>
     a.localeCompare(b),
   );
@@ -88,12 +91,19 @@ function Members() {
       )}
       {languages.length ? <p className="facts">{t.story.languages(languages.join(", "))}</p> : null}
       {isGm && party.length ? (
-        <Button onClick={() => setGiving(true)}>
-          <Sparkles aria-hidden />
-          {t.story.giveXp}
-        </Button>
+        <div className="button-row">
+          <Button onClick={() => setDialog("xp")}>
+            <Sparkles aria-hidden />
+            {t.story.giveXp}
+          </Button>
+          <Button onClick={() => setDialog("rest")}>
+            <BedDouble aria-hidden />
+            {t.story.partyRest}
+          </Button>
+        </div>
       ) : null}
-      {giving ? <ExperienceDialog onClose={() => setGiving(false)} /> : null}
+      {dialog === "xp" ? <ExperienceDialog onClose={close} /> : null}
+      {dialog === "rest" ? <RestDialog onClose={close} /> : null}
     </Section>
   );
 }
@@ -102,6 +112,42 @@ const levelText = ({ level, experience }: Member): string =>
   experience === undefined
     ? t.sheet.level(level)
     : `${t.sheet.level(level)} · ${t.story.xp(experience)}`;
+
+/** The whole group rests at once, and the hours of the campaign go by. */
+function RestDialog({ onClose }: { onClose(): void }) {
+  const { entries, run } = useTable();
+  const party = useParty();
+  const [rest, setRest] = useState<"short" | "long">("long");
+  const [chosen, setChosen] = useState(party.map(({ id }) => id));
+  const counts = (entries.get("campaign:main") as Campaign | undefined)?.time !== undefined;
+  const [takesTime, setTakesTime] = useState(counts);
+  return (
+    <FormDialog
+      title={t.story.partyRest}
+      action={t.story.restNow}
+      isReady={chosen.length > 0}
+      onSubmit={() => run({ type: "party.rest", characterIds: chosen, rest, takesTime })}
+      onClose={onClose}
+    >
+      <SelectField
+        label={t.story.restKind}
+        value={rest}
+        choices={choicesOf({ short: t.sheet.shortRest, long: t.sheet.longRest })}
+        onChange={(next) => next && setRest(next)}
+        required
+      />
+      <ToggleSet
+        label={t.story.party}
+        choices={party.map(({ id, name }) => [id, name] as const)}
+        chosen={chosen}
+        onChange={setChosen}
+      />
+      {counts ? (
+        <CheckField label={t.story.restTime[rest]} checked={takesTime} onChange={setTakesTime} />
+      ) : null}
+    </FormDialog>
+  );
+}
 
 /** Shares some experience among the characters, and tells who can go up a level. */
 export function ExperienceDialog({ total = 0, onClose }: { total?: number; onClose(): void }) {

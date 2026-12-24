@@ -18,7 +18,7 @@ export type Parcel = z.infer<typeof ParcelSchema>;
 
 /** Kinds that somebody takes from one campaign to another. */
 export const PORTABLE_KINDS = [
-  ...["character", "npc", "scene", "journal", "playlist", "random-table", "deck", "encounter"],
+  ...["character", "npc", "scene", "journal", "playlist", "random-table", "deck", "clock", "encounter"],
   ...["container", "record", ...CONTENT_KINDS],
 ].filter((kind): kind is Kind => (KINDS as readonly string[]).includes(kind));
 
@@ -33,6 +33,7 @@ const FIELDS: Readonly<Record<string, Kind>> = {
   sceneId: "scene",
   tokenId: "token",
   acted: "token",
+  follows: "token",
   journalId: "journal",
   playlistId: "playlist",
   npcId: "npc",

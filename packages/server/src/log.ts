@@ -73,6 +73,7 @@ const CATEGORIES: readonly (readonly [LogCategory, readonly Kind[]])[] = [
       "playlist",
       "random-table",
       "deck",
+      "clock",
       "container",
       "encounter",
     ]],

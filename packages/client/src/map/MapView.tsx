@@ -373,8 +373,10 @@ function SceneMap({
   const [focus] = useState((): Point => {
     const own = isGm ? undefined : tokens.find(moves);
     const acting = combatOf(entries, scene.id)?.currentTokenId;
+    const first = own ?? tokens.find(({ id }) => id === acting);
+    if (!first && scene.start) return { x: scene.start.x + 0.5, y: scene.start.y + 0.5 };
     const token =
-      own ?? tokens.find(({ id }) => id === acting) ?? tokens.find((each) => !each.model || isFigure(each));
+      first ?? tokens.find((each) => !each.model || isFigure(each));
     if (!token) return { x: columns / 2, y: rows / 2 };
     const half = squaresOf(token.size) / 2;
     return { x: token.position.x + half, y: token.position.y + half };

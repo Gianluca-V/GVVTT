@@ -33,6 +33,7 @@ import {
 } from "./places";
 import {
   CalendarSchema,
+  ClockSchema,
   ContainerSchema,
   DeckSchema,
   EncounterSchema,
@@ -119,6 +120,10 @@ export const CampaignSchema = z.strictObject({
     .optional()
     .describe("Minutes since the first moment of the year 1. Without it, nobody counts the days"),
   calendar: CalendarSchema.optional().describe("Without it, the one that everybody knows"),
+  sharesSight: z
+    .boolean()
+    .optional()
+    .describe("Where the scene works out what they see, each player sees what the whole party does"),
   modules: z.array(IdSchema).max(50).optional().describe("Those that are in use, by their folder"),
   /** The macros and the dice of the GM. */
   ...profileShape,
@@ -185,6 +190,18 @@ export const SceneSchema = z
       .enum(["bright", "dim", "dark"])
       .default("bright")
       .describe("Light of the whole scene for automatic vision; tokens can carry more"),
+    daylight: z
+      .boolean()
+      .optional()
+      .describe("Outdoors: its light follows the hour of the campaign instead of `light`"),
+    playlistId: IdSchema.optional().describe("What sounds when the GM takes everybody there"),
+    start: z
+      .strictObject({
+        x: z.int().min(0).max(MAX_SQUARES),
+        y: z.int().min(0).max(MAX_SQUARES),
+      })
+      .optional()
+      .describe("The square that everybody looks at when they arrive"),
     walls: z
       .array(WallSchema)
       .max(MAX_WALLS)
@@ -354,6 +371,7 @@ export const EDITABLE_SCHEMAS = {
   playlist: PlaylistSchema,
   "random-table": RandomTableSchema,
   deck: DeckSchema,
+  clock: ClockSchema,
   container: ContainerSchema,
   encounter: EncounterSchema,
   record: RecordSchema,

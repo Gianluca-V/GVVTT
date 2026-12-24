@@ -74,13 +74,19 @@ export function CampaignEditor({ id, saved }: EditorProps<EntityOf<"campaign">>)
         hint={t.bars.hint}
         required
       />
+      <CheckField
+        label={t.journal.sharesSight}
+        checked={draft.sharesSight ?? false}
+        onChange={(sharesSight) => set({ sharesSight })}
+      />
       <CalendarFields value={draft.calendar} onChange={(calendar) => set({ calendar })} />
     </EntityForm>
   );
 }
 
 export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
-  const { openScene, run } = useTable();
+  const { entries, openScene, run, scene, center } = useTable();
+  const playlists = listOf<{ id: string; name: string }>(entries, "playlist").sort(byName);
   const { draft, set, changes } = useDraft<SeenScene>({ columns: 30, rows: 20, ...saved });
   const { columns, rows } = draft;
   const coverAll = (revealed: boolean) =>
@@ -196,6 +202,31 @@ export function SceneEditor({ id, saved }: EditorProps<SeenScene>) {
             choices={choicesOf(t.scene.transitions).filter(([id]) => id !== "fade" || draft.transition === "fade")}
             onChange={(transition) => set({ transition })}
           />
+          <SelectField
+            label={t.scene.music}
+            hint={t.scene.musicHint}
+            value={draft.playlistId}
+            empty={t.scene.noMusic}
+            choices={playlists.map(({ id: list, name }) => [list, name] as const)}
+            onChange={(playlistId) => set({ playlistId })}
+          />
+        </div>
+        <p className="facts">
+          {draft.start ? t.scene.startAt(draft.start.x + 1, draft.start.y + 1) : t.scene.noStart}
+        </p>
+        <div className="button-row">
+          {id && scene?.id === id ? (
+            <Button
+              onClick={() => {
+                const within = (at: number, most = 1) => Math.min(most - 1, Math.max(0, Math.round(at)));
+                const { x, y } = center.current;
+                set({ start: { x: within(x, columns), y: within(y, rows) } });
+              }}
+            >
+              {t.scene.startHere}
+            </Button>
+          ) : null}
+          {draft.start ? <Button onClick={() => set({ start: undefined })}>{t.scene.forgetStart}</Button> : null}
         </div>
       </Group>
       <AreaField
@@ -452,7 +483,7 @@ const DELIVERIES = [
 
 export function ItemEditor({ id, saved }: EditorProps<Item>) {
   const { draft, set, changes } = useDraft<Item>(saved, { kind: "gear" });
-  const { weapon, armor } = draft;
+  const { weapon, armor, charges } = draft;
   const setWeapon = (change: Partial<NonNullable<Item["weapon"]>>) =>
     weapon && set({ weapon: { ...weapon, ...change } });
   const setArmor = (change: Partial<NonNullable<Item["armor"]>>) =>
@@ -647,6 +678,41 @@ export function ItemEditor({ id, saved }: EditorProps<Item>) {
           />
         </div>
       ) : null}
+      <div className="fields">
+        <NumberField
+          label={t.item.charges}
+          hint={t.item.chargesHint}
+          value={charges?.max}
+          onChange={(max) =>
+            set({ charges: max === undefined ? undefined : { ...(charges ?? { at: "dawn" }), max } })
+          }
+          min={1}
+          max={1000}
+        />
+        {charges ? (
+          <>
+            <SelectField
+              label={t.item.chargesAt}
+              value={charges.at}
+              choices={choicesOf(t.item.chargesWhen)}
+              onChange={(at) => at && set({ charges: { ...charges, at } })}
+              required
+            />
+            {charges.at === "never" ? null : (
+              <TextField
+                label={t.item.regains}
+                hint={t.item.regainsHint}
+                value={charges.regains}
+                maxLength={100}
+                onChange={(regains) => {
+                  const { regains: _, ...rest } = charges;
+                  set({ charges: regains ? { ...rest, regains } : rest });
+                }}
+              />
+            )}
+          </>
+        ) : null}
+      </div>
       <CheckField
         label={t.item.attunement}
         checked={draft.attunement ?? false}

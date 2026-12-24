@@ -3,7 +3,7 @@ import { failureText } from "../i18n";
 
 /** What somebody takes from one campaign to another. The rest goes with its scene. */
 const PORTABLE: ReadonlySet<EditableKind> = new Set<EditableKind>([
-  ...(["character", "npc", "scene", "journal", "playlist", "random-table", "deck"] as const),
+  ...(["character", "npc", "scene", "journal", "playlist", "random-table", "deck", "clock"] as const),
   ...(["encounter", "container", "record", "item", "spell", "feat"] as const),
 ]);
 export const isPortable = (kind: EditableKind): boolean => PORTABLE.has(kind);

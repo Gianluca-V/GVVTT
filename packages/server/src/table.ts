@@ -35,6 +35,7 @@ import {
   type FormulaRoll,
   heal,
   joins,
+  dawnsBetween,
   hitDiceOf,
   legendaryOf,
   type LightRadius,
@@ -57,7 +58,10 @@ import {
   rollAttackAgain,
   rollD20Again,
   rollDamage,
+  rechargeInventory,
   rechargeOf,
+  REST_MINUTES,
+  restPatch,
   rollFormula,
   rollHealing,
   rollTest,
@@ -209,6 +213,9 @@ const SRD_FEATURE_IDS: ReadonlySet<string> = new Set([
   ),
   ...(SRD_PACK.feats ?? []).map(({ id }) => id),
 ]);
+const DAWN: ReadonlySet<string> = new Set(["dawn"]);
+/** After a month, everything has its charges back. */
+const MOST_DAWNS = 30;
 /** Milliseconds in which the damage of a spell still belongs to its casting. */
 const SAME_CASTING = 60_000;
 const secureRng: Rng = (sides) => randomInt(1, sides + 1);
@@ -239,6 +246,7 @@ interface Going {
 /** Every change to a campaign goes through `execute`, whoever asks for it. */
 export class Table {
   readonly watch = new Watch(this);
+  private arrivals: Signal[] = [];
   private readonly tableDice: Rng;
   /** The dice of whoever threw them by hand, while their command runs. */
   private realDice: RealDice | undefined;
@@ -378,11 +386,14 @@ export class Table {
         });
       }
       this.staged = [];
+      this.arrivals = [];
       const faces = "dice" in command && Array.isArray(command.dice) ? command.dice : undefined;
       this.realDice = faces && new RealDice(faces);
       const result = this.run(actor, command);
       this.look();
       this.showStaged();
+      // Everybody goes to a scene once they have it.
+      for (const arrival of this.arrivals.splice(0)) this.emit(arrival);
       return actor.role === "gm" ? result : withoutHiddenSources(result);
     } catch (error) {
       throw toTableError(error);
@@ -537,20 +548,74 @@ export class Table {
 
   /** What lasts for some rounds ends while the characters walk or rest. */
   private letTimePass(actor: Actor, minutes: number): object {
-    return this.change(actor, `advance time ${minutes}`, (tx) => {
-      const campaign = this.find("campaign", "main");
-      const time = Math.max(0, (campaign.time ?? 0) + minutes);
-      tx.put("campaign", { ...campaign, time });
-      for (const kind of ["character", "npc"] as const) {
-        for (const bearer of minutes > 0 ? this.store.list(kind) : []) {
-          const activeEffects = later(bearer.activeEffects, minutes * ROUNDS_PER_MINUTE);
-          if (activeEffects.length || bearer.activeEffects.length) {
-            tx.put(kind, { ...bearer, activeEffects } as never);
-          }
+    return this.change(actor, `advance time ${minutes}`, (tx) => ({ time: this.passTime(tx, minutes) }));
+  }
+
+  /** What lasts wears off, and with each dawn some items recover their charges. */
+  private passTime(tx: Transaction, minutes: number): number {
+    const campaign = this.find("campaign", "main");
+    const before = campaign.time ?? 0;
+    const time = Math.max(0, before + minutes);
+    tx.put("campaign", { ...campaign, time });
+    for (let dawn = Math.min(MOST_DAWNS, dawnsBetween(before, time)); dawn > 0; dawn--) {
+      for (const character of tx.list("character")) this.recharge(tx, character, DAWN);
+    }
+    for (const kind of ["character", "npc"] as const) {
+      for (const bearer of minutes > 0 ? tx.list(kind) : []) {
+        const activeEffects = later(bearer.activeEffects, minutes * ROUNDS_PER_MINUTE);
+        if (activeEffects.length || bearer.activeEffects.length) {
+          tx.put(kind, { ...bearer, activeEffects } as never);
         }
       }
-      return { time };
+    }
+    return time;
+  }
+
+  private recharge(tx: Transaction, character: EntityOf<"character">, moments: ReadonlySet<string>) {
+    const { inventory } = character;
+    if (!inventory.some(({ chargesSpent }) => chargesSpent)) return character;
+    const { items } = this.content();
+    const next = { ...character, inventory: rechargeInventory(inventory, items, moments, this.rng) };
+    return tx.put("character", next);
+  }
+
+  private takeRest(actor: Actor, { characterIds, rest, takesTime }: CommandOf<"party.rest">) {
+    const counts = takesTime && this.find("campaign", "main").time !== undefined;
+    // Where nobody counts the hours, the sun comes up with a long rest.
+    const moments = new Set(["short-rest", ...(rest === "long" ? ["long-rest", ...(counts ? [] : DAWN)] : [])]);
+    const ids = [...new Set(characterIds)];
+    return this.change(actor, `${rest} rest of ${ids.join(", ")}`, (tx) => {
+      for (const id of ids) {
+        const character = this.find("character", id);
+        this.recharge(tx, tx.put("character", { ...character, ...restPatch(character, rest) }), moments);
+      }
+      return counts ? { time: this.passTime(tx, REST_MINUTES[rest]) } : {};
     });
+  }
+
+  private openScene(actor: Actor, sceneId: string): object {
+    const scene = this.find("scene", sceneId);
+    const playlist = scene.playlistId && this.store.get("playlist", scene.playlistId);
+    if (!scene.visible) {
+      this.change(actor, `update scene ${sceneId}`, (tx) => tx.put("scene", { ...scene, visible: true }));
+    }
+    if (playlist) this.player.start(playlist);
+    const middle = { x: Math.floor(scene.columns / 2), y: Math.floor(scene.rows / 2) };
+    const { x, y } = scene.start ?? this.partyIn(sceneId) ?? middle;
+    this.arrivals.push({
+      ...{ kind: "ping", pull: true, sceneId, at: { x: x + 0.5, y: y + 0.5 } },
+      by: { id: idOfActor(actor), name: this.nameOf(actor) },
+    });
+    return {};
+  }
+
+  /** Where the first character of a player stands in a scene. */
+  private partyIn(sceneId: string): { x: number; y: number } | undefined {
+    const players = this.store.list("player");
+    return this.store
+      .list("token")
+      .find((token) => token.sceneId === sceneId && players.some(({ id }) => this.ownsToken(id, token.id)))
+      ?.position;
   }
 
   private countDice(actor: Actor): { people: DiceStatistics[] } {
@@ -721,6 +786,8 @@ export class Table {
         return !command.pull;
       case "token.move-many":
         return command.moves.every(({ tokenId }) => this.ownsToken(playerId, tokenId));
+      case "party.rest":
+        return !command.takesTime && command.characterIds.every(owns);
       case "token.follow":
         return command.tokenIds.every((id) => this.ownsToken(playerId, id));
       case "hp.apply":
@@ -1005,6 +1072,10 @@ export class Table {
           }
           return {};
         });
+      case "party.rest":
+        return this.takeRest(actor, command);
+      case "scene.open":
+        return this.openScene(actor, command.sceneId);
       case "time.advance":
         return this.letTimePass(actor, command.minutes);
       case "chat.say":

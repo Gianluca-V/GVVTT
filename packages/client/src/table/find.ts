@@ -20,7 +20,7 @@ export interface Found {
 }
 
 export const MOST_FOUND = 12;
-const EDITED = ["encounter", "random-table", "deck", "container", "playlist", "record"] as const;
+const EDITED = ["encounter", "random-table", "deck", "clock", "container", "playlist", "record"] as const;
 
 type Named = { id: string; name: string };
 

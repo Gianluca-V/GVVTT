@@ -38,7 +38,6 @@ import {
   Vitals,
 } from "./parts";
 import { CreatureActions, CreatureTraits } from "./Powers";
-import { restPatch } from "./rest";
 import { Spells } from "./Spells";
 
 export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: CharacterSheet }) {
@@ -234,6 +233,8 @@ function Resources({ character, sheet }: { character: Character; sheet: Characte
   const patch = useActorPatch({ kind: "character", id: character.id });
   const { resources, hitDiceSpent } = character;
 
+  const rest = (kind: "short" | "long") =>
+    run({ type: "party.rest", characterIds: [character.id], rest: kind });
   const spendDie = async (classId: string, die: number) => {
     const formula = `1d${die} ${signed(sheet.abilities.con.modifier).replace("−", "- ").replace("+", "+ ")}`;
     if (!isFormula(formula)) return;
@@ -280,8 +281,8 @@ function Resources({ character, sheet }: { character: Character; sheet: Characte
         onChange={(heroicInspiration) => patch({ heroicInspiration })}
       />
       <div className="button-row">
-        <Button onClick={() => patch(restPatch(character, "short"))}>{t.sheet.shortRest}</Button>
-        <Button onClick={() => patch(restPatch(character, "long"))}>{t.sheet.longRest}</Button>
+        <Button onClick={() => rest("short")}>{t.sheet.shortRest}</Button>
+        <Button onClick={() => rest("long")}>{t.sheet.longRest}</Button>
       </div>
     </Section>
   );

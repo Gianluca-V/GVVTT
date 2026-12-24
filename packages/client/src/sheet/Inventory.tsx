@@ -1,6 +1,7 @@
 import {
   type Character,
   type CharacterSheet,
+  chargesOf,
   type InventoryEntry,
   isAmmunition,
   piecesOf,
@@ -14,7 +15,7 @@ import { useTable } from "../table/session";
 import { Adder, Button, CheckField, IconButton } from "../ui/controls";
 import { newId } from "../ui/ids";
 import { ItemName } from "../ui/ItemName";
-import { Section, useActorPatch } from "./parts";
+import { Section, Tally, useActorPatch } from "./parts";
 
 const COINS = ["pp", "gp", "ep", "sp", "cp"] as const;
 
@@ -51,6 +52,7 @@ export function Inventory({
           {inventory.map((entry) => {
             const { id, itemId, quantity, equipped, attuned } = entry;
             const item = content.items.get(itemId);
+            const charges = item && chargesOf(item);
             const name = item?.name ?? itemId;
             return (
               <li key={id}>
@@ -80,6 +82,16 @@ export function Inventory({
                 </IconButton>
                 {item && isAmmunition(item) ? (
                   <small className="inventory-note">{t.ammunition.pieces(piecesOf(entry, item))}</small>
+                ) : null}
+                {charges ? (
+                  <div className="inventory-charges">
+                    <Tally
+                      label={t.item.chargesSpent}
+                      max={charges.max}
+                      used={Math.min(charges.max, entry.chargesSpent ?? 0)}
+                      onChange={(chargesSpent) => change(id, { chargesSpent })}
+                    />
+                  </div>
                 ) : null}
                 {item?.weapon || item?.armor || item?.effects.length || item?.attunement || item?.light ? (
                   <div className="check-row">

@@ -37,6 +37,9 @@ export function describeChange(
     if (verb === "delete") return t.history.deleteMany(count);
   }
   switch (verb) {
+    case "short":
+    case "long":
+      return t.history.rest[verb](rest.replace(/^rest of /, "").split(", ").map(actorName).join(", "));
     case "copy":
       return t.history.copy(kind, named);
     case "create":

@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { t } from "../i18n";
 import { coverOf } from "../map/fog";
 import { FogLayer } from "../map/FogLayer";
-import { choicesOf, ColorField, RangeField, SelectField } from "../ui/controls";
+import { CheckField, choicesOf, ColorField, RangeField, SelectField } from "../ui/controls";
 import type { Draft } from "../ui/draft";
 import { type FogKind, kindOfFog } from "./fogKind";
 
@@ -49,6 +49,13 @@ export function FogFields({ draft, set }: { draft: Scene; set(change: Scene): vo
           />
         ) : null}
       </div>
+      {draft.fog && draft.autoVision ? (
+        <CheckField
+          label={t.scene.daylight}
+          checked={draft.daylight ?? false}
+          onChange={(daylight) => set({ daylight })}
+        />
+      ) : null}
       {draft.fog ? (
         <>
           <p className="field-hint">{draft.autoVision ? t.fog.autoHint : t.fog.manualHint}</p>

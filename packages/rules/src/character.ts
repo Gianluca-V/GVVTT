@@ -70,6 +70,7 @@ export const InventoryEntrySchema = z.strictObject({
   attuned: z.boolean().default(false),
   notes: shortText,
   opened: z.int().min(1).max(1000).optional().describe("Pieces already used of an open pack of ammunition"),
+  chargesSpent: z.int().min(0).max(1000).optional(),
   fired: z.int().min(1).max(100_000).optional().describe("Shot since somebody last gathered them"),
 });
 export type InventoryEntry = z.infer<typeof InventoryEntrySchema>;

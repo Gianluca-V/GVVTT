@@ -48,6 +48,7 @@ export interface Editing {
     EditableKind,
     | "campaign"
     | "character"
+    | "clock"
     | "container"
     | "deck"
     | "encounter"

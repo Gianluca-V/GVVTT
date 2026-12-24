@@ -25,6 +25,23 @@ export const JournalSchema = z.strictObject({
     .max(30)
     .optional(),
   time: z.int().min(0).optional().describe("When it happens, in minutes of the campaign"),
+  quest: z
+    .strictObject({
+      status: z.enum(["open", "done", "failed"]).default("open"),
+      goals: z
+        .array(
+          z.strictObject({
+            id: IdSchema,
+            text: z.string().min(1).max(500),
+            done: z.boolean().optional(),
+            hidden: z.boolean().optional().describe("Players do not know about it yet"),
+          }),
+        )
+        .max(50)
+        .default([]),
+    })
+    .optional()
+    .describe("For an entry that is a quest. Only the GM changes it"),
   folder,
   order: z.int().default(0),
 });
@@ -46,6 +63,17 @@ export const RandomTableSchema = z.strictObject({
     .describe("What each result means. Dice such as [[2d4]] are rolled too"),
   open: z.boolean().optional().describe("Players can roll on it, without reading it"),
 });
+
+export const ClockSchema = z
+  .strictObject({
+    id: IdSchema,
+    name,
+    folder,
+    segments: z.int().min(2).max(24).default(6),
+    filled: z.int().min(0).max(24).default(0),
+    open: z.boolean().optional().describe("Players see it"),
+  })
+  .describe("Something that comes closer step by step, such as a ritual or the guards");
 
 export const DeckSchema = z.strictObject({
   id: IdSchema,

@@ -7,6 +7,7 @@ import { NpcEditor } from "../src/editors/NpcEditor";
 import { LayerEditor, PinEditor, RegionEditor } from "../src/editors/PlaceEditors";
 import { ItemEditor } from "../src/editors/SmallEditors";
 import { PlaylistEditor } from "../src/sound/PlaylistEditor";
+import { ClockEditor } from "../src/story/Clocks";
 import { RecordEditor } from "../src/story/RecordEditor";
 import {
   ContainerEditor,
@@ -42,6 +43,7 @@ it.each([
   ["playlist", PlaylistEditor, EDITABLE_SCHEMAS.playlist],
   ["random-table", RandomTableEditor, EDITABLE_SCHEMAS["random-table"]],
   ["deck", DeckEditor, EDITABLE_SCHEMAS.deck],
+  ["clock", ClockEditor, EDITABLE_SCHEMAS.clock],
   ["container", ContainerEditor, EDITABLE_SCHEMAS.container],
   ["encounter", EncounterEditor, EDITABLE_SCHEMAS.encounter],
   ["record", RecordEditor, EDITABLE_SCHEMAS.record],

@@ -1,6 +1,6 @@
 import type { Item } from "@gvvtt/rules";
 import type { ActorRef, EditableKind } from "@gvvtt/server";
-import { Copy, CopyPlus, Eye, EyeOff, MapPin, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Copy, CopyPlus, Eye, EyeOff, MapPin, Megaphone, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { locale, t } from "../i18n";
 import { LAMP_COLOR } from "../map/lighting";
@@ -146,6 +146,12 @@ function Scenes() {
               >
                 {name}
               </button>
+              <IconButton
+                label={`${t.prepare.bringAll}: ${name}`}
+                onClick={() => run({ type: "scene.open", sceneId: id })}
+              >
+                <Megaphone aria-hidden />
+              </IconButton>
               <IconButton
                 kind="gm"
                 label={`${visible ? t.prepare.hide : t.prepare.show}: ${name}`}

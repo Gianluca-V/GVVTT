@@ -5,6 +5,7 @@ import { CharacterEditor } from "./CharacterEditor";
 import { FeatEditor, SpellEditor } from "./EntryEditor";
 import { NpcEditor } from "./NpcEditor";
 import { PlaylistEditor } from "../sound/PlaylistEditor";
+import { ClockEditor } from "../story/Clocks";
 import { JournalEditor } from "../story/JournalEditor";
 import { RecordEditor } from "../story/RecordEditor";
 import {
@@ -29,6 +30,8 @@ export function Editor() {
       return <CampaignEditor key={key} {...props} />;
     case "character":
       return <CharacterEditor key={key} {...props} />;
+    case "clock":
+      return <ClockEditor key={key} {...props} />;
     case "container":
       return <ContainerEditor key={key} {...props} />;
     case "deck":

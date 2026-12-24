@@ -10,6 +10,7 @@ import { AreaField, CheckField, IconButton, NumberField, SelectField, TextField,
 import { useDraft } from "../ui/draft";
 import { FolderField } from "../ui/folders";
 import { useCalendar } from "./dates";
+import { QuestFields } from "./Quest";
 
 type Attachments = NonNullable<Journal["attachments"]>;
 
@@ -51,6 +52,7 @@ export function JournalEditor({ id, saved }: EditorProps<Journal>) {
         <summary>{t.story.help}</summary>
         <pre>{isGm ? `${t.story.helpText}\n${t.story.helpSecret}` : t.story.helpText}</pre>
       </details>
+      {isGm ? <QuestFields value={draft.quest} onChange={(quest) => set({ quest })} /> : null}
       <AttachmentsField
         value={draft.attachments ?? []}
         onChange={(attachments) => set({ attachments })}
