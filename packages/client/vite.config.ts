@@ -12,7 +12,11 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
-          groups: [{ name: "manual", test: /srd[\\/]data[\\/](?!.*monsters)/ }],
+          groups: [
+            { name: "manual", test: /srd[\\/]data[\\/](?!.*monsters)/ },
+            // Together, so that zod is already set up when the rest creates its schemas.
+            { name: "zod", test: /node_modules[\\/]zod[\\/]|client[\\/]src[\\/]setup/ },
+          ],
         },
       },
     },

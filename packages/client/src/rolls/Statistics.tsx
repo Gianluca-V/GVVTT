@@ -39,7 +39,7 @@ export function StatisticsDialog({ onClose }: { onClose(): void }) {
               <p className="facts">
                 {t.statistics.line(count, average.toFixed(1), faces[19] ?? 0, faces[0] ?? 0)}
               </p>
-              <ol className="faces" aria-label={t.statistics.faces}>
+              <ol className="die-faces" aria-label={t.statistics.faces}>
                 {faces.map((times, index) => (
                   <li key={index} title={t.statistics.times(index + 1, times)}>
                     <i style={{ height: `${(times / most) * 100}%` }} />

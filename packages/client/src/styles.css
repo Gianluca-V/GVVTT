@@ -5714,7 +5714,7 @@ text.drawing {
   gap: 0.5rem;
 }
 
-.faces {
+.die-faces {
   display: grid;
   grid-template-columns: repeat(20, 1fr);
   gap: 2px;
@@ -5723,20 +5723,20 @@ text.drawing {
   list-style: none;
 }
 
-.faces li {
+.die-faces li {
   display: grid;
   grid-template-rows: 4rem auto;
   align-items: end;
   text-align: center;
 }
 
-.faces i {
+.die-faces i {
   display: block;
   min-height: 1px;
   background: var(--gv-llama);
 }
 
-.faces span {
+.die-faces span {
   color: var(--gv-ceniza);
   font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
