@@ -350,7 +350,7 @@ function TokenDialog({ id, onClose }: { id: string; onClose(): void }) {
         </div>
         {isFigure(token) ? <Turntable look={token} /> : null}
         {text ? <p className="prose">{text}</p> : null}
-        {!text && !isGm && !details ? <p className="empty">{t.details.nothing}</p> : null}
+        {!text && !isGm && !details && !record ? <p className="empty">{t.details.nothing}</p> : null}
         {details ? <KnownFacts details={details} /> : null}
         {record ? (
           <section>

@@ -164,7 +164,7 @@ function Backups() {
                 onClick={async () => {
                   // The table closes for a moment, and everybody comes back to the one of then.
                   if (await confirm(t.platform.goBackTitle(when), t.platform.goBackText, t.platform.goBack)) {
-                    await api.restore(campaign, id);
+                    if (await api.restore(campaign, id)) await refresh();
                   }
                 }}
               >

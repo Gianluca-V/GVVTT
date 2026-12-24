@@ -22,6 +22,13 @@ The user accepted the list of missing features of the previous answer with "impl
 - S15 Story: "Diario: formato, imágenes, PDF, enlaces entre entradas, búsqueda y secretos revelables"; "Mostrar algo a todos en el momento"; "Permisos por jugador en cada entrada"; "Notas compartidas escritas por los jugadores"; "Tablas aleatorias y mazos de cartas"; "Hoja de grupo: pasivas, tesoro común y reparto de oro y XP"; "Botín, tiendas y contenedores"; "Encuentros preparados con cálculo de dificultad"; "Calendario y paso del tiempo".
 - S16 Platform: "Exportar e importar personajes, escenas o la campaña entera, y copias de seguridad desde la página"; "Varias campañas por servidor"; "Roles intermedios, como asistente del GM"; "Módulos y otros sistemas de juego, además de una tienda de contenido oficial"; "Interfaz en otros idiomas"; "Buscador de grupos y app móvil".
 
+The user then asked (L3): "seguí agregando más funciones que le faltan a gvvtt frente a Foundry". Chosen by comparing the code with Foundry and its most used modules, so the choice is an assumption:
+
+- S17 Comfort and people: a quick search of everything (Ctrl+K); a list of the shortcuts (`?`); who is connected, raising a hand and a card to stop the game; a notice when it is somebody's turn; writing the result of real dice; statistics of the dice.
+- S18 Combat: actions of creatures that recharge; one initiative for a group of equal creatures; creatures placed with a number and rolled hit points; auras on tokens; seeing through the eyes of a token; following a leader; rolling again with heroic inspiration.
+- S19 The world: the light of a scene follows the hour of the calendar; music and first view of a scene; a party that shares what it sees; quests with their goals; progress clocks; a rest for the whole party.
+- S20 Characters and items: standard array, point buy and rolled scores; charges of items; a sheet to print.
+
 Assumptions, for the whole feature:
 - "usaría botones que proponen y el GM confirma" (the same answer): nothing changes hit points or decides a hit by itself.
 - What a player must not know is never sent. The ruler of the GM is only shared when the GM asks for it.
@@ -36,8 +43,12 @@ Assumptions, for the whole feature:
 - [x] T6 (S15) journal, show, tables, decks, party, loot, encounters, calendar · inline · b0d4c1d, f3ef3f0
 - [x] T7 (S13) walls, sight, lights, regions, levels, grids, drawings, pins, import · inline · 63ac994, dee66d6, fdb0122
 - [x] T8 (S12) rules · inline · 2e78d55, c4f8aef, e8d89db
-- [ ] T9 (S16) export, backups, campaigns, roles, languages, modules · inline
-- [ ] T10 full suite, browser check, docs · inline
+- [x] T9 (S16) export, backups, campaigns, roles, languages, modules · inline · 9677edc, 5cad303
+- [ ] T11 (S17) comfort and people · inline
+- [ ] T12 (S18) combat · inline
+- [ ] T13 (S19) the world · inline
+- [ ] T14 (S20) characters and items · inline
+- [ ] T10 full suite, browser check, docs · inline, last
 
 ## Log
 - L1 (2026-12-23), request, verbatim:
@@ -62,3 +73,6 @@ Assumptions, for the whole feature:
 - Decision for T9: every campaign is a file of the folder and all share the images; a `.gvvtt` file is a zip with `manifest.json` and `assets/`; an assistant is a player whose key opens the page of the GM without who plays, the campaigns or their copies. Modules are folders of `data/modules`, which only whoever keeps the server can add. Other games use free sheets ("record").
 - T9 (2026-12-23), page: `packages/client/src/platform/` (campaigns, backups, files, modules, language), free sheets in `story/Record*`, roles in "Jugadores", English in `i18n/en.ts` and a web manifest; `client/test/platform.test.ts`. Not yet opened in the browser, so T9 stays unchecked.
 - Next: look at T9 in the browser (free sheet on a token, campaigns, a backup restored, a real module, English, assistant), then T10: the browser items never checked from T3 to T8, README and PRODUCT (campaigns, backups and modules folders, `.gvvtt`, the script of a module, chat commands, dice, voice and `GVVTT_STUN`), MCP instructions, mirror.
+- T9 in the browser (2026-12-23), as the GM, a player and an assistant: a free sheet from its token, on a phone and with its rolls; a module with a panel, a command and content; a new campaign and back; a backup restored; the whole campaign saved; the page in English. Fixed on the way: the list of backups after going back, the name of the scene and the tools on small screens.
+- L3 (2026-12-23), request, verbatim:
+  > Continuá con el desarrollo donde quedaste (te habías frenado por el límite de uso, faltaba probar en el navegador y documentar) y después seguí agregando más funciones que le faltan a gvvtt frente a Foundry.
