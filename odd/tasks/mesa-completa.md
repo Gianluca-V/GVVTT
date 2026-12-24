@@ -48,7 +48,7 @@ Assumptions, for the whole feature:
 - [x] T12 (S18) combat: recharge, shared initiative, rolled hit points, following, eyes of a token. Auras already existed: an area with `tokenId` follows its token · inline · f93feed
 - [x] T13 (S19) the world, and the charges of items of S20 · inline · b0bd4ef
 - [x] T14 (S20) characters and items: scores and print (charges went with T13) · inline · 63ed12c, 0491b1d
-- [ ] T10 full suite, browser check, docs · inline, last
+- [x] T10 full suite, browser check, docs · inline · 0491b1d, 582c9ea, 99a8b36
 
 ## Log
 - L1 (2026-12-23), request, verbatim:
@@ -76,3 +76,8 @@ Assumptions, for the whole feature:
 - T9 in the browser (2026-12-23), as the GM, a player and an assistant: a free sheet from its token, on a phone and with its rolls; a module with a panel, a command and content; a new campaign and back; a backup restored; the whole campaign saved; the page in English. Fixed on the way: the list of backups after going back, the name of the scene and the tools on small screens.
 - L3 (2026-12-23), request, verbatim:
   > Continuá con el desarrollo donde quedaste (te habías frenado por el límite de uso, faltaba probar en el navegador y documentar) y después seguí agregando más funciones que le faltan a gvvtt frente a Foundry.
+- T11 to T14 (2026-12-23): 1f1579f, f93feed, b0bd4ef, 63ed12c, each with its tests. `gentle-ai review assess`: medium, `review_due: false` (`under_budget`) for the whole range.
+- T10 (2026-12-23): documents in README, PRODUCT, `docs/playing.md`, `docs/campaigns.md` and the instructions of the MCP server. Full suite: 85 files, 2353 tests passed; typecheck clean.
+- Browser check: seen working in the pages of the GM and of a player: search, clocks, rest, quests, scenes, light of the hour, charges, print, scores, raised hand, recharge, turns, rolled hit points, following, eyes of a token, shared sight, real dice, statistics, inspiration, requests, concentration, 3D.
+- Bugs that only the browser showed, all fixed: the focus of the dialogs; the name of a test of the GM; two parts of the page with the class `faces`; zod set up after its schemas, which the security policy reported.
+- Not seen in the browser, only covered by tests: importing a file from the page (needs an approval of the user in the app), voice between two computers, touch, PDF in an entry, videos as maps, polymorph while concentrating.
