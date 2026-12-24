@@ -6,7 +6,7 @@ import {
   SKILLS,
 } from "@gvvtt/rules";
 import type { ActorRef, EditableKind } from "@gvvtt/server";
-import { ChevronDown, Pencil, Sparkles } from "lucide-react";
+import { ChevronDown, Pencil, Printer, Sparkles } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { t } from "../i18n";
 import { explainDamage, explainParts, explainStat, type RollLine, signed } from "../rolls/explain";
@@ -79,12 +79,14 @@ export function SheetHead({
   lines,
   portrait,
   onEdit,
+  onPrint,
 }: {
   name: string;
   lines: string[];
   portrait: string | undefined;
   /** Missing for whoever only plays with it. */
   onEdit?: (() => void) | undefined;
+  onPrint?: () => void;
 }) {
   return (
     <header className="sheet-head">
@@ -95,6 +97,11 @@ export function SheetHead({
           <p key={line}>{line}</p>
         ))}
       </div>
+      {onPrint ? (
+        <IconButton label={t.sheet.print} onClick={onPrint}>
+          <Printer aria-hidden />
+        </IconButton>
+      ) : null}
       {onEdit ? (
         <IconButton label={t.edit} onClick={onEdit}>
           <Pencil aria-hidden />
@@ -391,7 +398,7 @@ export function damageFacts(damage: readonly DamageComponent[]): string[] {
 }
 
 /** The dice of the damage, with their types only when they are different. */
-function damageText(damage: readonly DamageComponent[]): string {
+export function damageText(damage: readonly DamageComponent[]): string {
   return damage
     .map(({ formula, parts, type }) => {
       const flat = parts.reduce((sum, { value }) => sum + value, 0);

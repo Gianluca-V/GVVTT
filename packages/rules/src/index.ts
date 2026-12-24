@@ -25,6 +25,7 @@ export * from "./recharge";
 export * from "./rest";
 export * from "./rolls";
 export * from "./route";
+export * from "./scores";
 export * from "./senses";
 export * from "./srd/es";
 export * from "./srd/pack";

@@ -21,6 +21,7 @@ import { type Draft, useDraft } from "../ui/draft";
 import { newId } from "../ui/ids";
 import { type EditorProps, EntityForm } from "./EntityForm";
 import { LookField } from "./LookField";
+import { ScorePlanner } from "./ScorePlanner";
 
 const DEFAULT_SCORES: Character["abilities"] = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
 const RECHARGES = choicesOf(t.character.recharges);
@@ -197,6 +198,10 @@ export function CharacterEditor({ id, saved }: EditorProps<Character>) {
       </Group>
 
       <Group title={t.character.scores} hint={t.character.scoresHint}>
+        <ScorePlanner
+          raisable={(draft.background && content.backgrounds.get(draft.background)?.abilities) || []}
+          onUse={(next) => set({ abilities: next })}
+        />
         <ScoreFields scores={abilities} onChange={(next) => set({ abilities: next })} />
       </Group>
 

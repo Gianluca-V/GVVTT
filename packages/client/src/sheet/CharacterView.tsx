@@ -11,7 +11,7 @@ import {
 } from "@gvvtt/rules";
 import type { ActorRef, AttackSpec } from "@gvvtt/server";
 import { ChevronsUp } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { isPassive } from "../effects/passive";
 import { t } from "../i18n";
 import { explainStat, signed } from "../rolls/explain";
@@ -38,6 +38,7 @@ import {
   Vitals,
 } from "./parts";
 import { CreatureActions, CreatureTraits } from "./Powers";
+import { PrintSheet } from "./PrintSheet";
 import { Spells } from "./Spells";
 
 export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: CharacterSheet }) {
@@ -45,6 +46,8 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
   const character = entries.get(`character:${actor.id}`) as Character;
   const patch = useActorPatch(actor);
   const [leveling, setLeveling] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const printed = useCallback(() => setPrinting(false), []);
 
   const classes = character.classes.map(({ classId, subclassId, level }) => {
     const name = content.classes.get(classId)?.name ?? classId;
@@ -57,11 +60,17 @@ export function CharacterView({ actor, sheet }: { actor: ActorRef; sheet: Charac
     character.background && content.backgrounds.get(character.background)?.name,
   ].filter(Boolean);
 
+  const lines = [classes.join(" · "), origin.join(" · ")].filter(Boolean);
+
   return (
     <div className="sheet">
+      {printing ? (
+        <PrintSheet character={character} sheet={sheet} lines={lines} onClose={printed} />
+      ) : null}
       <SheetHead
         name={character.name}
-        lines={[classes.join(" · "), origin.join(" · ")].filter(Boolean)}
+        lines={lines}
+        onPrint={() => setPrinting(true)}
         portrait={character.portrait && assetUrl(character.portrait)}
         onEdit={() => edit({ kind: "character", id: character.id })}
       />
