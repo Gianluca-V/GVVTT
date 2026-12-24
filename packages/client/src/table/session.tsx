@@ -72,7 +72,7 @@ export interface Editing {
 }
 
 /** Whatever is inside goes along with a token. */
-export type Boxing = { for: "cargo"; carrierId: string };
+export type Boxing = { for: "cargo"; carrierId: string } | { for: "walls" };
 
 /** What somebody is looking at closely. */
 export type Subject =

@@ -7,6 +7,7 @@ import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import { Button, IconButton } from "../ui/controls";
 import { CargoBar, useCargo } from "./CargoBar";
+import { AlikeButton, ManyTokensButton } from "./ManyTokens";
 
 /** What can be done with several tokens at once. */
 export function SelectedGroup() {
@@ -96,6 +97,8 @@ export function SelectedGroup() {
               >
                 {isAllHidden ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
               </IconButton>
+              <AlikeButton tokens={group} />
+              <ManyTokensButton tokens={group} />
               {cargo.button}
               <IconButton label={`${t.group.copy} (Ctrl+D)`} kind="gm" onClick={duplicate}>
                 <Copy aria-hidden />

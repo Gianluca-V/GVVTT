@@ -129,6 +129,7 @@ import { hullOf, PropMarks } from "./PropMarks";
 import { measure, stopAt, withTurn } from "./ruler";
 import { SelectedGroup } from "./SelectedGroup";
 import { SelectedToken } from "./SelectedToken";
+import { ManyWalls } from "./ManyWalls";
 import type { LaidLayer } from "./Stage";
 import { TokenMark } from "./TokenMark";
 import { nearestWall, type Stroke, stretchesOf } from "./walls";
@@ -330,6 +331,8 @@ function SceneMap({
   /** Where what somebody drags from the panel would stand. */
   const [landing, setLanding] = useState<Area>();
   const [building, setBuilding] = useState(false);
+  /** Where the GM changes several walls at once. */
+  const [wallsIn, setWallsIn] = useState<Area>();
   const [wallKind, setWallKind] = useState<(typeof WALL_CHOICES)[number]>("wall");
   const [isDrawing, setDrawing] = useState(false);
   /** The GM is moving layers, pins and regions. */
@@ -915,9 +918,20 @@ function SceneMap({
     }
   };
 
-  const boxed = async ({ carrierId }: Boxing, inside: Area | undefined) => {
+  const severalWalls = (
+    <div className="selected-actions">
+      <Button onClick={() => setBoxing({ for: "walls" })}>
+        <BoxSelect aria-hidden />
+        {t.many.inBox}
+      </Button>
+    </div>
+  );
+
+  const boxed = async (boxing: Boxing, inside: Area | undefined) => {
     setBoxing(undefined);
     if (!inside) return;
+    if (boxing.for === "walls") return setWallsIn(inside);
+    const { carrierId } = boxing;
     const done = await run<{ count: number }>({ type: "token.attach", carrierId, area: inside });
     if (done?.count === 0) warn(t.cargo.nothing);
   };
@@ -1797,6 +1811,7 @@ function SceneMap({
                 onChange={(next) => setWallKind(next ?? "wall")}
               />
             </div>
+            {severalWalls}
           </div>
         </section>
       ) : tool === "lock" ? (
@@ -1804,6 +1819,7 @@ function SceneMap({
           <p className="selected-about" role="status">
             {t.walls.lockHint}
           </p>
+          <div className="selected-main">{severalWalls}</div>
         </section>
       ) : tool === "floor" && floor ? (
         <section className="selected selected-drawing plate" aria-label={floor.name}>
@@ -1825,9 +1841,14 @@ function SceneMap({
           </div>
         </section>
       ) : tool === "box" && boxing ? (
-        <section className="selected selected-drawing plate" aria-label={t.cargo.title}>
+        <section
+          className="selected selected-drawing plate"
+          aria-label={boxing.for === "walls" ? t.many.walls : t.cargo.title}
+        >
           <p className="selected-about" role="status">
-            {t.cargo.draw(tokens.find(({ id }) => id === boxing.carrierId)?.name ?? "")}
+            {boxing.for === "walls"
+              ? t.many.draw
+              : t.cargo.draw(tokens.find(({ id }) => id === boxing.carrierId)?.name ?? "")}
           </p>
           <div className="selected-actions">
             <Button onClick={() => setBoxing(undefined)}>{t.cancel}</Button>
@@ -1843,6 +1864,9 @@ function SceneMap({
           <SelectedGroup />
         </>
       )}
+      {wallsIn ? (
+        <ManyWalls sceneId={scene.id} area={wallsIn} onClose={() => setWallsIn(undefined)} />
+      ) : null}
     </div>
   );
 }

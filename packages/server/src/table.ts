@@ -1034,6 +1034,8 @@ export class Table {
           if (left.length === walls.length) throw new TableError("not-found", "There is no wall");
           return left;
         });
+      case "wall.edit":
+        return this.editWalls(actor, command);
       case "door.set":
         return this.setDoor(actor, command);
       case "hp.adjust":
@@ -2175,6 +2177,38 @@ export class Table {
       throw new TableError("invalid", `A scene can have ${MAX_WALLS} walls at most`);
     }
     return { ...scene, walls: after };
+  }
+
+  private editWalls(
+    actor: Actor,
+    { sceneId, area, kind, door, locked, secret, erase }: CommandOf<"wall.edit">,
+  ) {
+    const box = { x: area.x, y: area.y, columns: area.width, rows: area.height };
+    const { walls = [] } = this.find("scene", sceneId);
+    let count = 0;
+    const next = walls.flatMap((wall) => {
+      if (!isWallWithin(wall, box, true)) return [wall];
+      const { kind: ownKind, locked: isLocked, secret: isSecret, ...rest } = wall;
+      const after = kind === undefined || wall.door ? ownKind : kind === "wall" ? undefined : kind;
+      const changed: Wall = {
+        ...rest,
+        ...(after ? { kind: after } : {}),
+        ...(wall.door && (locked ?? isLocked) ? { locked: true as const } : {}),
+        ...(wall.door && (secret ?? isSecret) ? { secret: true as const } : {}),
+        ...(wall.door && door ? { door } : {}),
+      };
+      const isSame =
+        changed.kind === ownKind &&
+        changed.locked === isLocked &&
+        changed.secret === isSecret &&
+        changed.door === wall.door;
+      if (isSame && !erase) return [wall];
+      count++;
+      return erase ? [] : [changed];
+    });
+    // Nothing to undo when nothing was there.
+    if (count === 0) return { sceneId, count };
+    return { ...this.changeWalls(actor, sceneId, "edit walls", () => next), count };
   }
 
   private setDoor(actor: Actor, { sceneId, from, to, open }: CommandOf<"door.set">) {

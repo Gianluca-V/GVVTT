@@ -26,6 +26,7 @@ import { turnCommand } from "../prep/place";
 import { ActionBar } from "./ActionBar";
 import { CargoBar, useCargo } from "./CargoBar";
 import { cargoOf } from "./cargo";
+import { AlikeButton } from "./ManyTokens";
 import { combatOf, type SeenToken } from "../table/model";
 import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
@@ -207,6 +208,7 @@ export function SelectedToken() {
                   <Swords aria-hidden />
                 </IconButton>
               ) : null}
+              <AlikeButton tokens={[selected]} />
               {cargo.button}
               <IconButton label={`${t.group.copy} (Ctrl+D)`} kind="gm" onClick={duplicate}>
                 <Copy aria-hidden />

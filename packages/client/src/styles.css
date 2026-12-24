@@ -2039,6 +2039,10 @@ button.turn:hover {
   .board > .map:has(.selected) + .latest {
     bottom: 5.75rem;
   }
+
+  .board > .map:has(.actions-list) + .latest {
+    bottom: calc(min(34vh, 17rem) + 10rem);
+  }
 }
 
 @keyframes strike {
@@ -3729,6 +3733,12 @@ button.row-name:hover {
     bottom: 5.5rem;
   }
 
+  /* The list goes almost up to the tools, which nobody needs meanwhile. */
+  .board > .map:has(.actions-list) + .latest {
+    top: 0.375rem;
+    bottom: auto;
+  }
+
   .slip {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -3910,6 +3920,16 @@ button.row-name:hover {
   -webkit-line-clamp: 3;
 }
 
+.many-part,
+.many-fields {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.many-fields {
+  padding-left: 1.75rem;
+}
+
 .cargo {
   display: grid;
   gap: 0.4rem;
@@ -3953,6 +3973,10 @@ button.row-name:hover {
   /* The sheet is right below, and there is no room for both and the map. */
   .screen:has(.panel:not(.panel-folded)) .actions-bar {
     display: none;
+  }
+
+  .actions-list {
+    max-height: 27vh;
   }
 
   .actions-kinds {

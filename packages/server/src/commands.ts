@@ -11,6 +11,7 @@ import {
   LightRadiusSchema,
   RolledDamageTypeSchema,
   SkillSchema,
+  WALL_KINDS,
 } from "@gvvtt/rules";
 import { z } from "zod";
 import { chatShape } from "./chat";
@@ -362,6 +363,22 @@ export const CommandSchema = z.discriminatedUnion("type", [
     walls: z.array(WallSchema).min(1).max(100),
   }),
   StretchSchema.extend({ type: z.literal("wall.erase"), sceneId: IdSchema }),
+  /** Changes at once every wall and door that is wholly inside, also along the edge. */
+  z
+    .strictObject({
+      type: z.literal("wall.edit"),
+      sceneId: IdSchema,
+      area: AreaSchema,
+      kind: z.enum(["wall", ...WALL_KINDS]).optional().describe("Of those that are not doors"),
+      door: z.enum(["open", "closed"]).optional().describe("How the doors are left"),
+      locked: z.boolean().optional().describe("Only for doors"),
+      secret: z.boolean().optional().describe("Only for doors"),
+      erase: z.literal(true).optional().describe("Removes them all, whatever else it says"),
+    })
+    .refine(
+      ({ type, sceneId, area, ...changes }) => Object.values(changes).some((one) => one !== undefined),
+      "Nothing to change",
+    ),
   StretchSchema.extend({
     type: z.literal("door.set"),
     sceneId: IdSchema,
