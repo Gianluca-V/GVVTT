@@ -1,4 +1,4 @@
-import { Copy, Crosshair, Dices, Eye, EyeOff, Swords, Trash2, X } from "lucide-react";
+import { Copy, Crosshair, Dices, Eye, EyeOff, Footprints, HeartPulse, Swords, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { AskDialog } from "../rolls/Requests";
@@ -9,12 +9,15 @@ import { Button, IconButton } from "../ui/controls";
 
 /** What can be done with several tokens at once. */
 export function SelectedGroup() {
-  const { group, choose, isGm, run, scene, entries, duplicate, aimAt } = useTable();
+  const { group, choose, isGm, run, scene, entries, duplicate, aimAt, targets, moves } = useTable();
   const [asking, setAsking] = useState(false);
   const { removeTokens } = useRemoval();
   if (group.length === 0 || !scene) return null;
   const isAllHidden = group.every(({ hidden }) => hidden);
   const fighters = group.filter(({ actor }) => actor).map(({ id }) => id);
+  const creatures = group.flatMap(({ actor }) => (actor?.kind === "npc" ? [actor.id] : []));
+  const [target] = targets.length === 1 ? targets : [];
+  const ahead = target?.actor && target.sceneId === scene.id ? target : undefined;
   const isFighting = combatOf(entries, scene.id) !== undefined;
   return (
     <section className="selected plate" aria-label={t.group.count(group.length)}>
@@ -27,6 +30,20 @@ export function SelectedGroup() {
           <IconButton label={t.token.aim} onClick={() => aimAt(group.map(({ id }) => id))}>
             <Crosshair aria-hidden />
           </IconButton>
+          {ahead && group.every(moves) ? (
+            <IconButton
+              label={t.token.follow(ahead.name)}
+              onClick={() =>
+                run({
+                  type: "token.follow",
+                  tokenIds: group.map(({ id }) => id).filter((id) => id !== ahead.id),
+                  leaderId: ahead.id,
+                })
+              }
+            >
+              <Footprints aria-hidden />
+            </IconButton>
+          ) : null}
           {isGm ? (
             <>
               {fighters.length ? (
@@ -43,10 +60,20 @@ export function SelectedGroup() {
                       type: isFighting ? "combat.join" : "combat.start",
                       sceneId: scene.id,
                       tokenIds: fighters,
+                      together: true,
                     })
                   }
                 >
                   <Swords aria-hidden />
+                </IconButton>
+              ) : null}
+              {creatures.length ? (
+                <IconButton
+                  label={t.npc.rollHitPoints}
+                  kind="gm"
+                  onClick={() => run({ type: "creature.roll-hit-points", npcIds: creatures })}
+                >
+                  <HeartPulse aria-hidden />
                 </IconButton>
               ) : null}
               <IconButton

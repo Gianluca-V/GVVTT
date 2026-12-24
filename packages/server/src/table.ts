@@ -35,6 +35,7 @@ import {
   type FormulaRoll,
   heal,
   joins,
+  hitDiceOf,
   legendaryOf,
   type LightRadius,
   nextTurn,
@@ -56,6 +57,7 @@ import {
   rollAttackAgain,
   rollD20Again,
   rollDamage,
+  rechargeOf,
   rollFormula,
   rollHealing,
   rollTest,
@@ -104,6 +106,7 @@ import {
   type Token,
 } from "./entities";
 import { invalid, TableError, toTableError } from "./errors";
+import { lineBehind, waysBehind } from "./follow";
 import { discarded, drawn, shuffled } from "./decks";
 import { put, split, taken, withCoins } from "./stash";
 import { type Parcel, unpacked } from "./parcel";
@@ -113,7 +116,7 @@ import { isSame, later, type Moment, passed, withoutThoseOf } from "./lasting";
 import { Player } from "./sound";
 import type { Author, Store, StoredEntry, StoredRoll, Transaction } from "./store";
 import { buildView, doorsOf, isTokenVisible } from "./view";
-import { numbered } from "./copies";
+import { numbered, numberless } from "./copies";
 import type { RollRequest } from "./requests";
 import { CHAT_SIZE, type ChatRecord } from "./chat";
 import { GM_ID, idOfActor, type Signal } from "./signals";
@@ -121,7 +124,7 @@ import { RealDice } from "./real-dice";
 import { type DiceStatistics, statisticsOf } from "./statistics";
 import { crossingOf, type Deed, type Region, roughFor, wakingOf } from "./places";
 import { inOrder, withEntries, withPlace } from "./turns";
-import { onSquares, Watch, wallsOf } from "./vision";
+import { onSquares, seesAlone, Watch, wallsOf } from "./vision";
 import { Walks } from "./walks";
 
 export type Actor =
@@ -178,6 +181,7 @@ const UNHARMED = {
   statuses: [],
   legendarySpent: 0,
   resistancesSpent: 0,
+  rechargeSpent: undefined,
   spellUses: undefined,
   spellSlotsSpent: undefined,
   concentration: undefined,
@@ -186,6 +190,7 @@ const UNHARMED = {
 const STOPPED_BY_PAUSE: ReadonlySet<ParsedCommand["type"]> = new Set([
   "token.move",
   "token.move-many",
+  "token.follow",
   "token.light",
   "door.set",
   "spell.cast",
@@ -357,6 +362,7 @@ export class Table {
       // Reading changes nothing, so nobody needs a new view.
       if (command.type === "log.query") return this.readLog(command);
       if (command.type === "dice.statistics") return this.countDice(actor);
+      if (command.type === "token.look") return this.lookFrom(command.tokenId);
       if (command.type === "signal.ping" || command.type === "signal.ruler") {
         return this.signal(actor, command);
       }
@@ -715,6 +721,8 @@ export class Table {
         return !command.pull;
       case "token.move-many":
         return command.moves.every(({ tokenId }) => this.ownsToken(playerId, tokenId));
+      case "token.follow":
+        return command.tokenIds.every((id) => this.ownsToken(playerId, id));
       case "hp.apply":
         return command.targets.every(({ tokenId }) => this.ownsToken(playerId, tokenId));
       case "concentration.set":
@@ -902,6 +910,10 @@ export class Table {
         return this.copyTokens(actor, command);
       case "token.light":
         return this.lightToken(actor, command);
+      case "token.follow":
+        return this.follow(actor, command);
+      case "creature.roll-hit-points":
+        return this.rollHitPoints(actor, command.npcIds);
       case "fog.set":
         return this.setFog(actor, command);
       case "wall.place":
@@ -1116,12 +1128,16 @@ export class Table {
         return this.rollAttack(actor, command);
       case "roll.damage": {
         if (command.targetTokenId) this.findVisibleToken(actor, command.targetTokenId);
-        const { name, damage } = this.attackFor(command);
+        const { name, damage, attack } = this.attackFor(command);
         if (damage.length === 0) throw new TableError("invalid", "That does not deal damage");
         const options = { ...command.options, critical: command.critical };
         const roll = rollDamage(damage, options, this.rng);
         this.stageFeatures(actor, command);
         this.stageDamage(actor, command, damage);
+        // What everybody saves against has no roll before its damage.
+        if (command.attack.kind === "action" && !attack) {
+          this.spendRecharge(actor, command.actor, command.attack.actionId, name);
+        }
         const { requestId } = command;
         const about = requestId !== undefined && this.asked.has(requestId) ? { requestId } : {};
         return this.record(actor, command, { kind: "damage", name, damage: roll }, about);
@@ -1346,8 +1362,9 @@ export class Table {
       npc &&
       tx.put("npc", { ...npc, ...UNHARMED, id: this.freeId(tx, "npc", npc.name), name: numbered(npc.name, names) });
     const name = changes.name ?? token.name;
+    const { follows: _, ...alone } = token;
     return tx.put("token", {
-      ...token,
+      ...alone,
       ...changes,
       ...(creature ? { actor: { kind: "npc", id: creature.id } } : {}),
       id: this.freeId(tx, "token", name),
@@ -1633,26 +1650,98 @@ export class Table {
   private moveToken(actor: Actor, { tokenId, path }: CommandOf<"token.move">) {
     const token = this.find("token", tokenId);
     const scene = this.find("scene", token.sceneId);
-    const going = this.wayOf(actor, scene, token, path);
+    const going = this.wayOf(this.passesWalls(actor, scene), scene, token, path);
+    const behind = this.goingBehind([going]);
     const result = this.change(actor, `move ${token.name}`, (tx) => {
       this.arrive(tx, going);
+      for (const one of behind) this.arrive(tx, one);
       const { goal, isStopped, way } = going;
       const asked = [token.position, ...(isStopped ? [goal] : path)];
       // Going around a wall takes longer than what somebody pointed at.
       const walked = [token.position, ...way];
       return { distance: Math.max(...[asked, walked].map((steps) => pathLength(steps, scene.grid))) };
     });
-    this.walks.begin(this.find("token", token.id), going.way);
-    this.unleash(going);
+    for (const one of [going, ...behind]) this.walks.begin(this.find("token", one.token.id), one.way);
+    for (const one of [going, ...behind]) this.unleash(one);
     return result;
   }
 
+  /** Those who follow somebody that moves. In a fight, each one moves in their own turn. */
+  private goingBehind(leaders: readonly Going[]): Going[] {
+    const moving = new Set(leaders.map(({ token }) => token.id));
+    const tokens = this.store.list("token");
+    return leaders.flatMap(({ token, goal, way }) => {
+      if (this.store.get("combat", token.sceneId)) return [];
+      const line = lineBehind(tokens, token, moving);
+      if (line.length === 0) return [];
+      for (const { id } of line) moving.add(id);
+      const scene = this.find("scene", token.sceneId);
+      const from = this.walks.placed(token).position;
+      const places = line.map((one) => this.walks.placed(one).position);
+      const steps = way.length > 0 ? way : [goal];
+      return waysBehind(places, from, steps).flatMap((path, index): Going[] => {
+        const one = line[index];
+        if (!one || path.length === 0) return [];
+        try {
+          return [this.wayOf(false, scene, one, path)];
+        } catch (error) {
+          // Whoever cannot get there waits where they are.
+          if (error instanceof TableError) return [];
+          throw error;
+        }
+      });
+    });
+  }
+
+  private follow(actor: Actor, { tokenIds, leaderId }: CommandOf<"token.follow">) {
+    const tokens = [...new Set(tokenIds)].map((id) => this.find("token", id));
+    const leader = leaderId === undefined ? undefined : this.findVisibleToken(actor, leaderId);
+    if (leader && tokens.some(({ id, sceneId }) => id === leader.id || sceneId !== leader.sceneId)) {
+      throw new TableError("invalid", "Whoever follows somebody is another token of the same scene");
+    }
+    const names = tokens.map(({ name }) => name).join(", ");
+    return this.change(actor, leader ? `follow ${leader.name}: ${names}` : `stop following: ${names}`, (tx) => {
+      let ahead: Pick<Token, "id"> | undefined = leader;
+      for (const { follows: _, ...token } of tokens) {
+        tx.put("token", ahead ? { ...token, follows: ahead.id } : token);
+        if (ahead) ahead = token;
+      }
+      return {};
+    });
+  }
+
+  private lookFrom(tokenId: string) {
+    const token = this.find("token", tokenId);
+    const scene = this.find("scene", token.sceneId);
+    if (!seesAlone(scene)) throw new TableError("invalid", "That scene does not work out what they see");
+    return this.watch.eyes(scene, tokenId);
+  }
+
+  /** Other hit points for each creature, as its dice say. */
+  private rollHitPoints(actor: Actor, npcIds: readonly string[]) {
+    const rolled = [...new Set(npcIds)].map((id) => {
+      const npc = this.find("npc", id);
+      const hitDice = hitDiceOf(npc);
+      const roll = rollFormula(hitDice, this.rng);
+      return { npc: { ...npc, hitDice, maxHp: Math.max(1, roll.total) }, roll };
+    });
+    const result = this.change(actor, `roll hit points of ${rolled.length} creatures`, (tx) => {
+      for (const { npc } of rolled) tx.put("npc", npc);
+      return { creatures: rolled.map(({ npc: { id, maxHp } }) => ({ npcId: id, maxHp })) };
+    });
+    return result;
+  }
+
+  private passesWalls({ role }: Actor, { passWalls }: Scene): boolean {
+    return role !== "player" || passWalls === true;
+  }
+
   /** How somebody gets to some places, and what they set off on the way. */
-  private wayOf(actor: Actor, scene: Scene, token: Token, path: readonly Position[]): Going {
+  private wayOf(passesWalls: boolean, scene: Scene, token: Token, path: readonly Position[]): Going {
     for (const position of path) this.assertInside(scene, position);
     const from = this.walks.placed(token).position;
     const all = walks(token) ? wayThrough({ ...scene, walls: wallsOf(scene) }, sidesOf(token), [from, ...path]) : [];
-    if (actor.role === "player" && walks(token) && all.length === 0 && !scene.passWalls) {
+    if (!passesWalls && walks(token) && all.length === 0) {
       throw new TableError("blocked", "There is a wall in the way");
     }
     const last = path.at(-1) ?? from;
@@ -1787,8 +1876,10 @@ export class Table {
   private moveTokens(actor: Actor, moves: CommandOf<"token.move-many">["moves"]) {
     const going = moves.map(({ tokenId, path }) => {
       const token = this.find("token", tokenId);
-      return this.wayOf(actor, this.find("scene", token.sceneId), token, path);
+      const scene = this.find("scene", token.sceneId);
+      return this.wayOf(this.passesWalls(actor, scene), scene, token, path);
     });
+    going.push(...this.goingBehind(going));
     const result = this.change(actor, `move ${moves.length} tokens`, (tx) => {
       for (const one of going) this.arrive(tx, one);
       return { count: moves.length };
@@ -2483,7 +2574,9 @@ export class Table {
       this.store.get("token", combat.entries[turn % count]?.tokenId ?? "")?.actor;
     const [leaving, entering] = [actorOf(combat.turn), actorOf(next.turn)];
     const steps = (next.round - combat.round) * count + next.turn - combat.turn;
+    const recharging = this.rollRecharge(entering);
     const result = this.change(actor, "next turn", (tx) => {
+      recharging?.apply(tx);
       if (leaving) this.letPass(tx, (clock) => isSame(clock, leaving), "end");
       // Those who lose their turn, whose time goes by all the same.
       for (let step = 1; step < steps; step++) {
@@ -2503,6 +2596,7 @@ export class Table {
       if (entering) this.letPass(tx, (clock) => isSame(clock, entering), "start");
       return this.beginTurn(tx, { ...combat, ...next });
     });
+    recharging?.tell(combat.entries[next.turn % count]?.tokenId);
     // Whoever burns at the end of their turn does it before the next one begins.
     if (count > 0) {
       this.rollTurnDamage(combat.entries[combat.turn]?.tokenId, "end");
@@ -2510,6 +2604,51 @@ export class Table {
       this.wakeRegions(actor, combat.entries[next.turn]?.tokenId);
     }
     return result;
+  }
+
+  /** A d6 for each action that a creature has to wait for, at the start of its turn. */
+  private rollRecharge(ref: ActorRef | undefined) {
+    const npc = ref?.kind === "npc" ? this.store.get("npc", ref.id) : undefined;
+    if (!ref || !npc?.rechargeSpent?.length) return undefined;
+    const rolls = npc.actions.flatMap((action) => {
+      const least = rechargeOf(action);
+      if (least === undefined || !npc.rechargeSpent?.includes(action.id)) return [];
+      return [{ action, least, roll: rollFormula("1d6", this.rng) }];
+    });
+    const still = rolls.filter(({ least, roll }) => roll.total < least).map(({ action }) => action.id);
+    return {
+      apply: (tx: Transaction): void => {
+        const now = tx.get("npc", npc.id);
+        if (now) tx.put("npc", { ...now, rechargeSpent: still });
+      },
+      tell: (tokenId: string | undefined): void => {
+        for (const { action, roll } of rolls) {
+          this.log({
+            ...{ actor: ref, actorName: npc.name, secret: true },
+            ...(tokenId === undefined ? {} : { tokenId }),
+            result: { kind: "formula", name: action.name, roll },
+          });
+        }
+      },
+    };
+  }
+
+  /** Whether that action of a creature has to wait for a d6 after this. */
+  private spendsRecharge({ kind, id }: ActorRef, actionId: string): boolean {
+    const npc = kind === "npc" ? this.store.get("npc", id) : undefined;
+    const action = npc?.actions.find((one) => one.id === actionId);
+    const isSpent = npc?.rechargeSpent?.includes(actionId) ?? false;
+    return action !== undefined && !isSpent && rechargeOf(action) !== undefined;
+  }
+
+  private spendRecharge(actor: Actor, ref: ActorRef, actionId: string, name: string): boolean {
+    if (!this.spendsRecharge(ref, actionId)) return false;
+    this.change(actor, `use ${name}`, (tx) => {
+      const npc = this.find("npc", ref.id);
+      tx.put("npc", { ...npc, rechargeSpent: [...(npc.rechargeSpent ?? []), actionId] });
+      return {};
+    });
+    return true;
   }
 
   /** One round less for what counts with those turns, on everybody or only in a scene. */
@@ -2575,11 +2714,11 @@ export class Table {
     return tx.put("combat", { ...rest, ...(isLeft ? { walked: others } : {}), acted: [] });
   }
 
-  private joinCombat(actor: Actor, { sceneId, tokenIds }: CommandOf<"combat.join">) {
+  private joinCombat(actor: Actor, { sceneId, tokenIds, together }: CommandOf<"combat.join">) {
     const combat = this.find("combat", sceneId);
     const isIn = (id: string) => combat.entries.some(({ tokenId }) => tokenId === id);
     const joining = tokenIds.filter((id) => !isIn(id));
-    const rolled = this.rollInitiative(sceneId, joining);
+    const rolled = this.rollInitiative(sceneId, joining, together);
     const result = this.change(actor, "join combat", (tx) => {
       this.recoverLegendary(tx, joining);
       const entries = inOrder([...combat.entries, ...rolled.map(({ entry }) => entry)]);
@@ -2589,7 +2728,8 @@ export class Table {
     return result;
   }
 
-  private rollInitiative(sceneId: string, tokenIds: readonly string[]) {
+  private rollInitiative(sceneId: string, tokenIds: readonly string[], together = false) {
+    const shared = new Map<string, ReturnType<typeof rollTest>>();
     return [...new Set(tokenIds)].map((tokenId) => {
       const token = this.find("token", tokenId);
       if (token.sceneId !== sceneId) {
@@ -2600,22 +2740,26 @@ export class Table {
       }
       const sheet = this.sheet(token.actor);
       const test = { kind: "initiative" } as const;
-      const roll = rollTest(sheet, test, {}, this.rng);
+      // Equal creatures have the same name but for its number, and add the same.
+      const kind = `${numberless(sheet.name)} ${sheet.abilities.dex.modifier} ${token.hidden}`;
+      const known = together && token.actor.kind === "npc" ? shared.get(kind) : undefined;
+      const roll = known ?? rollTest(sheet, test, {}, this.rng);
+      if (together && token.actor.kind === "npc") shared.set(kind, roll);
       const entry = {
         tokenId,
         total: roll.d20.total,
         dexterity: sheet.abilities.dex.modifier,
       };
-      return { entry, token, result: { kind: "test", test, ...roll } as const };
+      return { entry, token, isShared: known !== undefined, result: { kind: "test", test, ...roll } as const };
     });
   }
 
   private startCombat(
     actor: Actor,
-    { sceneId, tokenIds, skipsFallen }: CommandOf<"combat.start">,
+    { sceneId, tokenIds, skipsFallen, together }: CommandOf<"combat.start">,
   ) {
     this.find("scene", sceneId);
-    const rolled = this.rollInitiative(sceneId, tokenIds);
+    const rolled = this.rollInitiative(sceneId, tokenIds, together);
     const entries = inOrder(rolled.map(({ entry }) => entry));
     const combat = this.change(actor, "start combat", (tx) => {
       this.recoverLegendary(tx, tokenIds);
@@ -2626,7 +2770,8 @@ export class Table {
   }
 
   private logInitiative(rolled: ReturnType<Table["rollInitiative"]>): void {
-    for (const { token, result } of rolled) {
+    for (const { token, result, isShared } of rolled) {
+      if (isShared) continue;
       this.log({
         ...(token.actor ? { actor: token.actor } : {}),
         actorName: token.name,
@@ -2664,6 +2809,9 @@ export class Table {
     );
     this.stage(actor, command, strike);
     const ammunition = spend?.();
+    if (command.attack.kind === "action") {
+      this.spendRecharge(actor, command.actor, command.attack.actionId, name);
+    }
     const result = this.record(actor, command, {
       kind: "attack",
       name,
@@ -2968,7 +3116,9 @@ export class Table {
     this.rollToken(command);
     const { name } = this.find(kind, id);
     const { ability, happening } = this.abilityOf(command.actor, command.abilityId);
-    this.store.note(this.authorOf(actor), `use ${ability}`, { kind, id, name });
+    if (!this.spendRecharge(actor, command.actor, command.abilityId, ability)) {
+      this.store.note(this.authorOf(actor), `use ${ability}`, { kind, id, name });
+    }
     this.stage(actor, command, happening);
     return { name: ability };
   }

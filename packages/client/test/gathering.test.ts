@@ -1,9 +1,11 @@
 import type { Command } from "@gvvtt/server";
 import { describe, expect, it, vi } from "vitest";
 import { CommandFailure } from "../src/live/connection";
+import { isBefore } from "../src/map/eyes";
 import { canUseRealDice, rollByHand } from "../src/rolls/real";
 import { readFaces } from "../src/rolls/Statistics";
 import { everything, find, type Found, MOST_FOUND } from "../src/table/find";
+import type { SeenToken } from "../src/table/model";
 
 const ROLL: Command = { type: "roll.formula", formula: "1d6!" };
 const needs = (sides: string) => new CommandFailure("dice", sides);
@@ -77,5 +79,29 @@ describe("the search of the whole table", () => {
   it("stops at some point", () => {
     const many = Array.from({ length: 40 }, (_, index) => ({ ...(seen(true)[0] as Found), key: `${index}` }));
     expect(find(many, many[0]?.name ?? "")).toHaveLength(MOST_FOUND);
+  });
+});
+
+describe("looking through a token", () => {
+  const token = (id: string, x: number, more: Partial<SeenToken> = {}): SeenToken => ({
+    ...{ id, sceneId: "cave", name: id, size: "medium", color: "#888888", hidden: false, conditions: [] },
+    position: { x, y: 0, elevation: 0 },
+    ...more,
+  });
+  const vision = { sight: ["2010"] };
+  const goblin = token("goblin", 0, { actor: { kind: "npc", id: "goblin" } });
+  const aria = token("aria", 0, { actor: { kind: "character", id: "aria" } });
+
+  it("shows what is in sight, itself and the place", () => {
+    expect(isBefore(vision, goblin, token("a", 2))).toBe(true);
+    expect(isBefore(vision, goblin, token("a", 1))).toBe(false);
+    expect(isBefore(vision, goblin, token("a", 1, { size: "large" }))).toBe(true);
+    expect(isBefore(vision, goblin, token("wall", 1, { fixed: true }))).toBe(true);
+    expect(isBefore({ sight: [] }, goblin, goblin)).toBe(true);
+  });
+
+  it("keeps from a character what the GM hides", () => {
+    expect(isBefore(vision, aria, token("trap", 2, { hidden: true }))).toBe(false);
+    expect(isBefore(vision, goblin, token("ally", 2, { hidden: true }))).toBe(true);
   });
 });

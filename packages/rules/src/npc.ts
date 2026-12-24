@@ -2,7 +2,7 @@ import { z } from "zod";
 import { conditionsOf, CreatureRefSchema, InventoryEntrySchema, vitalsShape } from "./character";
 import { castingOf } from "./casting";
 import { type NpcAction, type NpcCasting, NpcCastingSchema, statBlockShape } from "./creature";
-import { type Content, IdSchema } from "./content";
+import { type Content, FormulaSchema, IdSchema } from "./content";
 import {
   type CharacterSheet,
   defensesOf,
@@ -44,6 +44,7 @@ export const NpcSchema = z.strictObject({
   folder: z.string().trim().min(1).max(60).optional(),
 
   maxHp: z.int().min(1),
+  hitDice: FormulaSchema.optional().describe("If missing, from its size and its constitution"),
   languages: z.string().max(500).default(""),
   initiative: z.int().optional(),
   inventory: z.array(InventoryEntrySchema).default([]),
@@ -60,6 +61,10 @@ export const NpcSchema = z.strictObject({
   inLair: z.boolean().optional(),
   legendarySpent: z.int().min(0).optional(),
   resistancesSpent: z.int().min(0).optional(),
+  rechargeSpent: z
+    .array(IdSchema)
+    .optional()
+    .describe("Actions that wait for a d6 at the start of its turn"),
   spellcasting: NpcCastingSchema.optional().describe("If missing, its actions and traits tell it"),
   spellUses: z.record(IdSchema, z.int().min(0)).optional().describe("Uses that it spent today"),
   spellSlotsSpent: z.array(z.int().min(0)).max(9).optional(),

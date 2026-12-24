@@ -61,6 +61,8 @@ export interface SeenToken {
   actor?: ActorRef;
   /** Its free sheet. */
   record?: string;
+  /** The token that it walks behind. */
+  follows?: string;
   conditions: Condition[];
   /** States that are not in the manual. */
   statuses?: string[];

@@ -242,6 +242,7 @@ export const TokenSchema = z.strictObject({
         "position, whatever its size and its rotation. Without it, a square by its size",
     ),
   record: IdSchema.optional().describe("Its free sheet, whose players move it"),
+  follows: IdSchema.optional().describe("The token that it walks behind"),
   position: PositionSchema,
   hidden: z.boolean().default(false),
   /** Light that it gives off. A hidden marker with light works as a brazier. */

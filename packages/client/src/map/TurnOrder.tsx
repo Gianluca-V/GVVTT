@@ -91,7 +91,7 @@ export function TurnOrder({ onClose }: { onClose(): void }) {
               kind="gm"
               disabled={joining.length === 0}
               onClick={async () => {
-                if (await run({ type: "combat.join", sceneId, tokenIds: joining })) setJoining([]);
+                if (await run({ type: "combat.join", sceneId, tokenIds: joining, together: true })) setJoining([]);
               }}
             >
               {t.combat.joinRoll}

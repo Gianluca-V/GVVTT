@@ -181,6 +181,7 @@ function StartCombat({ onClose }: { onClose(): void }) {
   const fighters = tokens.filter(({ actor }) => actor);
   const [out, setOut] = useState<string[]>([]);
   const [skipsFallen, setSkipsFallen] = useState(true);
+  const [together, setTogether] = useState(true);
   const chosen = fighters.filter(({ id }) => !out.includes(id));
 
   return (
@@ -191,7 +192,7 @@ function StartCombat({ onClose }: { onClose(): void }) {
           event.preventDefault();
           if (!scene) return;
           const tokenIds = chosen.map(({ id }) => id);
-          if (await run({ type: "combat.start", sceneId: scene.id, tokenIds, skipsFallen })) onClose();
+          if (await run({ type: "combat.start", sceneId: scene.id, tokenIds, skipsFallen, together })) onClose();
         }}
       >
         <div className="form-body check-list">
@@ -203,6 +204,7 @@ function StartCombat({ onClose }: { onClose(): void }) {
               onChange={(on) => setOut(on ? out.filter((other) => other !== id) : [...out, id])}
             />
           ))}
+          <CheckField label={t.combat.together} checked={together} onChange={setTogether} />
           <CheckField label={t.combat.skipsFallen} checked={skipsFallen} onChange={setSkipsFallen} />
         </div>
         <footer className="form-foot">

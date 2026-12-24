@@ -190,6 +190,9 @@ export interface TableSession {
   onSignal: LiveConnection["onSignal"];
   /** Where the GM brought everybody. The number changes each time. */
   called: { sceneId: string; at: { x: number; y: number }; time: number } | undefined;
+  /** The token through which the GM looks at the map. */
+  eyesOf: string | undefined;
+  lookThrough(tokenId: string | undefined): void;
   /** Who has their page open, and first those with their hand up. */
   people: readonly Person[];
   raiseHand(up: boolean, of?: string): void;
@@ -283,6 +286,7 @@ export function TableProvider({
   const [question, setQuestion] = useState<Question>();
   const [lastAction, setLastAction] = useState<{ step: Step; command: Command; result: unknown }>();
   const answering = useRef<(answer: Answer) => void>(undefined);
+  const [eyesOf, lookThrough] = useState<string>();
   const [wantedDice, setWantedDice] = useState<TableSession["wantedDice"]>();
   const throwing = useRef<(faces: number[] | undefined) => void>(undefined);
   const center = useRef({ x: 0, y: 0 });
@@ -645,6 +649,8 @@ export function TableProvider({
     onCue,
     onSignal: connection.onSignal,
     called,
+    eyesOf,
+    lookThrough,
     people,
     raiseHand: (up, of) => connection.raiseHand(up, of),
     stopGame: () => point({ type: "signal.stop" }),

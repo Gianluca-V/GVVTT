@@ -58,14 +58,20 @@ export class Watch {
     return this.look(scene, playerId).sight;
   }
 
-  private look(scene: Scene, playerId?: string): Watched & { looking: Looking[] } {
+  /** What a single token sees, whoever it is, and nothing that it remembers. */
+  eyes(scene: Scene, tokenId: string): SceneVision {
+    const { sight, edges, lit } = this.look(scene, undefined, tokenId);
+    return { id: scene.id, explored: scene.revealed, sight, edges, light: scene.light, ...(lit ? { lit } : {}) };
+  }
+
+  private look(scene: Scene, playerId?: string, tokenId?: string): Watched & { looking: Looking[] } {
     const { store, walks } = this.table;
     const revision = `${store.revision} ${walks.revision}`;
     if (this.revision !== revision) {
       this.cache.clear();
       this.revision = revision;
     }
-    const key = `${scene.id}:${playerId ?? ""}`;
+    const key = `${scene.id}:${playerId ?? ""}:${tokenId ?? ""}`;
     const known = this.cache.get(key);
     if (known) return known;
     const watchers =
@@ -75,7 +81,11 @@ export class Watch {
       .filter(({ sceneId }) => sceneId === scene.id)
       .map((token) => onSquares(walks.placed(token)));
     const looking = tokens
-      .filter(({ id }) => watchers.some((watcher) => this.table.ownsToken(watcher, id)))
+      .filter(({ id }) =>
+        tokenId === undefined
+          ? watchers.some((watcher) => this.table.ownsToken(watcher, id))
+          : id === tokenId,
+      )
       .map((token) => ({ token, viewer: this.viewer(token) }));
     const lamps = tokens.flatMap((token): Lamp[] => {
       const light = this.table.lightOf(token);

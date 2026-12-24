@@ -110,6 +110,14 @@ export function describeChange(
     case "change":
       if (rest.startsWith("concentration of ")) return t.history.concentration(actorName(rest.slice(17)));
       return t.history.conditions(actorName(rest.replace(/^conditions of /, "")));
+    case "follow": {
+      const [, leader = "", who = ""] = /^(.*): (.*)$/.exec(rest) ?? [];
+      return t.history.follow(who, leader);
+    }
+    case "stop":
+      return t.history.unfollow(rest.replace(/^following: /, ""));
+    case "roll":
+      return t.history.rollHitPoints(words.at(-2) ?? "");
     case "legendary": {
       const [, what, npcId = "", action] = /^(action|resistance) of ([^:]+)(?:: (.*))?$/.exec(rest) ?? [];
       return what === "resistance"

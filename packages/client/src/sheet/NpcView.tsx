@@ -1,6 +1,6 @@
-import type { Npc, NpcSheet } from "@gvvtt/rules";
+import { hitDiceOf, type Npc, type NpcSheet } from "@gvvtt/rules";
 import type { ActorRef } from "@gvvtt/server";
-import { DoorOpen, PackageOpen } from "lucide-react";
+import { DoorOpen, HeartPulse, PackageOpen } from "lucide-react";
 import { useState } from "react";
 import { t } from "../i18n";
 import { LegendaryActions } from "../map/LegendaryBar";
@@ -86,6 +86,16 @@ export function NpcView({ actor, sheet }: { actor: ActorRef; sheet: NpcSheet }) 
       {sheet.spells.length ? <CreatureSpells actor={actor} sheet={sheet} npc={npc} /> : null}
       <div className="section button-row">
         {isGm ? <SummonButton onClick={() => setSummoning(true)} /> : null}
+        {isGm ? (
+          <Button
+            kind="gm"
+            title={t.npc.hitDiceAre(hitDiceOf(npc))}
+            onClick={() => run({ type: "creature.roll-hit-points", npcIds: [npc.id] })}
+          >
+            <HeartPulse aria-hidden />
+            {t.npc.rollHitPoints}
+          </Button>
+        ) : null}
         {npc.master || npc.keptBy ? (
           <Button onClick={() => run({ type: "creature.dismiss", npcIds: [npc.id] })}>
             <DoorOpen aria-hidden />

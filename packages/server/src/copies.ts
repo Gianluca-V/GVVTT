@@ -1,6 +1,9 @@
+/** The name of a creature without its number: "Goblin" for "Goblin 3". */
+export const numberless = (name: string): string => name.replace(/ \d+$/, "");
+
 /** The name of a copy among others: after "Goblin" and "Goblin 2" comes "Goblin 3". */
 export function numbered(name: string, taken: Iterable<string>): string {
-  const base = name.replace(/ \d+$/, "");
+  const base = numberless(name);
   let last = 0;
   for (const other of taken) {
     if (other === base) last = Math.max(last, 1);

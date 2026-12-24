@@ -11,8 +11,10 @@ import {
   Flame,
   Info,
   NotebookPen,
+  Footprints,
   Pencil,
   RotateCw,
+  ScanEye,
   Swords,
   Trash2,
 } from "lucide-react";
@@ -40,6 +42,7 @@ const sidesText = (token: SeenToken): [columns: number, rows: number] => {
 export function SelectedToken() {
   const { scene, selected, targets, aimAt, controls, moves, isGm, run, openSheet, edit, inspect, entries, duplicate } =
     useTable();
+  const { tokens, eyesOf, lookThrough } = useTable();
   const { remove } = useRemoval();
   const [statesOf, setStatesOf] = useState<string>();
   const [asking, setAsking] = useState(false);
@@ -52,6 +55,10 @@ export function SelectedToken() {
   const about = selected.details?.description ?? selected.description;
   const combat = scene && combatOf(entries, scene.id);
   const canJoin = combat && actor && !combat.entries.some(({ tokenId }) => tokenId === id);
+  const leader = tokens.find((one) => one.id === selected.follows);
+  const [ahead] = targets.length === 1 ? targets : [];
+  const canFollow = ahead && ahead.id !== id && ahead.actor && ahead.sceneId === selected.sceneId;
+  const isLooking = eyesOf === id;
   const climb = (feet: number) =>
     run({
       type: "token.move",
@@ -122,6 +129,31 @@ export function SelectedToken() {
               }
             >
               <Flame aria-hidden />
+            </IconButton>
+          ) : null}
+          {moves(selected) && (leader || canFollow) ? (
+            <IconButton
+              label={leader ? t.token.unfollow(leader.name) : t.token.follow(ahead?.name ?? "")}
+              aria-pressed={leader !== undefined}
+              onClick={() =>
+                run({
+                  type: "token.follow",
+                  tokenIds: [id],
+                  ...(leader || !ahead ? {} : { leaderId: ahead.id }),
+                })
+              }
+            >
+              <Footprints aria-hidden />
+            </IconButton>
+          ) : null}
+          {isGm && actor && scene?.fog && scene.autoVision ? (
+            <IconButton
+              label={isLooking ? t.token.lookAll : t.token.look(name)}
+              kind="gm"
+              aria-pressed={isLooking}
+              onClick={() => lookThrough(isLooking ? undefined : id)}
+            >
+              <ScanEye aria-hidden />
             </IconButton>
           ) : null}
           <IconButton

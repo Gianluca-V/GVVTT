@@ -107,6 +107,9 @@ const updateShape = {
   unset: z.array(z.string()).optional(),
 };
 
+/** Whether equal creatures share one roll of initiative, as the manual says. */
+const together = z.boolean().optional();
+
 const moveShape = { tokenId: IdSchema, path: z.array(PositionSchema).min(1).max(500) };
 
 /** A place of the map, in squares. It can be anywhere inside one. */
@@ -299,6 +302,19 @@ export const CommandSchema = z.discriminatedUnion("type", [
     light: LightRadiusSchema.optional(),
   }),
   z.strictObject({
+    type: z.literal("token.follow"),
+    /** They walk in a line, in this order. */
+    tokenIds: z.array(IdSchema).min(1).max(50),
+    /** Without it, they stop following. */
+    leaderId: IdSchema.optional(),
+  }),
+  /** What the scene looks like from a token, for the GM. */
+  z.strictObject({ type: z.literal("token.look"), tokenId: IdSchema }),
+  z.strictObject({
+    type: z.literal("creature.roll-hit-points"),
+    npcIds: z.array(IdSchema).min(1).max(100),
+  }),
+  z.strictObject({
     type: z.literal("wall.place"),
     sceneId: IdSchema,
     /** Each one takes the place of what was drawn along the same stretch. */
@@ -451,6 +467,7 @@ export const CommandSchema = z.discriminatedUnion("type", [
     sceneId: IdSchema,
     tokenIds: z.array(IdSchema).min(1).max(100),
     skipsFallen: z.boolean().optional(),
+    together,
   }),
   z.strictObject({ type: z.literal("combat.next"), sceneId: IdSchema }),
   z.strictObject({ type: z.literal("combat.previous"), sceneId: IdSchema }),
@@ -459,6 +476,7 @@ export const CommandSchema = z.discriminatedUnion("type", [
     sceneId: IdSchema,
     /** Whoever is already fighting keeps their place. */
     tokenIds: z.array(IdSchema).min(1).max(100),
+    together,
   }),
   z.strictObject({ type: z.literal("combat.leave"), sceneId: IdSchema, tokenId: IdSchema }),
   z.strictObject({ type: z.literal("combat.turn"), sceneId: IdSchema, tokenId: IdSchema }),

@@ -388,6 +388,16 @@ function ActionFields({
             max={5}
           />
         ) : null}
+        <NumberField
+          label={t.recharge.field}
+          value={action.recharge}
+          onChange={(recharge) => {
+            const { recharge: _, ...rest } = action;
+            onChange(recharge === undefined ? rest : { ...rest, recharge });
+          }}
+          min={2}
+          max={6}
+        />
         <RemoveRow label={action.name} onRemove={onRemove} />
       </div>
       {attack ? (

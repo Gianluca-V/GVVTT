@@ -45,7 +45,7 @@ Assumptions, for the whole feature:
 - [x] T8 (S12) rules · inline · 2e78d55, c4f8aef, e8d89db
 - [x] T9 (S16) export, backups, campaigns, roles, languages, modules · inline · 9677edc, 5cad303
 - [x] T11 (S17) comfort and people · inline
-- [ ] T12 (S18) combat · inline
+- [x] T12 (S18) combat: recharge, shared initiative, rolled hit points, following, eyes of a token. Auras already existed: an area with `tokenId` follows its token · inline
 - [ ] T13 (S19) the world · inline
 - [ ] T14 (S20) characters and items · inline
 - [ ] T10 full suite, browser check, docs · inline, last

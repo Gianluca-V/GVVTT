@@ -5586,6 +5586,10 @@ text.drawing {
   color: var(--gv-ceniza);
 }
 
+.notice button {
+  pointer-events: auto;
+}
+
 .notice-stop {
   border: 2px solid var(--gv-llama);
 }

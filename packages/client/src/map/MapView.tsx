@@ -102,6 +102,7 @@ import { FlatLayers } from "./Layers";
 import { Flickers } from "./Flickers";
 import { type Area, areaBetween, areaFrom, coverOf, DETAIL, shadesOf } from "./fog";
 import { EffectMark } from "./EffectMark";
+import { isBefore, useEyes } from "./eyes";
 import { FogLayer } from "./FogLayer";
 import { movedTogether, toggled, tokensIn } from "./group";
 import { type Lens, useFlatLens, useOrbitLens } from "./lens";
@@ -337,7 +338,10 @@ function SceneMap({
   const [toolsOpen, setToolsOpen] = useState(true);
 
   const { columns, rows, grid } = scene;
-  const vision = visionOf(entries, scene.id);
+  const eyes = useEyes(scene);
+  const vision = eyes?.vision ?? visionOf(entries, scene.id);
+  /** The GM sees through the fog, unless they look with the eyes of somebody. */
+  const isAbove = isGm && !eyes;
   const fogStyle = fogStyleOf(scene);
   // As text, because it takes a while to work out the cover and other tokens move all the time.
   const built = JSON.stringify(
@@ -391,13 +395,14 @@ function SceneMap({
   const shown = useMemo(
     () =>
       placed
+        .filter((token) => !eyes || isBefore(eyes.vision, eyes.token, token))
         .map((token) => {
           const position = carriedTo.get(token.id);
           return position ? { ...token, position } : token;
         })
         // The small ones on top: a candle on a table must stay within reach.
         .sort((a, b) => sidesOf(b).columns * sidesOf(b).rows - sidesOf(a).columns * sidesOf(a).rows),
-    [placed, carriedTo],
+    [placed, carriedTo, eyes],
   );
   const { models, figures, failed: noModels, fail: dropModels } = useModels(
     shown.some((token) => (isFigure(token) ? solid : token.model && !isParticles(token.model))),
@@ -1402,7 +1407,7 @@ function SceneMap({
                 layers={layers}
                 orbit={orbit.orbit}
                 box={box}
-                seeThrough={isGm}
+                seeThrough={isAbove}
                 onFail={onFail}
               />
             </Suspense>
@@ -1494,7 +1499,7 @@ function SceneMap({
                 rows={rows}
                 cover={cover}
                 style={fogStyle}
-                seeThrough={isGm}
+                seeThrough={isAbove}
               />
             ) : null}
             {standings.length ? (
@@ -1521,7 +1526,7 @@ function SceneMap({
             ))}
             <FlatLayers
               layers={layers.filter(({ above }) => above)}
-              cover={isGm ? undefined : cover}
+              cover={isAbove ? undefined : cover}
               columns={columns}
               light={ROOF_LIGHT[sky]}
             />
@@ -1534,7 +1539,7 @@ function SceneMap({
                 tokens={shown}
                 camera={camera}
                 box={box}
-                seeThrough={isGm}
+                seeThrough={isAbove}
               />
             </Suspense>
             {handles.map((token) => (

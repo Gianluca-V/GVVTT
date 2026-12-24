@@ -477,16 +477,19 @@ function detailsOf(table: Table, token: Token, shows: ReadonlySet<TokenFact>): T
 
 function publicToken(table: Table, playerId: string, token: Token) {
   const { id, sceneId, name, size, position, image, emblem, color, light, actor } = token;
-  const { model, figure, rotation, fixed, area, bar } = token;
+  const { model, figure, rotation, fixed, area, bar, follows } = token;
   const glow = table.lightOf(token);
   const shows = new Set(shownFacts(token, table.store.get("campaign", "main")));
   // Nobody hides from players the state of their own characters.
   if (table.ownsToken(playerId, id)) shows.add("conditions").add("health").add("hit-points");
   const details = detailsOf(table, token, shows);
   const isTheirs = token.record && table.store.get("record", token.record)?.players.includes(playerId);
+  const isFollowing =
+    follows !== undefined && table.ownsToken(playerId, id) && isTokenSeen(table, playerId, follows);
   const base = {
     ...{ id, sceneId, name, size, position, image, color },
     ...(isTheirs ? { record: token.record } : {}),
+    ...(isFollowing ? { follows } : {}),
     ...(emblem ? { emblem } : {}),
     ...(bar ? { bar } : {}),
     ...(model ? { model } : {}),

@@ -20,6 +20,7 @@ export * from "./level-up";
 export * from "./npc";
 export * from "./particles";
 export * from "./powers";
+export * from "./recharge";
 export * from "./rolls";
 export * from "./route";
 export * from "./senses";

@@ -26,6 +26,12 @@ export const NpcActionSchema = z.strictObject({
   description: z.string().max(10_000).default(""),
   kind: z.enum(["action", "bonus-action", "reaction", "legendary"]).default("action"),
   cost: z.int().min(1).max(5).optional().describe("Uses that a legendary action spends; 1 if missing"),
+  recharge: z
+    .int()
+    .min(2)
+    .max(6)
+    .optional()
+    .describe("Lowest face of a d6 that gives it back; if missing, its name tells it"),
   attack: z
     .strictObject({
       type: z.enum(["melee", "ranged"]),

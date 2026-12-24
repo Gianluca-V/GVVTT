@@ -72,6 +72,7 @@ export function placeCommand(
           statuses: [],
           legendarySpent: 0,
           resistancesSpent: 0,
+          rechargeSpent: [],
           spellUses: {},
           spellSlotsSpent: [],
         },
