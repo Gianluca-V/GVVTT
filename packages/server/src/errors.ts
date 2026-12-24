@@ -3,12 +3,31 @@ import { z } from "zod";
 
 export type TableErrorCode =
   | "already-exists"
+  /** A wall is in the way. */
+  | "blocked"
+  /** Something that a token takes along has nowhere to go. */
+  | "carried"
   | "conflict"
+  /** Somebody rolls with real dice, and the table does not know all their faces yet. */
+  | "dice"
+  /** Nobody is close enough to touch it. */
+  | "far"
   | "forbidden"
   | "invalid"
+  | "locked"
+  /** The character has no heroic inspiration to spend. */
+  | "no-inspiration"
+  /** The weapon has nothing left to shoot. */
+  | "no-ammunition"
   | "no-spell-slots"
+  /** A creature already used that today. */
+  | "no-uses"
   | "not-found"
+  /** There is less of something than what somebody asks for, such as coins or cards. */
+  | "not-enough"
   | "nothing-to-undo"
+  /** The GM stopped the game for a moment. */
+  | "paused"
   | "rule";
 
 /** A request the table rejects. `code` is stable; `message` helps developers and AI agents. */

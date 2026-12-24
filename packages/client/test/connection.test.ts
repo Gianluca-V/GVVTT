@@ -1,4 +1,7 @@
-import { type LiveServer, startLiveServer, Store, Table } from "@gvvtt/server";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Campaigns, type LiveServer, startLiveServer, Store, Table } from "@gvvtt/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandFailure, LiveConnection } from "../src/live/connection";
 
@@ -115,6 +118,34 @@ describe("live connection", () => {
     await status(stranger, "unauthorized");
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(stranger.getSnapshot()).toMatchObject({ status: "unauthorized", role: undefined });
+  });
+
+  it("waits while the campaign is not hosted, and goes in when it opens", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "gvvtt-hosted-"));
+    const campaigns = new Campaigns(folder);
+    await server.close();
+    server = await startLiveServer(campaigns, { gmKey: "gm-key", port: 0 });
+    try {
+      const { key } = campaigns.get("main")?.execute(GM, { type: "player.invite", name: "Ana" }) as { key: string };
+      const gm = connect("gm-key");
+      const ana = connect(key);
+      await status(ana, "offline");
+      await vi.waitFor(() => expect(gm.getSnapshot().isHosted).toBe(false));
+      campaigns.host("main", true);
+      await status(ana, "online");
+      await vi.waitFor(() => expect(gm.getSnapshot().isHosted).toBe(true));
+      expect(ana.getSnapshot().isHosted).toBeUndefined();
+      expect(ana.getSnapshot().entries.size).toBeGreaterThan(0);
+      campaigns.host("main", false);
+      await status(ana, "offline");
+      expect(ana.getSnapshot().entries.size).toBe(0);
+    } finally {
+      for (const connection of connections) connection.close();
+      await server.close();
+      campaigns.close();
+      rmSync(folder, { recursive: true, force: true });
+      server = await startLiveServer(table, { gmKey: "gm-key", port: 0 });
+    }
   });
 
   it("forgets the table when the key stops being valid", async () => {

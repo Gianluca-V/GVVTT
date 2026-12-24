@@ -3,6 +3,7 @@ import { Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { t } from "../i18n";
 import { byName } from "../table/model";
+import { useRemoval } from "../table/removal";
 import { useTable } from "../table/session";
 import {
   Adder,
@@ -19,6 +20,8 @@ import {
 import { type Draft, useDraft } from "../ui/draft";
 import { newId } from "../ui/ids";
 import { type EditorProps, EntityForm } from "./EntityForm";
+import { LookField } from "./LookField";
+import { ScorePlanner } from "./ScorePlanner";
 
 const DEFAULT_SCORES: Character["abilities"] = { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
 const RECHARGES = choicesOf(t.character.recharges);
@@ -54,7 +57,7 @@ const list = (text: string | undefined) =>
     .filter(Boolean);
 
 export function CharacterEditor({ id, saved }: EditorProps<Character>) {
-  const { content, openSheet } = useTable();
+  const { content, openSheet, isGm } = useTable();
   const { draft, set, changes } = useDraft<Character>({
     abilities: DEFAULT_SCORES,
     classes: [],
@@ -128,12 +131,20 @@ export function CharacterEditor({ id, saved }: EditorProps<Character>) {
             onChange={(alignment) => set({ alignment })}
           />
           <TextField label={t.character.age} value={draft.age} onChange={(age) => set({ age })} />
+          <TextField
+            label={t.npc.senses}
+            hint={t.character.sensesHint}
+            value={draft.senses}
+            maxLength={300}
+            onChange={(senses) => set({ senses })}
+          />
         </div>
         <ImageField
-          label={t.character.portrait}
+          label={t.look.image}
           assetId={draft.portrait}
           onChange={(portrait) => set({ portrait })}
         />
+        <LookField value={draft} onChange={set} />
       </Group>
 
       <Group title={t.character.classes}>
@@ -187,6 +198,10 @@ export function CharacterEditor({ id, saved }: EditorProps<Character>) {
       </Group>
 
       <Group title={t.character.scores} hint={t.character.scoresHint}>
+        <ScorePlanner
+          raisable={(draft.background && content.backgrounds.get(draft.background)?.abilities) || []}
+          onUse={(next) => set({ abilities: next })}
+        />
         <ScoreFields scores={abilities} onChange={(next) => set({ abilities: next })} />
       </Group>
 
@@ -359,6 +374,14 @@ export function CharacterEditor({ id, saved }: EditorProps<Character>) {
             onChange={(value) => set({ [field]: value } as Draft<Character>)}
           />
         ))}
+        {isGm ? (
+          <AreaField
+            label={t.details.secret}
+            hint={t.details.secretHint}
+            value={draft.gmNotes}
+            onChange={(gmNotes) => set({ gmNotes })}
+          />
+        ) : null}
       </Group>
     </EntityForm>
   );
@@ -389,8 +412,14 @@ export function ScoreFields({
 }
 
 export function RemoveRow({ label, onRemove }: { label: string; onRemove(): void }) {
+  const { confirm } = useRemoval();
   return (
-    <IconButton label={`${t.remove} ${label}`} onClick={onRemove}>
+    <IconButton
+      label={`${t.remove} ${label}`}
+      onClick={async () => {
+        if (await confirm(label)) onRemove();
+      }}
+    >
       <Trash2 aria-hidden />
     </IconButton>
   );

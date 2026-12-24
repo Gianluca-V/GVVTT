@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Table } from "@gvvtt/server";
+import type { Campaigns, Table } from "@gvvtt/server";
 import {
   localhostHostValidation,
   localhostOriginValidation,
@@ -18,8 +18,8 @@ export interface McpListener {
  * reach, because the agent has the permissions of the GM. Host and origin checks stop web pages
  * from reaching it through the browser of the GM.
  */
-export async function listenMcp(table: Table, port: number): Promise<McpListener> {
-  const handle = toNodeHandler(createCampaignMcpHandler(table));
+export async function listenMcp(where: Table | Campaigns, port: number): Promise<McpListener> {
+  const handle = toNodeHandler(createCampaignMcpHandler(where));
   const validateHost = localhostHostValidation();
   const validateOrigin = localhostOriginValidation();
   const http = createServer((request, response) => {
